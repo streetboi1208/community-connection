@@ -16,8 +16,8 @@ self.addEventListener('fetch', e => {
   const req = e.request;
   const url = new URL(req.url);
   if (req.method !== 'GET' || url.origin !== location.origin) return;
-  // Never touch personal data, the preview, the kiosk or photos.
-  if (/^\/(api|preview|kiosk)/.test(url.pathname)) return;
+  // Never touch personal data, the preview, the kiosk, the private Team Hub or photos.
+  if (/^\/(api|preview|kiosk|hub)/.test(url.pathname)) return;
   if (req.mode === 'navigate') {
     // Pages: network first so updates show right away; cached shell, then the offline page, when there's no signal.
     e.respondWith(fetch(req).catch(() => caches.match('/').then(m => m || caches.match('/offline.html'))));
