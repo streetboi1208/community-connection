@@ -89,6 +89,66 @@ async function migrate() {
     score int NOT NULL DEFAULT 0 CHECK (score >= 0 AND score <= 1000),
     played_at timestamptz NOT NULL DEFAULT now())`);
   await pool.query(`CREATE INDEX IF NOT EXISTS game_plays_week_idx ON game_plays(week, game)`);
+  // Real-data import tools (Eddie, Dec 8 2026): work email for matching, old IDs (Galaxy placeholders),
+  // import batches (so a history or photo import can be undone), event photo albums and profile photos.
+  await pool.query(`ALTER TABLE employees ADD COLUMN IF NOT EXISTS work_email text`);
+  await pool.query(`CREATE UNIQUE INDEX IF NOT EXISTS employees_work_email ON employees(lower(work_email)) WHERE work_email IS NOT NULL`);
+  await pool.query(`CREATE TABLE IF NOT EXISTS emp_aliases (
+    alias text PRIMARY KEY,
+    employee_id int NOT NULL REFERENCES employees(id) ON DELETE CASCADE,
+    created_at timestamptz NOT NULL DEFAULT now())`);
+  await pool.query(`CREATE TABLE IF NOT EXISTS import_batches (
+    id serial PRIMARY KEY,
+    kind text NOT NULL CHECK (kind IN ('roster','history','photos','profile_photos','sample_clear')),
+    file_name text,
+    summary jsonb NOT NULL DEFAULT '{}',
+    created_by int REFERENCES employees(id),
+    created_at timestamptz NOT NULL DEFAULT now(),
+    undone_at timestamptz,
+    undone_by int REFERENCES employees(id))`);
+  await pool.query(`ALTER TABLE hours ADD COLUMN IF NOT EXISTS import_key text`);
+  await pool.query(`CREATE UNIQUE INDEX IF NOT EXISTS hours_import_key ON hours(import_key) WHERE import_key IS NOT NULL`);
+  await pool.query(`ALTER TABLE hours ADD COLUMN IF NOT EXISTS import_batch int REFERENCES import_batches(id)`);
+  await pool.query(`ALTER TABLE guest_hours ADD COLUMN IF NOT EXISTS import_batch int REFERENCES import_batches(id)`);
+  await pool.query(`ALTER TABLE opportunities ADD COLUMN IF NOT EXISTS import_batch int REFERENCES import_batches(id)`);
+  await pool.query(`ALTER TABLE opportunities ADD COLUMN IF NOT EXISTS sample boolean NOT NULL DEFAULT false`);
+  // The six events db/seed.js creates are sample data.
+  await pool.query(`UPDATE opportunities SET sample=true WHERE NOT sample AND created_by IS NULL AND import_batch IS NULL AND title = ANY($1::text[])`,
+    [['Mobile Food Pantry', 'Holiday Meal Delivery', 'Homebuying class for first-time buyers', 'Produce sort', 'Reading buddies', 'Christmas Parade Float Build']]);
+  await pool.query(`CREATE TABLE IF NOT EXISTS photo_albums (
+    id serial PRIMARY KEY,
+    title text NOT NULL,
+    event_date date,
+    market_id int REFERENCES markets(id),
+    opp_id int REFERENCES opportunities(id) ON DELETE SET NULL,
+    source text,
+    status text NOT NULL DEFAULT 'draft' CHECK (status IN ('draft','published')),
+    releases_confirmed_by int REFERENCES employees(id),
+    releases_confirmed_at timestamptz,
+    created_by int REFERENCES employees(id),
+    created_at timestamptz NOT NULL DEFAULT now())`);
+  await pool.query(`CREATE UNIQUE INDEX IF NOT EXISTS photo_albums_source ON photo_albums(lower(source)) WHERE source IS NOT NULL`);
+  await pool.query(`CREATE TABLE IF NOT EXISTS photos (
+    id serial PRIMARY KEY,
+    album_id int NOT NULL REFERENCES photo_albums(id) ON DELETE CASCADE,
+    sha text NOT NULL,
+    file_name text,
+    taken_on date,
+    width int, height int,
+    full_jpg bytea NOT NULL,
+    thumb_jpg bytea NOT NULL,
+    bytes int NOT NULL,
+    sort int NOT NULL DEFAULT 0,
+    import_batch int REFERENCES import_batches(id),
+    created_by int REFERENCES employees(id),
+    created_at timestamptz NOT NULL DEFAULT now(),
+    UNIQUE (album_id, sha))`);
+  await pool.query(`CREATE TABLE IF NOT EXISTS profile_photos (
+    employee_id int PRIMARY KEY REFERENCES employees(id) ON DELETE CASCADE,
+    sha text NOT NULL,
+    jpg bytea NOT NULL,
+    updated_by int REFERENCES employees(id),
+    updated_at timestamptz NOT NULL DEFAULT now())`);
   await pool.query(`INSERT INTO settings (key, value) VALUES ('featured_game', '"auto"') ON CONFLICT DO NOTHING`);
   await pool.query(`INSERT INTO settings (key, value) VALUES ('profile_check_months', '12') ON CONFLICT DO NOTHING`);
   await pool.query(`INSERT INTO markets (name) VALUES ('Permian Basin'),('Lubbock'),('Dallas') ON CONFLICT DO NOTHING`);

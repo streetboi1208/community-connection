@@ -22,12 +22,13 @@ r.get('/me', async (req, res) => {
   const p = await one(
     `SELECT e.id, e.first_name, e.last_name, e.username, e.roles, e.market_id, m.name AS market, b.name AS branch,
             d.name AS department, e.branch_id, e.department_id, e.emp_no, e.manager_name, e.info_confirmed_at,
-            e.title, e.officer, e.phone, e.personal_email, e.text_consent_at, e.shirt_size, e.show_name, e.must_change
+            e.title, e.officer, e.phone, e.personal_email, e.text_consent_at, e.shirt_size, e.show_name, e.must_change,
+            EXISTS (SELECT 1 FROM profile_photos pp WHERE pp.employee_id=e.id) AS has_photo
        FROM employees e JOIN markets m ON m.id=e.market_id
        LEFT JOIN branches b ON b.id=e.branch_id LEFT JOIN departments d ON d.id=e.department_id
       WHERE e.id=$1`, [req.user.id]);
   const perms = ['opps.create', 'opps.createVolunteer', 'rosters.view', 'kiosk.run', 'people.view', 'people.edit',
-    'hours.approve', 'reports.hours', 'reports.cra', 'roster.import', 'roles.assign', 'settings.edit', 'accounts.reset'].filter(x => A.can(req.user, x));
+    'hours.approve', 'reports.hours', 'reports.cra', 'roster.import', 'roles.assign', 'settings.edit', 'accounts.reset', 'data.import', 'photos.manage'].filter(x => A.can(req.user, x));
   // Same account, same database: Team Hub access is just a permission row on this employee.
   const hub = !!(await one(`SELECT 1 FROM hub_members WHERE employee_id=$1 AND active AND (expires_on IS NULL OR expires_on >= CURRENT_DATE)`, [req.user.id]));
   res.json({ user: p, perms, hub, checkin: await checkinState(req.user.id) });
@@ -65,6 +66,21 @@ r.post('/me/password', async (req, res) => {
 });
 
 r.use(A.requireUser);
+
+// Event photos (published albums) and profile photos, for signed-in people only. Never public static files.
+r.get('/photos/:id', async (req, res) => {
+  const id = int(req.params.id, 'id', { min: 1 });
+  const thumb = req.query.size === 't';
+  const p = await one(`SELECT ${thumb ? 'p.thumb_jpg' : 'p.full_jpg'} AS img, a.status FROM photos p JOIN photo_albums a ON a.id=p.album_id WHERE p.id=$1`, [id]);
+  if (!p || (p.status !== 'published' && !A.can(req.user, 'photos.manage'))) return res.status(404).json({ error: 'Not found.' });
+  res.set('Cache-Control', 'private, max-age=604800').type('image/jpeg').send(p.img);
+});
+r.get('/people/:id/photo', async (req, res) => {
+  const id = int(req.params.id, 'id', { min: 1 });
+  const p = await one('SELECT jpg FROM profile_photos WHERE employee_id=$1', [id]);
+  if (!p) return res.status(404).json({ error: 'Not found.' });
+  res.set('Cache-Control', 'private, max-age=3600').type('image/jpeg').send(p.jpg);
+});
 
 r.patch('/me', async (req, res) => {
   const b = req.body || {};

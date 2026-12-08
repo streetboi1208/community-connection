@@ -72,7 +72,7 @@ async function loadUser(req, res, next) {
     if (token) {
       const u = await one(
         `SELECT e.id, e.first_name, e.last_name, e.username, e.roles, e.market_id, m.name AS market,
-                e.must_change, e.active, s.token_hash
+                e.must_change, e.active, e.emp_no, s.token_hash
            FROM sessions s JOIN employees e ON e.id = s.employee_id JOIN markets m ON m.id = e.market_id
           WHERE s.token_hash = $1 AND s.expires_at > now()`,
         [sha(token)]
@@ -141,6 +141,8 @@ const can = (user, perm) => {
     'reports.hours': ['comp', 'mkta'],
     'reports.cra': ['comp'],
     'roster.import': [],
+    'data.import': [],          // real-data import tools and clearing sample data: Administrators only
+    'photos.manage': ['mkt'],   // event photo albums: Marketing and Administrators
     'roles.assign': [],
     'settings.edit': []
   }[perm] || [];

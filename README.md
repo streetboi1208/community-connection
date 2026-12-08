@@ -63,8 +63,21 @@ Environment variables:
 | `PORT` | Defaults to 3000 |
 | `APP_TZ` | Defaults to America/Chicago |
 | `DEMO_PASSWORD` | Optional, seed only: give every demo account this password with no forced change (pilot demos only) |
+| `SAMPLE_DATA=0` | Optional, seed only: a new database gets no fictional people or events (real data only) |
 
 First deploy: run `npm run db:setup` (tables only) or `npm run db:seed` (tables plus sample data) once against the database.
+
+## Loading real data (Admin > More > Data imports)
+
+Administrators load CNB's real records here; Marketing can manage Event photos. Every file is checked first (preview, row-by-row problems, downloadable problem list) and nothing is saved until Import. Re-importing the same file changes nothing.
+
+- **Employee profiles:** HR roster as Excel (.xlsx) or CSV. Matched by employee number. Galaxy placeholder people (`G-...`) are linked to their real number by name (or `previous_id`), and keep their history; the old number stays as an alias. "Full roster" marks people missing from the file as former employees (never deleted), with a guard against retiring more than half the company by mistake.
+- **Past events and hours:** one row per person per event. Only volunteering counts: "Nonprofit | Event" names, or a type of volunteer / CNB event. Off the Clock, ticketed and sponsorship rows are skipped. Only @cnbtx.com emails are employees; other emails become anonymous Friends and family records (no names stored). Rows already in the app (same person, date and hours, e.g. the Galaxy history) are skipped. Optionally creates past events and adds former employees. Undo from Import history.
+- **Event photos:** pick a folder of event folders (e.g. CNB 2026/MM/Event/Final). Each event becomes a draft album; photos are resized in the browser to 1,400 px (480 px thumbnails) and camera/GPS data is removed. Re-running the same folder skips photos already uploaded. Publishing requires confirming photo releases for non-employees. Published albums appear in the Photo Gallery. Photos are stored in PostgreSQL and served only to signed-in people.
+- **Profile photos:** files named by employee number, name or work-email name; cropped square at 400 px.
+- **Sample data:** removes fictional people and events, Team Hub sample numbers, and (optional) turns off demo sign-ins. After that, `db/seed.js` and `db/hub-seed.js` never load sample data on this database again.
+
+Templates: download from each tab (`/api/admin/import/templates/roster` and `/history`).
 
 ## Security notes
 
