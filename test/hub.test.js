@@ -293,3 +293,13 @@ test('audit log records views, approvals, exports and permission changes', async
   const log = (await admin.get('/api/hub/admin/audit')).data.map(x => x.action);
   for (const a of ['hub.view', 'hub.review.approved', 'hub.review.changes', 'hub.export.pdf', 'hub.access.perm', 'hub.access.remove', 'hub.dash.import', 'hub.view_as']) assert.ok(log.includes(a), a);
 });
+
+test('one account everywhere: the same session opens the app and the hub, and only members see the hub link', async () => {
+  const c = await as('demo.marketing');
+  const me = (await c.get('/api/me')).data;
+  assert.equal(me.user.username, 'demo.marketing'); assert.equal(me.hub, true);
+  assert.equal((await c.get('/api/hub/me')).status, 200, 'no second sign-in');
+  const o = await as('outsider');
+  assert.equal((await o.get('/api/me')).data.hub, false);
+  assert.equal((await one(`SELECT count(*)::int n FROM information_schema.tables WHERE table_name LIKE 'hub_%' AND (table_name LIKE '%user%' OR table_name LIKE '%session%' OR table_name LIKE '%password%')`)).n, 0, 'no separate user or session tables');
+});

@@ -172,7 +172,7 @@
       if (!S.me && hash !== '#/login') {
         const r = await get('/me');
         if (!r.user) return go('#/login');
-        S.me = r.user; S.perms = r.perms; S.checkin = r.checkin || null;
+        S.me = r.user; S.perms = r.perms; S.checkin = r.checkin || null; S.hub = !!r.hub;
       }
       if (S.me && S.me.must_change && hash !== '#/password') return go('#/password');
       if (S.me && !S.meta && !S.me.must_change) S.meta = await get('/meta');
@@ -342,7 +342,9 @@
         + group('Community', [pv('events', 'Events and tickets', 'CNB events and ticketed seats', 'ticket'), pv('gallery', 'Photo gallery', '2026 event albums', 'camera'),
           pv('inbox', 'Notifications', 'Reminders and news', 'bell'), pv('cc', 'Culture Committee hub', '', 'people'), ...(S.me.officer ? [pv('swag', 'Marketing swag', 'Order giveaways for your branch', 'shirt')] : [])]);
     }
-    main.innerHTML = `<header class="phead"><h1>More</h1></header>${me}${sw}${inst}${body}
+    // Only people with Team Hub access see this link; the server checks again when they open it.
+    const hubLink = S.hub ? `<a class="mswitch light" href="/hub/">${I.chart || ''}<span class="grow"><b>Team Hub</b><small>Private Product and Marketing workspace. Same sign-in.</small></span>${I.right}</a>` : '';
+    main.innerHTML = `<header class="phead"><h1>More</h1></header>${me}${sw}${hubLink}${inst}${body}
       ${group('Account', [['#/profile', 'Profile and preferences', 'Contact, shirt size, privacy', 'user'], ['#/password', 'Change password', '', 'lock']])}
       <button class="btn ghost wide" id="mOut">${I.out}Sign out</button>
       <p class="mnote">"Preview" items open the full preview: sample data, nothing is saved.</p>`;

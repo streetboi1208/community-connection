@@ -1,5 +1,7 @@
 # Team Hub (private workspace for Product and Marketing)
 
+**One account, one database.** The Team Hub uses the same `employees` table, the same username and password, and the same sign-in session as the Community Connection app and website. There is no separate user list. Signing in once opens both. Team Hub access is just a permission record (`hub_members`) on an existing employee, and members see a "Team Hub" link on their More page.
+
 Proof of concept. Lives at **`/hub/`** on the same server as Community Connection, uses the same sign-in, and has its own detailed permission system.
 
 **No customer data.** Dashboards hold only totals and counts by month, branch and product. Every chart is labeled **"Sample data"** until real totals are imported with **Import CSV**.
