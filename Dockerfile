@@ -6,6 +6,7 @@ RUN npm ci --omit=dev
 COPY src ./src
 COPY db ./db
 COPY public ./public
+COPY hub ./hub
 COPY preview ./preview
 COPY data ./data
 COPY gallery ./gallery

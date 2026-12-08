@@ -5,6 +5,8 @@ const { pool } = require('../src/db');
 
 async function migrate() {
   await pool.query(fs.readFileSync(path.join(__dirname, 'schema.sql'), 'utf8'));
+  // Team Hub tables live in their own file.
+  await pool.query(fs.readFileSync(path.join(__dirname, 'hub-schema.sql'), 'utf8'));
   // Keep the allowed-roles list current on databases created before a role was added.
   await pool.query(`ALTER TABLE employees DROP CONSTRAINT IF EXISTS roles_valid`);
   await pool.query(`ALTER TABLE employees ADD CONSTRAINT roles_valid CHECK (roles <@ ARRAY['admin','mkt','comp','ccm','mkta','it']::text[])`);
