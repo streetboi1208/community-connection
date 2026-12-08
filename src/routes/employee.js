@@ -28,7 +28,9 @@ r.get('/me', async (req, res) => {
       WHERE e.id=$1`, [req.user.id]);
   const perms = ['opps.create', 'opps.createVolunteer', 'rosters.view', 'kiosk.run', 'people.view', 'people.edit',
     'hours.approve', 'reports.hours', 'reports.cra', 'roster.import', 'roles.assign', 'settings.edit', 'accounts.reset'].filter(x => A.can(req.user, x));
-  res.json({ user: p, perms, checkin: await checkinState(req.user.id) });
+  // Same account, same database: Team Hub access is just a permission row on this employee.
+  const hub = !!(await one(`SELECT 1 FROM hub_members WHERE employee_id=$1 AND active AND (expires_on IS NULL OR expires_on >= CURRENT_DATE)`, [req.user.id]));
+  res.json({ user: p, perms, hub, checkin: await checkinState(req.user.id) });
 });
 
 // Once or twice a year, employees confirm their work details or ask for a change.

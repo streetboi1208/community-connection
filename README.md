@@ -77,3 +77,7 @@ First deploy: run `npm run db:setup` (tables only) or `npm run db:seed` (tables 
 - Phone numbers and personal email are visible only to Administrators.
 
 Before real data: independent penetration test, ISO review of hosting, two-step verification for admin roles (planned), backups and monitoring, and Privacy Guide sign-off.
+
+## Team Hub (private)
+
+A private workspace for the Product and Marketing team at `/hub/`, with its own per-area, per-action permissions, compliance sign-off and sample-data dashboards. See [docs/team-hub/README.md](docs/team-hub/README.md).

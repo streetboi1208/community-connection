@@ -27,6 +27,8 @@ function createApp() {
     strictTransportSecurity: process.env.NODE_ENV === 'production' ? { maxAge: 31536000, includeSubDomains: true } : false
   }));
 
+  // Team Hub CSV imports can be larger than other requests.
+  app.use('/api/hub', express.json({ limit: '8mb' }));
   app.use('/api', express.json({ limit: '3mb' }));
 
   // CSRF defense: every state-changing API call must carry this header, which
@@ -46,11 +48,13 @@ function createApp() {
   app.get('/healthz', (req, res) => res.json({ ok: true }));
   app.use('/api/kiosk', require('./routes/kiosk'));
   app.use('/api', loadUser);
+  app.use('/api/hub', require('./routes/hub'));
   app.use('/api/admin', require('./routes/admin'));
   app.use('/api', require('./routes/employee'));
   app.use('/api', (req, res) => res.status(404).json({ error: 'Not found.' }));
 
   require('./preview')(app);
+  require('./hub/pages')(app);
 
   app.use(express.static(path.join(__dirname, '..', 'public'), { extensions: ['html'], maxAge: process.env.NODE_ENV === 'production' ? '1h' : 0 }));
   app.get(/^\/(?!api\/).*/, (req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'index.html')));

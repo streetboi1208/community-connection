@@ -94,4 +94,4 @@ async function seed() {
   for (const [u, pw] of creds) console.log(`  ${u.padEnd(18)} ${pw}`);
 }
 
-seed().then(() => importGalaxy()).then(() => pool.end()).catch(e => { console.error(e); process.exit(1); });
+seed().then(() => importGalaxy()).then(() => require('./hub-seed').seedHub()).then(() => pool.end()).catch(e => { console.error(e); process.exit(1); });
