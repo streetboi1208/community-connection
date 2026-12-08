@@ -6,7 +6,7 @@ services:
   - type: web
     name: community-connection-pilot
     runtime: node
-    plan: free        # $0; sleeps after 15 min idle. Change to starter for an always-on app.
+    plan: 0.5c-512mb  # $7/mo, always on (upgraded for go-live Dec 8 2026). free = sleeps after 15 min idle.
     buildCommand: npm ci --omit=dev
     startCommand: node db/seed.js && node src/server.js
     healthCheckPath: /healthz
@@ -25,4 +25,4 @@ services:
         sync: false   # you type this in the Render dashboard; it becomes the password for the demo.* accounts
 databases:
   - name: community-connection-db
-    plan: free        # $0; Render deletes free databases after 30 days (+14-day grace). Upgrade to keep data.
+    plan: 0.1c-256mb  # $6/mo, kept permanently (upgraded for go-live Dec 8 2026). Free databases are deleted after 30 days.
