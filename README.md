@@ -20,6 +20,14 @@ Roles: **Administrator** (everything), **Marketing** (CNB and off-the-clock even
 
 Later phases: notifications, points and store, raffles, ticketed events, training, games, gallery, committee hub, swag, donations.
 
+## Navigation (Dec 2026 refresh)
+
+Phones get five tabs: **Home, Volunteer, Play, Activity, More**. More lists every module; ones still in the full preview are marked "Preview" and open straight to that screen (`/preview?view=<screen>`). Admin view has its own More page.
+
+**Game library** (`#/play`): Community Quiz, Word Scramble, Make Change and Memory Match run in the app and keep each person's best score per week (`game_plays`). One Game of the Week rotates every Monday, and Home shows only that game plus one quick play. Admins can pin a game under Settings. Games don't earn points.
+
+**Install:** the manifest, app shortcuts, offline page and service worker make it installable. Android and desktop Chrome get an Install button; iPhone users get step-by-step Add to Home Screen instructions.
+
 ## Run it on a computer
 
 Needs Node.js 20+ and PostgreSQL 14+.

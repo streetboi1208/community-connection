@@ -2,9 +2,10 @@
 const express = require('express');
 const { q, one, many, tx, audit, setting } = require('../db');
 const A = require('../auth');
-const { Bad, str, int, bool, isoDate, oneOf, today } = require('../util');
+const { Bad, str, int, bool, isoDate, oneOf, today, yearAgo } = require('../util');
 
 const { promoteWaitlist, SPOTS } = require('../waitlist');
+const G = require('../games');
 const r = express.Router();
 const SIZES = ['XS', 'S', 'M', 'L', 'XL', '2XL', '3XL'];
 
@@ -306,6 +307,7 @@ r.post('/hours', async (req, res) => {
   const b = req.body || {};
   const date = isoDate(b.date, 'Date');
   if (date > today()) throw new Bad("You can't log hours for a future date.");
+  if (date < yearAgo()) throw new Bad('You can log hours from the last 12 months. For anything older, ask a coordinator to add it.');
   const minutes = Math.round(Number(b.hours) * 60);
   if (!Number.isFinite(minutes) || minutes < 15 || minutes > 12 * 60) throw new Bad('Hours must be between 0.25 and 12.');
   const org = str(b.org_name, 'Organization', { max: 120 });
@@ -316,6 +318,31 @@ r.post('/hours', async (req, res) => {
      VALUES ($1,'self',$2,$3,$4,$5,$6,'pending',$1,$7,$8) RETURNING id`, [req.user.id, date, minutes, otype, org, details, bool(b.cra_lmi), bool(b.cra_finance)]);
   await audit(req.user.id, 'hours.self_logged', `hours:${h.id}`, { minutes, date });
   res.json({ ok: true, id: h.id });
+});
+
+// ---------- games ----------
+r.get('/games', async (req, res) => {
+  const week = G.isoWeek();
+  const featured = G.featuredFor(week, await setting('featured_game', 'auto'));
+  const [mine, board] = await Promise.all([
+    many(`SELECT game, max(score)::int AS best, count(*)::int AS plays FROM game_plays WHERE employee_id=$1 AND week=$2 GROUP BY game`, [req.user.id, week]),
+    // Top 5 this week on the featured game. People who hid their name show as "A CNB teammate".
+    many(`SELECT CASE WHEN e.show_name THEN e.first_name || ' ' || left(e.last_name, 1) || '.' ELSE 'A CNB teammate' END AS name,
+                 e.id = $3 AS me, max(p.score)::int AS score
+            FROM game_plays p JOIN employees e ON e.id=p.employee_id
+           WHERE p.week=$1 AND p.game=$2 GROUP BY e.id ORDER BY score DESC, min(p.played_at) LIMIT 5`, [week, featured, req.user.id])
+  ]);
+  res.json({ week, range: G.weekRange(), featured, next: G.nextAfter(featured), games: G.SOLO, preview: G.PREVIEW,
+    mine: Object.fromEntries(mine.map(m => [m.game, { best: m.best, plays: m.plays }])), board });
+});
+r.post('/games/:key/play', async (req, res) => {
+  const game = G.SOLO.find(g => g.key === req.params.key);
+  if (!game) throw new Bad('That game is not in the library.');
+  const score = int(req.body?.score, 'Score', { min: 0, max: game.max });
+  const week = G.isoWeek();
+  await q(`INSERT INTO game_plays (employee_id, game, week, score) VALUES ($1,$2,$3,$4)`, [req.user.id, game.key, week, score]);
+  const b = await one(`SELECT max(score)::int AS best FROM game_plays WHERE employee_id=$1 AND week=$2 AND game=$3`, [req.user.id, week, game.key]);
+  res.json({ ok: true, best: b.best });
 });
 
 // ---------- board seats ----------

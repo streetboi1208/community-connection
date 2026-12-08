@@ -1,0 +1,45 @@
+'use strict';
+// Game library: the catalog and the weekly "Game of the Week" rotation.
+// The games themselves run in the browser (public/games.js); the server only keeps scores.
+const { today } = require('./util');
+
+// Playable in the app. Order sets the rotation.
+const SOLO = [
+  { key: 'quiz', title: 'Community Quiz', blurb: 'Five quick questions on money smarts and giving back.', minutes: 2, max: 100 },
+  { key: 'scramble', title: 'Word Scramble', blurb: 'Unscramble five words from banking and volunteering.', minutes: 2, max: 100 },
+  { key: 'change', title: 'Make Change', blurb: 'Count back the right change, teller style, for five customers.', minutes: 2, max: 100 },
+  { key: 'match', title: 'Memory Match', blurb: 'Flip cards and find all eight pairs in as few moves as you can.', minutes: 3, max: 100 }
+];
+// In the full preview (sample data) until they're wired to the live app.
+const PREVIEW = [
+  { key: 'daily', title: 'Daily Five and scratch card', blurb: 'Five new questions every morning, plus streaks.', view: 'games' },
+  { key: 'bingo', title: 'Monthly bingo', blurb: 'Squares fill in on their own as you volunteer, train and play.', view: 'games' },
+  { key: 'live', title: 'Live games at events', blurb: 'Trivia, closest guess and scavenger hunts on the big screen.', view: 'games' }
+];
+
+// ISO 8601 week of a YYYY-MM-DD date, like "2026-W50".
+function isoWeek(iso = today()) {
+  const d = new Date(iso + 'T12:00:00Z');
+  const day = d.getUTCDay() || 7;
+  d.setUTCDate(d.getUTCDate() + 4 - day);
+  const y = d.getUTCFullYear();
+  const wk = Math.ceil(((d - Date.UTC(y, 0, 1)) / 864e5 + 1) / 7);
+  return `${y}-W${String(wk).padStart(2, '0')}`;
+}
+// Monday..Sunday of the current week, for display.
+function weekRange(iso = today()) {
+  const d = new Date(iso + 'T12:00:00Z');
+  const day = d.getUTCDay() || 7;
+  const mon = new Date(d); mon.setUTCDate(d.getUTCDate() - day + 1);
+  const sun = new Date(mon); sun.setUTCDate(mon.getUTCDate() + 6);
+  return [mon.toISOString().slice(0, 10), sun.toISOString().slice(0, 10)];
+}
+// Every week moves to the next game; an admin can pin one instead ("auto" = rotate).
+function featuredFor(week, pinned) {
+  if (pinned && SOLO.some(g => g.key === pinned)) return pinned;
+  const [y, w] = week.split('-W').map(Number);
+  return SOLO[(y * 53 + w) % SOLO.length].key;
+}
+const nextAfter = key => SOLO[(SOLO.findIndex(g => g.key === key) + 1) % SOLO.length].key;
+
+module.exports = { SOLO, PREVIEW, isoWeek, weekRange, featuredFor, nextAfter };

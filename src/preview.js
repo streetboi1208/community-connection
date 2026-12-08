@@ -20,13 +20,30 @@ function galleryEntries() {
 }
 
 const FILE = path.join(__dirname, '..', 'preview', 'full.html');
-const BANNER = '<div style="background:#ffd54a;color:#13294b;font:600 13px/1.4 system-ui,sans-serif;padding:8px 12px;text-align:center">'
-  + 'Full preview: sample data only, nothing here is saved. '
-  + '<a href="/" style="color:#13294b;text-decoration:underline">Back to the live app</a></div>';
+const BANNER = '<div class="pvbar" role="note"><a href="/#/more" class="pvback">&#8592; Back to the app</a>'
+  + '<span>Preview: sample data, nothing is saved.</span></div>';
+// Makes the mockup behave on a real phone: fit the screen, open the right screen, and show regular
+// employees only the employee side. Admin roles still get the prototype's role switcher.
+const HEAD = '<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#26337a">'
+  + '<style>.pvbar{position:sticky;top:0;z-index:100;display:flex;align-items:center;gap:12px;height:44px;overflow:hidden;background:#ffd54a;color:#13294b;'
+  + 'font:600 13px/1.3 Montserrat,system-ui,sans-serif;padding:0 12px}.pvbar a{color:#13294b;height:44px;display:inline-flex;align-items:center;font-weight:700;white-space:nowrap}'
+  + '.pvbar span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}'
+  + 'body.pv-emp .proto>div:has(#roleSeg),body.pv-emp .proto .hint{display:none}'
+  + '@media (max-width:700px){.proto{display:none}.stage.phone{padding:0}.stage.phone .frame{width:100%;height:calc(100dvh - 44px);border:0;border-radius:0;box-shadow:none}'
+  + '.stage.phone .statusbar{display:none!important}}</style>';
+const boot = isAdmin => '<script>(function(){var q=new URLSearchParams(location.search);'
+  + 'function c(s){var b=document.querySelector(s);if(b)b.click()}'
+  + (isAdmin ? '' : "document.body.classList.add('pv-emp');c('[data-acct=emp]');")
+  + "if(matchMedia('(max-width:700px)').matches)c('[data-dev=phone]');"
+  + "var v=q.get('view');if(v&&/^[a-z]+$/.test(v)){" + (isAdmin ? "if(q.get('admin')==='1')S.role='coordinator';" : '') + 'try{go(v)}catch(e){}}'
+  + '})();</script>';
 let html = null;
 function page() {
   if (!html) {
-    html = fs.readFileSync(FILE, 'utf8').replace(/<body([^>]*)>/, m => m + BANNER);
+    // full.html is the mockup's body without a document skeleton, so wrap it: head bits first, then the banner.
+    const src = fs.readFileSync(FILE, 'utf8');
+    const cut = src.indexOf('</style>') + '</style>'.length;
+    html = '<!doctype html><html lang="en"><head><meta charset="utf-8">' + src.slice(0, cut) + HEAD + '</head><body>' + BANNER + src.slice(cut);
     // Swap the mockup's few sample photos for the real 2026 albums; keep its pending-approval examples.
     const real = galleryEntries();
     const at = html.indexOf('const REALGAL=');
@@ -67,6 +84,7 @@ module.exports = function preview(app) {
         "frame-ancestors 'none'", "form-action 'self'", "base-uri 'self'", "object-src 'none'"
       ].join('; ')
     });
-    res.type('html').send(page());
+    const isAdmin = (req.user.roles || []).length > 0;
+    res.type('html').send(page() + boot(isAdmin) + '</body></html>');
   });
 };
