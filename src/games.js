@@ -5,10 +5,13 @@ const { today } = require('./util');
 
 // Playable in the app. Order sets the rotation.
 const SOLO = [
+  { key: 'sunrush', title: 'Sun Rush', blurb: 'Catch the falling suns and dodge the storm clouds. 30 seconds, go!', minutes: 1, max: 100 },
+  { key: 'scam', title: 'Scam or Safe?', blurb: 'Swipe left on scams, right on safe moves. How sharp is your fraud radar?', minutes: 2, max: 100 },
+  { key: 'stack', title: 'Sky High', blurb: 'Drop each block right on top. Miss the edge and the tower shrinks.', minutes: 2, max: 100 },
+  { key: 'wordhunt', title: 'Word Hunt', blurb: 'Find six hidden words. New theme every time you play.', minutes: 3, max: 100 },
   { key: 'quiz', title: 'Community Quiz', blurb: 'Five quick questions on money smarts and giving back.', minutes: 2, max: 100 },
-  { key: 'scramble', title: 'Word Scramble', blurb: 'Unscramble five words from banking and volunteering.', minutes: 2, max: 100 },
-  { key: 'change', title: 'Make Change', blurb: 'Count back the right change, teller style, for five customers.', minutes: 2, max: 100 },
-  { key: 'match', title: 'Memory Match', blurb: 'Flip cards and find all eight pairs in as few moves as you can.', minutes: 3, max: 100 }
+  { key: 'match', title: 'Memory Match', blurb: 'Flip cards and find all eight pairs in as few moves as you can.', minutes: 3, max: 100 },
+  { key: 'scramble', title: 'Word Scramble', blurb: 'Unscramble five words from banking and volunteering.', minutes: 2, max: 100 }
 ];
 // In the full preview (sample data) until they're wired to the live app.
 const PREVIEW = [
