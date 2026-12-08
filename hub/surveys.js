@@ -74,7 +74,8 @@
             <label class="f" style="grid-column:1/-1">Intro<textarea class="input" name="intro" maxlength="1500">${esc(s.intro)}</textarea></label>
             <div class="row" style="grid-column:1/-1"><button class="btn sm">Save settings</button></div></form>
           <h3 style="margin-top:14px">Mode</h3><div class="row">${['test', 'live', 'closed'].map(k => `<button class="btn sm ${s.status === k ? '' : 'ghost'}" data-st="${k}">${STAT[k]}</button>`).join('')}</div>
-          <p class="small muted">Going Live deletes sample and test answers so they never mix with real ones. Questions are locked once Live.</p>` : ''}
+          ${s.status === 'test' && !s.parent_id ? '<button class="btn sm ghost" id="loadSample" style="margin-top:8px">Load sample responses</button>' : ''}
+          <p class="small muted">Sample responses are made up and labeled "Sample data". Going Live deletes sample and test answers so they never mix with real ones. Questions are locked once Live.</p>` : ''}
         </section>
         <section class="panel"><h2>Compliance and Spanish</h2>
           <div class="list small"><div><span class="grow">Compliance review (${s.lang === 'es' ? 'Spanish' : 'English'})</span>${H.pill(s.review_status)}</div>
@@ -100,6 +101,7 @@
       if (b.dataset.st === 'live' && !(await ask('Go Live? Sample and test answers will be deleted and questions will lock.', 'Go Live', true))) return;
       try { await api('POST', `/surveys/${s.id}/status`, { status: b.dataset.st }); toast(`Now ${STAT[b.dataset.st]}.`); vBuilder(id); } catch (x) { fail(x); }
     });
+    const ls = $('#loadSample'); if (ls) ls.onclick = async () => { try { await api('POST', `/surveys/${s.id}/sample`); toast('Sample responses loaded. They are deleted when the survey goes Live.'); } catch (x) { fail(x); } };
     $$('[data-tr]').forEach(b => b.onclick = async () => { try { await api('POST', `/surveys/${s.id}/translation`, { status: b.dataset.tr }); vBuilder(id); } catch (x) { fail(x); } });
     const tc = $('#toComp'); if (tc) tc.onclick = async () => { try { await api('POST', `/review/survey/${s.id}/send`, { comment: s.lang === 'es' ? 'Spanish translation review' : 'Survey wording review' }); toast('Sent to Compliance.'); vBuilder(id); } catch (x) { fail(x); } };
     const lf = $('#lf'); if (lf) lf.onsubmit = async e => { e.preventDefault(); try { await api('POST', `/surveys/${s.id}/links`, { source: lf.source.value, branch: lf.branch.value || null }); vBuilder(id); } catch (x) { fail(x); } };
@@ -239,6 +241,7 @@
     const d = await get('/surveys/scorecard');
     const COLORS = ['#26337a', '#cc0000', '#5f5f5f'];
     const pts = d.series; const W = 640, Hh = 240, L = 40, B = 34, T = 14;
+    if (!pts.length) { main.innerHTML = `<div class="phead"><div><div class="eyebrow">Surveys</div><h1>People and Product scorecard</h1></div></div>${tabs('#/surveys/scorecard')}<div class="panel"><p>No pulse or Year-End results yet. Points appear here once a survey has at least 5 responses.</p></div>`; return; }
     const lo = Math.min(0, Math.floor(Math.min(...pts.map(p => p.enps)) / 25) * 25);
     const x = i => L + 40 + (W - L - 100) * (pts.length === 1 ? 0.5 : i / (pts.length - 1));
     const y = v => T + (Hh - T - B) * (1 - (v - lo) / (100 - lo));

@@ -1,10 +1,13 @@
 'use strict';
-// Team Hub surveys: loads the three ready-made templates once (Test mode, with SAMPLE responses),
+// Team Hub surveys: loads the three ready-made templates once (Test mode; sample responses only on demo machines),
 // sample quarterly pulse history for the scorecard, demo role groups and product owners.
 // Safe to run on every start. A template that someone deleted is not loaded again.
 const { one, q, many } = require('../src/db');
 const { TEMPLATES } = require('../src/hub/perms');
 
+// Real data only in the live app: sample responses and sample pulse points load only when SURVEY_SAMPLE_DATA=1
+// (demo and test machines). In the live app, use "Load sample responses" in the builder while a survey is in Test mode.
+const SAMPLE = process.env.SURVEY_SAMPLE_DATA === '1';
 async function seedSurveys() {
   // Built-in role templates pick up new Survey permissions (never Survey results: those are opt-in per person).
   for (const t of TEMPLATES) {
@@ -16,13 +19,13 @@ async function seedSurveys() {
   const admin = await one(`SELECT id FROM employees WHERE username='demo.admin'`);
   for (const key of ['year_end', 'customer_product', 'frontline']) {
     if (loaded.includes(key)) continue;
-    if (!(await one('SELECT 1 FROM sv_surveys WHERE template_key=$1', [key]))) await createFromTemplate(key, admin ? admin.id : null);
+    if (!(await one('SELECT 1 FROM sv_surveys WHERE template_key=$1', [key]))) await createFromTemplate(key, admin ? admin.id : null, { sample: SAMPLE });
     loaded.push(key);
   }
   await q(`INSERT INTO settings (key, value) VALUES ('survey_templates_loaded', $1) ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value`, [JSON.stringify(loaded)]);
 
   // SAMPLE quarterly pulse history (made up) so the scorecard trend line has earlier points.
-  if ((await one('SELECT count(*)::int n FROM sv_pulse')).n === 0) {
+  if (SAMPLE && (await one('SELECT count(*)::int n FROM sv_pulse')).n === 0) {
     const pts = [['2025-Q4', 18, 61, 64, 142], ['2026-Q1', 21, 63, 66, 151], ['2026-Q2', 19, 62, 69, 147], ['2026-Q3', 24, 66, 71, 158]];
     for (const [p, enps, rec, conf, n] of pts) {
       await q(`INSERT INTO sv_pulse (period, metric, value, n, source) VALUES ($1,'enps',$2,$5,'sample'),($1,'recognized',$3,$5,'sample'),($1,'product_confidence',$4,$5,'sample') ON CONFLICT DO NOTHING`, [p, enps, rec, conf, n]);

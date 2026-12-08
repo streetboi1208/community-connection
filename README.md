@@ -84,7 +84,7 @@ A private workspace for the Product and Marketing team at `/hub/`, with its own 
 
 ## Surveys (Team Hub)
 
-The Team Hub has a survey builder at `/hub/#/surveys` with three ready-made templates, loaded once in **Test mode** with SAMPLE responses:
+The Team Hub has a survey builder at `/hub/#/surveys` with three ready-made templates, loaded once in **Test mode** (sample responses only when `SURVEY_SAMPLE_DATA=1`, or with "Load sample responses" in the builder):
 Year-End Employee Survey, Customer Product Survey (public page), and Frontline Product Survey. Each has a Spanish copy marked "Translation needed" for Compliance.
 
 - Employee surveys: `/hub/s/<id>`, signed-in employees only (no Team Hub access needed). Anonymous: `sv_responses` has no employee, IP or time-of-day column, and the submit isn't audited.

@@ -44,7 +44,7 @@ async function hubPerms(employeeId) {
 }
 
 // ---------- creating a survey from a template ----------
-async function createFromTemplate(key, actor, { sample = true } = {}) {
+async function createFromTemplate(key, actor, { sample = false } = {}) {
   const t = T.BY_KEY[key]; if (!t) throw new Bad('Pick a template.');
   const def = { sections: t.sections };
   const dates = scheduleDates(t.schedule);

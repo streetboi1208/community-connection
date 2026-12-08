@@ -12,6 +12,7 @@ if (!process.env.TEST_DATABASE_URL) {
 process.env.DATABASE_URL = process.env.TEST_DATABASE_URL;
 process.env.LOGIN_RATE_LIMIT = process.env.LOGIN_RATE_LIMIT || '5000';
 process.env.SURVEY_RATE_LIMIT = '1000';
+process.env.SURVEY_SAMPLE_DATA = '1';
 const PW = 'Survey-Test-Password-1';
 process.env.DEMO_PASSWORD = PW;
 
