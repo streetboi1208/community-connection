@@ -492,7 +492,8 @@ r.post('/profile-requests/:id/decide', A.requirePerm('people.edit'), async (req,
 // ================= Settings =================
 r.get('/settings', A.requirePerm('settings.edit'), async (req, res) => {
   res.json({ impact_rate: Number(await setting('impact_rate', 34.99)), helpdesk_email: await setting('helpdesk_email', ''),
-    profile_check_months: Number(await setting('profile_check_months', 12)) });
+    profile_check_months: Number(await setting('profile_check_months', 12)), featured_game: await setting('featured_game', 'auto'),
+    games: require('../games').SOLO.map(g => ({ key: g.key, title: g.title })) });
 });
 r.put('/settings', A.requirePerm('settings.edit'), async (req, res) => {
   const rate = Number(req.body?.impact_rate);
@@ -507,7 +508,13 @@ r.put('/settings', A.requirePerm('settings.edit'), async (req, res) => {
     if (![0, 6, 12].includes(months)) throw new Bad('Profile check must be every 6 months, every 12 months, or off.');
     await q(`INSERT INTO settings (key, value) VALUES ('profile_check_months', $1) ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value`, [JSON.stringify(months)]);
   }
-  await audit(req.user.id, 'settings.updated', 'settings', { rate, helpdesk_email: email, profile_check_months: months });
+  let featured = null;
+  if (req.body?.featured_game !== undefined) {
+    featured = String(req.body.featured_game);
+    if (featured !== 'auto' && !require('../games').SOLO.some(g => g.key === featured)) throw new Bad('Pick a game from the library.');
+    await q(`INSERT INTO settings (key, value) VALUES ('featured_game', $1) ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value`, [JSON.stringify(featured)]);
+  }
+  await audit(req.user.id, 'settings.updated', 'settings', { rate, helpdesk_email: email, profile_check_months: months, featured_game: featured });
   res.json({ ok: true });
 });
 

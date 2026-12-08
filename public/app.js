@@ -51,18 +51,85 @@
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
+  // ---------- dialogs ----------
+  // Keeps keyboard focus inside an open dialog and closes it with Escape (when it can be closed).
+  function trapFocus(wrap, onEsc) {
+    const prev = document.activeElement;
+    wrap.addEventListener('keydown', e => {
+      if (e.key === 'Escape' && onEsc) { e.preventDefault(); onEsc(); return; }
+      if (e.key !== 'Tab') return;
+      const f = [...wrap.querySelectorAll('button:not([disabled]),a[href],input:not([disabled]),select,textarea')].filter(x => x.offsetParent !== null);
+      if (!f.length) return;
+      if (e.shiftKey && document.activeElement === f[0]) { e.preventDefault(); f[f.length - 1].focus(); }
+      else if (!e.shiftKey && document.activeElement === f[f.length - 1]) { e.preventDefault(); f[0].focus(); }
+    });
+    return () => { if (prev && prev.focus) prev.focus(); };
+  }
+  // In-app replacement for window.confirm: same look on every phone, and screen-reader friendly.
+  function ask(message, { yes = 'Yes', no = 'Go back', danger = true } = {}) {
+    return new Promise(resolve => {
+      const wrap = document.createElement('div');
+      wrap.className = 'ccmodal'; wrap.setAttribute('role', 'alertdialog'); wrap.setAttribute('aria-modal', 'true'); wrap.setAttribute('aria-labelledby', 'askT');
+      wrap.innerHTML = `<div class="ccbox sheet"><h2 id="askT">${esc(message)}</h2><button class="btn ${danger ? 'red' : ''}" data-a="1">${esc(yes)}</button><button class="btn ghost" data-a="0">${esc(no)}</button></div>`;
+      document.body.appendChild(wrap);
+      let restore;
+      const end = v => { wrap.remove(); restore(); resolve(v); };
+      restore = trapFocus(wrap, () => end(false));
+      wrap.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (b) end(b.dataset.a === '1'); else if (e.target === wrap) end(false); });
+      wrap.querySelector('[data-a="0"]').focus();
+    });
+  }
+
+  // ---------- install (add to home screen) ----------
+  const INST = { evt: null };
+  const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+  const isIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const canInstall = () => !standalone() && (INST.evt || isIOS());
+  window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); INST.evt = e; if (location.hash === '' || location.hash === '#/') { const n = $('#instSlot'); if (n) n.innerHTML = installCard(); } });
+  window.addEventListener('appinstalled', () => { INST.evt = null; localStorage.setItem('cc_inst_hide', '1'); toast('Installed. Open Community Connection from your home screen.'); });
+  function installCard() {
+    if (!canInstall() || localStorage.getItem('cc_inst_hide') === '1') return '';
+    return `<div class="instcard"><img src="/img/icon-192.png" alt=""><div class="grow"><b>Put the app on your phone</b><small>One tap from your home screen, full screen, no app store.</small></div>
+      <button class="btn sm red" data-install>Install</button><button class="iconbtn" data-insthide aria-label="Hide this">${I.x}</button></div>`;
+  }
+  async function install() {
+    if (INST.evt) { INST.evt.prompt(); const r = await INST.evt.userChoice.catch(() => ({})); INST.evt = null; if (r.outcome === 'accepted') localStorage.setItem('cc_inst_hide', '1'); return; }
+    const wrap = document.createElement('div');
+    wrap.className = 'ccmodal'; wrap.setAttribute('role', 'dialog'); wrap.setAttribute('aria-modal', 'true'); wrap.setAttribute('aria-labelledby', 'insT');
+    const safari = !/crios|fxios|edgios/i.test(navigator.userAgent);
+    wrap.innerHTML = `<div class="ccbox sheet"><h2 id="insT">Add it to your home screen</h2>
+      ${isIOS() ? `<ol class="steps">${safari ? '' : '<li>Open this page in <b>Safari</b> (iPhone only lets Safari add web apps).</li>'}
+        <li>Tap the <b>Share</b> button <span class="shareico" aria-hidden="true">${SHARE}</span> at the bottom of the screen.</li>
+        <li>Scroll down and tap <b>Add to Home Screen</b>.</li><li>Tap <b>Add</b>. The CNB icon appears with your other apps.</li></ol>`
+      : `<ol class="steps"><li>Open your browser menu (<b>⋮</b> at the top right).</li><li>Tap <b>Install app</b> or <b>Add to Home screen</b>.</li><li>Tap <b>Install</b>.</li></ol>`}
+      <button class="btn red" data-x>Got it</button></div>`;
+    document.body.appendChild(wrap);
+    let restore;
+    const close = () => { wrap.remove(); restore(); };
+    restore = trapFocus(wrap, close);
+    wrap.addEventListener('click', e => { if (e.target === wrap || e.target.closest('[data-x]')) close(); });
+    wrap.querySelector('[data-x]').focus();
+  }
+  const SHARE = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M8 7l4-4 4 4M5 12v7a2 2 0 002 2h10a2 2 0 002-2v-7"/></svg>';
+  document.addEventListener('click', e => {
+    if (e.target.closest('[data-install]')) { e.preventDefault(); install(); }
+    const h = e.target.closest('[data-insthide]');
+    if (h) { localStorage.setItem('cc_inst_hide', '1'); h.closest('.instcard').remove(); }
+  });
+
   // ---------- chrome ----------
+  // Five places on a phone: Home, Volunteer, Play, Activity, More. Everything else lives under More.
   function navItems() {
     if (S.admin) {
-      const items = [['#/admin', 'Admin home', I.grid]];
-      if (can('opps.create') || can('rosters.view') || can('kiosk.run')) items.push(['#/admin/opps', 'Opportunities', I.list]);
+      const items = [['#/admin', 'Admin', I.grid]];
+      if (can('opps.create') || can('rosters.view') || can('kiosk.run')) items.push(['#/admin/opps', 'Events', I.list]);
       if (can('hours.approve') || can('people.edit')) items.push(['#/admin/approvals', 'Approvals', I.check]);
-      if (can('people.view') || can('accounts.reset')) items.push(['#/admin/people', can('people.view') ? 'People' : 'Password resets', I.user]);
       if (can('reports.hours')) items.push(['#/admin/reports', 'Reports', I.chart]);
-      items.push(['/preview', 'Full preview', I.grid]);
+      if (can('people.view') || can('accounts.reset')) items.push(['#/admin/people', can('people.view') ? 'People' : 'Resets', I.user]);
+      items.push(['#/admin/more', 'More', I.more]);
       return items;
     }
-    return [['#/', 'Home', I.home], ['#/volunteer', 'Volunteer', I.heart], ['#/activity', 'My activity', I.cal], ['#/profile', 'Profile', I.user], ['/preview', 'Full preview', I.grid]];
+    return [['#/', 'Home', I.home], ['#/volunteer', 'Volunteer', I.heart], ['#/play', 'Play', I.game], ['#/activity', 'Activity', I.cal], ['#/more', 'More', I.more]];
   }
   function paintChrome(hash) {
     const signedIn = !!S.me && !S.me.must_change;
@@ -72,14 +139,19 @@
     tb.hidden = !signedIn;
     if (!signedIn) return;
     const items = navItems();
-    const cur = h => (h === '#/' ? hash === '#/' || hash === '' : h === '#/admin' ? hash === '#/admin' : hash.startsWith(h));
-    const link = ([h, l, ic]) => `<a href="${h}" ${cur(h) ? 'aria-current="true"' : ''}>${ic}<span>${l}</span></a>`;
+    // Phones get at most 5 tabs; extra admin pages are on the admin More page.
+    const tabs = items.length > 5 ? items.slice(0, 4).concat(items.slice(-1)) : items;
+    const cur = h => (h === '#/' ? hash === '#/' || hash === '' : h === '#/admin' ? hash === '#/admin' : h === '#/more' ? ['#/more', '#/profile', '#/resume', '#/password'].some(x => hash.startsWith(x)) : hash.startsWith(h));
+    const link = ([h, l, ic]) => `<a href="${h}" ${cur(h) ? 'aria-current="page"' : ''}>${ic}<span>${l}</span></a>`;
     $('#nav').innerHTML = items.map(link).join('');
-    tb.innerHTML = items.slice(0, 5).map(link).join('');
+    tb.innerHTML = tabs.map(link).join('');
     const mb = $('#modeBtn');
     mb.hidden = !hasAdmin();
     mb.textContent = S.admin ? 'Employee view' : 'Admin view';
-    $('#avBtn').textContent = (S.me.first_name[0] + S.me.last_name[0]).toUpperCase();
+    const av = $('#avBtn');
+    av.textContent = (S.me.first_name[0] + S.me.last_name[0]).toUpperCase();
+    av.setAttribute('aria-label', 'You: profile and more');
+    av.href = S.admin ? '#/admin/more' : '#/more';
   }
   $('#modeBtn').addEventListener('click', () => { go(S.admin ? '#/' : '#/admin'); });
 
@@ -88,6 +160,7 @@
     [/^#\/login$/, vLogin], [/^#\/password$/, vPassword],
     [/^#\/?$/, vHome], [/^#\/volunteer$/, vVolunteer], [/^#\/opp\/(\d+)$/, vOpp], [/^#\/activity$/, vActivity],
     [/^#\/log$/, vLog], [/^#\/profile$/, vProfile], [/^#\/resume$/, vResume],
+    [/^#\/play$/, vPlay], [/^#\/play\/([a-z]+)$/, vGame], [/^#\/more$/, vMore], [/^#\/admin\/more$/, vMore],
     [/^#\/admin$/, vAdminHome], [/^#\/admin\/opps$/, vAdminOpps], [/^#\/admin\/opp\/(new|\d+)$/, vAdminOppEdit],
     [/^#\/admin\/roster\/(\d+)$/, vAdminRoster], [/^#\/admin\/approvals$/, vApprovals], [/^#\/admin\/people$/, vPeople],
     [/^#\/admin\/person\/(\d+)$/, vPerson], [/^#\/admin\/import$/, vImport], [/^#\/admin\/reports$/, vReports], [/^#\/admin\/reports\/build$/, vBuilder],
@@ -131,7 +204,7 @@
       <div class="field"><label for="lp">Password</label><input class="input" id="lp" name="password" type="password" autocomplete="current-password" required></div>
       <p class="err" id="le" hidden></p>
       <button class="btn red" type="submit">Sign in</button>
-      <small class="muted" id="forgot">Forgot your password? Ask your Culture Committee lead or an admin to reset it.</small>
+      <p class="forgot" id="forgot">Forgot your password? Ask your Culture Committee lead or an admin to reset it. They can give you a temporary one right away.</p>
     </form>`;
     main.appendChild(wrap);
     main.style.padding = '0';
@@ -139,7 +212,7 @@
       if (!c.helpdeskEmail) return;
       const subj = encodeURIComponent('Community Connection password reset');
       const body = encodeURIComponent('Hi IT,\n\nPlease reset my Community Connection password.\n\nName:\nBranch:\nUsername (if you know it):\nBest phone number to reach me:\n');
-      $('#forgot').innerHTML = `Forgot your password? <a href="mailto:${esc(c.helpdeskEmail)}?subject=${subj}&body=${body}">Email the IT help desk</a> and they'll reset it.`;
+      $('#forgot').innerHTML = `Forgot your password? Ask your Culture Committee lead or an admin to reset it. They can give you a temporary one right away. If you have work email, you can also <a href="mailto:${esc(c.helpdeskEmail)}?subject=${subj}&body=${body}">email the IT help desk</a>.`;
     }).catch(() => {});
     $('#lf').addEventListener('submit', async e => {
       e.preventDefault();
@@ -175,25 +248,109 @@
   }
 
   // ================= employee =================
+  // Home: who you are and what to do next, in that order. One featured game, not the whole library.
   async function vHome() {
-    const h = await get('/home');
+    const [h, g] = await Promise.all([get('/home'), get('/games').catch(() => null)]);
+    const hr = new Date().getHours();
+    const hello = hr < 12 ? 'Good morning' : hr < 17 ? 'Good afternoon' : 'Good evening';
+    const impact = h.marketImpact >= 1000 ? '$' + n1(h.marketImpact / 1000) + 'K' : money(h.marketImpact);
     main.innerHTML = `
-      ${h.pendingHours ? `<a class="halert" href="#/activity"><span class="pill warn">Pending</span> ${h.pendingHours} hours entr${h.pendingHours > 1 ? 'ies' : 'y'} waiting for approval</a>` : ''}
-      ${h.next ? `<a class="hnext" href="#/opp/${h.next.id}"><div class="cal"><div class="m">${fmtDate(h.next.date, { month: 'short' })}</div><div class="d">${d8(h.next.date).getDate()}</div></div><div><div class="eyebrow">Your next shift</div><b>${esc(h.next.title)}</b><br><small class="muted">${fmtDate(h.next.date)}, ${fmtT(h.next.start_time)} · ${esc(h.next.location)}</small></div></a>` : ''}
-      <section class="hhero slim"><div class="hrow"><div style="flex:1;min-width:0"><div class="eyebrow" style="color:#fff">#WeAreCommunity</div><h1>Hi, ${esc(S.me.first_name)}.</h1></div>
-        <div class="hstats">
-          <a href="#/activity"><b>${n1(h.myHours)}</b><span>Your hours, ${h.year}</span></a>
-          <a href="#/volunteer"><b>${Math.round(h.marketHours).toLocaleString('en-US')}</b><span>${esc(h.market)} hours</span></a>
-          <a href="#/volunteer" title="Community hours × $${h.impactRate}/hr"><b>${h.marketImpact >= 1000 ? '$' + n1(h.marketImpact / 1000) + 'K' : money(h.marketImpact)}</b><span>${esc(h.market)} impact</span></a>
-          <a href="#/log"><b>+</b><span>Log hours</span></a>
-        </div></div></section>
-      <div class="kgrid">
-        <a class="ktile" href="#/volunteer">${I.heart}<b>Find a way to help</b><small class="muted">Volunteer opportunities in ${esc(S.me.market)}</small></a>
-        <a class="ktile" href="#/activity">${I.cal}<b>My activity</b><small class="muted">Your sign-ups and hours</small></a>
-        <a class="ktile" href="#/log">${I.plus}<b>Log outside volunteering</b><small class="muted">Volunteered on your own? Get credit.</small></a>
-      </div>
-      <p class="pilotnote">Pilot version: sample data only. Games, rewards, training and the rest arrive in later phases.</p>`;
+      <section class="mhero">
+        <div class="eyebrow">#WeAreCommunity</div>
+        <h1>${hello}, ${esc(S.me.first_name)}.</h1>
+        <dl class="mstats">
+          <div><dt>Your hours, ${h.year}</dt><dd>${n1(h.myHours)}</dd></div>
+          <div><dt>${esc(h.market)} hours</dt><dd>${Math.round(h.marketHours).toLocaleString('en-US')}</dd></div>
+          <div title="Community hours × $${h.impactRate} per hour"><dt>${esc(h.market)} impact</dt><dd>${impact}</dd></div>
+        </dl>
+        <div class="mactions"><a class="btn red" href="#/volunteer">${I.heart}Find a way to help</a><a class="btn light" href="#/log">${I.plus}Log hours</a></div>
+      </section>
+      <div id="instSlot">${installCard()}</div>
+      ${h.pendingHours ? `<a class="mrow" href="#/activity"><span class="pill warn">Pending</span><span class="grow">${h.pendingHours} hour entr${h.pendingHours > 1 ? 'ies are' : 'y is'} waiting for approval</span>${I.right}</a>` : ''}
+      ${h.next ? `<section><h2 class="mh">Up next</h2><a class="mnext" href="#/opp/${h.next.id}"><div class="cal"><div class="m">${fmtDate(h.next.date, { month: 'short' })}</div><div class="d">${d8(h.next.date).getDate()}</div></div>
+        <div class="grow"><b>${esc(h.next.title)}</b><small>${fmtDate(h.next.date)}, ${fmtT(h.next.start_time)} · ${esc(h.next.location)}</small></div>${I.right}</a></section>` : ''}
+      ${g ? `<section><div class="mhrow"><h2 class="mh">Game of the Week</h2><a class="mlink" href="#/play">All games</a></div>${featuredCard(g, true)}</section>` : ''}
+      <section><div class="mhrow"><h2 class="mh">Explore</h2><a class="mlink" href="#/more">See everything</a></div>
+        <div class="mexplore">${EXPLORE.map(([v, l, ic]) => `<a href="/preview?view=${v}">${I[ic]}<span>${l}</span></a>`).join('')}</div>
+        <p class="mnote">Explore opens the full preview: sample data, nothing is saved.</p></section>`;
   }
+  const EXPLORE = [['events', 'Events and tickets', 'ticket'], ['training', 'Training', 'book'], ['rewards', 'Rewards', 'gift'], ['gallery', 'Photos', 'camera'], ['leaders', 'Leaderboard', 'trophy']];
+
+  // ================= games =================
+  const GART = { quiz: '?', scramble: '<span>A</span><span>B</span><span>C</span>', match: '<i></i><i></i>',
+    sunrush: '<b class="gsun"></b>', stack: '<i></i><i></i><i></i>', scam: '<span class="gx">✕</span><span class="gok">✓</span>', wordhunt: '<span>W</span><span class="hl">O</span><span>R</span><span>D</span>' };
+  const gameArt = key => `<div class="gart gart-${key}" aria-hidden="true">${GART[key] || ''}</div>`;
+  const weekLabel = ([a, b]) => `${fmtDate(a, { month: 'short', day: 'numeric' })} – ${fmtDate(b, { month: 'short', day: 'numeric' })}`;
+  function featuredCard(g, withNext) {
+    const f = g.games.find(x => x.key === g.featured); const nx = g.games.find(x => x.key === g.next);
+    const best = g.mine[f.key];
+    return `<article class="gfeat">${gameArt(f.key)}<div class="gfbody"><div class="eyebrow">Featured · ${weekLabel(g.range)}</div><h3>${esc(f.title)}</h3><p>${esc(f.blurb)}</p>
+      <div class="btnrow"><a class="btn red" href="#/play/${f.key}">${I.play}${best ? 'Play again' : 'Play now'}</a><span class="muted">${best ? `Your best: <b>${best.best}</b>` : `About ${f.minutes} min`}</span></div></div></article>
+      ${withNext && nx ? `<a class="mrow" href="#/play/${nx.key}">${gameArt(nx.key)}<span class="grow"><b>Quick play: ${esc(nx.title)}</b><small>${esc(nx.blurb)}</small></span>${I.right}</a>` : ''}`;
+  }
+  async function vPlay() {
+    const g = await get('/games');
+    main.innerHTML = `<header class="phead"><h1>Play</h1><p class="muted">A new Game of the Week every Monday. Scores are just for bragging rights.</p></header>
+      ${featuredCard(g, false)}
+      ${g.board.length ? `<section class="panel"><h2>Top scores this week</h2><ol class="board">${g.board.map(b => `<li ${b.me ? 'class="me"' : ''}><span>${esc(b.name)}${b.me ? ' (you)' : ''}</span><b>${b.score}</b></li>`).join('')}</ol></section>` : ''}
+      <section><h2 class="mh">Game library</h2><div class="glib">${g.games.map(x => `<a class="gcardlink" href="#/play/${x.key}">${gameArt(x.key)}<div>${x.key === g.featured ? '<span class="pill red">This week</span>' : ''}<b>${esc(x.title)}</b><small>${esc(x.blurb)}</small>${g.mine[x.key] ? `<small class="best">Your best this week: ${g.mine[x.key].best}</small>` : ''}</div></a>`).join('')}</div></section>
+      <section><h2 class="mh">More games <span class="pill">Preview</span></h2><div class="mlist">${g.preview.map(x => `<a href="/preview?view=${x.view}"><span class="grow"><b>${esc(x.title)}</b><small>${esc(x.blurb)}</small></span>${I.right}</a>`).join('')}</div>
+      <p class="mnote">Preview games use sample data and don't save scores yet.</p></section>`;
+  }
+  async function vGame(key) {
+    const g = await get('/games');
+    const meta = g.games.find(x => x.key === key);
+    if (!meta || !window.CC_GAMES[key]) return go('#/play');
+    main.innerHTML = `<a class="back" href="#/play">${I.left}All games</a><section class="panel gpanel"><div class="ghead">${gameArt(key)}<div><h1>${esc(meta.title)}</h1><p class="muted">${esc(meta.blurb)}</p></div></div><div id="groot" class="groot"></div></section>`;
+    const root = $('#groot');
+    window.CC_GAMES[key](root, async (score, detail) => {
+      let best = score;
+      try { best = (await api('POST', `/games/${key}/play`, { score })).best; } catch (err) { toast(err.message); }
+      root.innerHTML = `<div class="gdone" tabindex="-1"><div class="gscore"><b>${score}</b><span>points</span></div><p><b>${esc(detail)}</b><br><span class="muted">Your best this week: ${best}</span></p>
+        <div class="btnrow"><button class="btn red" id="gAgain">Play again</button><a class="btn ghost" href="#/play">All games</a></div></div>`;
+      root.querySelector('.gdone').focus();
+      $('#gAgain').addEventListener('click', () => vGame(key));
+    });
+  }
+
+  // ================= more =================
+  // Every module in one place, grouped. Items not yet live open the full preview (sample data).
+  function vMore() {
+    const row = ([href, label, sub, ic, tag]) => `<a href="${href}">${I[ic] || ''}<span class="grow"><b>${esc(label)}</b>${sub ? `<small>${esc(sub)}</small>` : ''}</span>${tag ? `<span class="pill">${tag}</span>` : ''}${I.right}</a>`;
+    const group = (title, rows) => rows.length ? `<section><h2 class="mh">${title}</h2><div class="mlist">${rows.map(row).join('')}</div></section>` : '';
+    const pv = (v, l, sub, ic, admin) => [`/preview?view=${v}${admin ? '&admin=1' : ''}`, l, sub, ic, 'Preview'];
+    const me = `<a class="meprof" href="#/profile"><span class="avatar">${esc((S.me.first_name[0] + S.me.last_name[0]).toUpperCase())}</span><span class="grow"><b>${esc(S.me.first_name + ' ' + S.me.last_name)}</b><small>${esc(S.me.market)}${S.me.branch ? ' · ' + esc(S.me.branch) : ''}</small></span>${I.right}</a>`;
+    const sw = hasAdmin() ? `<button class="mswitch" id="mSwitch">${I.lock}<span class="grow"><b>${S.admin ? 'Back to employee view' : 'Admin view'}</b><small>${S.admin ? 'What every employee sees' : 'Committee and admin tools. Only people with access see this.'}</small></span>${I.right}</button>` : '';
+    const inst = canInstall() ? `<button class="mswitch light" data-install>${I.download}<span class="grow"><b>Install the app</b><small>Add Community Connection to your home screen</small></span>${I.right}</button>` : '';
+    let body;
+    if (S.admin) {
+      const t = [
+        ['opps.create', '#/admin/opp/new', 'New opportunity or event', '', 'plus'], ['rosters.view', '#/admin/opps', 'Events and sign-ups', 'Rosters, exports, kiosk', 'list'],
+        ['hours.approve', '#/admin/approvals', 'Approvals', 'Hours and profile changes', 'check'], ['people.view', '#/admin/people', 'People', 'Profiles, sign-ins, resets', 'user'],
+        ['accounts.reset', '#/admin/people', 'Password resets', '', 'user'], ['roster.import', '#/admin/import', 'Import employee roster', '', 'people'],
+        ['reports.hours', '#/admin/reports', 'Reports', 'Participation, hours, impact, CRA', 'chart'], ['reports.hours', '#/admin/reports/build', 'Report builder', 'Any period, group, filter', 'chart'],
+        ['settings.edit', '#/admin/settings', 'Settings and audit log', 'Impact rate, Game of the Week, help desk', 'star']
+      ].filter(x => can(x[0])); const seen = new Set();
+      body = group('Admin tools', t.filter(x => !seen.has(x[2]) && seen.add(x[2])).map(x => x.slice(1)))
+        + group('Coming next (preview)', [pv('dash', 'Dashboard and TV mode', '', 'chart', 1), pv('tickets', 'Ticketed events', 'Tiers and auto-release', 'ticket', 1), pv('raffle', 'Raffles and live drawing', '', 'gift', 1),
+          pv('storeadmin', 'Rewards store back office', '', 'gift', 1), pv('tradmin', 'Training admin', '', 'book', 1), pv('gadmin', 'Games admin', '', 'game', 1),
+          pv('galadmin', 'Photo approvals', '', 'camera', 1), pv('swagadmin', 'Swag back office', '', 'shirt', 1), pv('donations', 'Donations', '', 'heart', 1),
+          pv('cc', 'Culture Committee hub', 'Meetings, budgets, report cards', 'people', 1), pv('notify', 'Notifications', '', 'bell', 1), pv('roles', 'Roles and access', '', 'lock', 1)]);
+    } else {
+      body = group('Volunteer', [['#/volunteer', 'Find opportunities', 'Sign up for shifts in your market or any market', 'heart'], ['#/log', 'Log outside volunteering', 'Get credit for hours on your own', 'plus'],
+          ['#/activity', 'My activity', 'Sign-ups, waitlists and hours', 'cal'], ['#/resume', 'Volunteer résumé', 'Your hours and board seats in one page', 'list']])
+        + group('Play and grow', [['#/play', 'Games', 'Game of the Week and the game library', 'game'], pv('training', 'Training', 'Product of the Month', 'book'), pv('rewards', 'Rewards store', 'Spend your points', 'gift'), pv('leaders', 'Leaderboard and badges', '', 'trophy')])
+        + group('Community', [pv('events', 'Events and tickets', 'CNB events and ticketed seats', 'ticket'), pv('gallery', 'Photo gallery', '2026 event albums', 'camera'),
+          pv('inbox', 'Notifications', 'Reminders and news', 'bell'), pv('cc', 'Culture Committee hub', '', 'people'), ...(S.me.officer ? [pv('swag', 'Marketing swag', 'Order giveaways for your branch', 'shirt')] : [])]);
+    }
+    main.innerHTML = `<header class="phead"><h1>More</h1></header>${me}${sw}${inst}${body}
+      ${group('Account', [['#/profile', 'Profile and preferences', 'Contact, shirt size, privacy', 'user'], ['#/password', 'Change password', '', 'lock']])}
+      <button class="btn ghost wide" id="mOut">${I.out}Sign out</button>
+      <p class="mnote">"Preview" items open the full preview: sample data, nothing is saved.</p>`;
+    if ($('#mSwitch')) $('#mSwitch').addEventListener('click', () => go(S.admin ? '#/' : '#/admin'));
+    $('#mOut').addEventListener('click', signOut);
+  }
+  async function signOut() { await api('POST', '/logout').catch(() => {}); S.me = null; S.meta = null; S.checkinShown = false; go('#/login'); }
 
   function oppCard(o) {
     const left = o.cap - o.filled;
@@ -209,7 +366,7 @@
   async function vVolunteer() {
     const all = sessionStorage.getItem('cc_all') === '1';
     const r = await get('/opps' + (all ? '?market=all' : ''));
-    main.innerHTML = `<section class="hero"><div><div class="eyebrow" style="color:#fff">#WeAreCommunity</div><h1>Show up for the place <em>we call home.</em></h1><p>Pick an opportunity, choose one or more shifts, and you're on the roster.</p></div></section>
+    main.innerHTML = `<section class="hero"><div><div class="eyebrow" style="color:#fff">#WeAreCommunity</div><h1>Show up for the place <em class="uline">we call home.</em></h1><p>Pick an opportunity, choose one or more shifts, and you're on the roster.</p></div></section>
       <div class="toolbar"><button class="chip" aria-pressed="${!all}" data-all="0">${esc(S.me.market)}</button><button class="chip" aria-pressed="${all}" data-all="1">View all markets</button></div>
       ${r.opps.length ? `<div class="grid">${r.opps.map(oppCard).join('')}</div>` : '<div class="empty panel">No upcoming opportunities right now. Check back soon.</div>'}`;
     main.querySelectorAll('[data-all]').forEach(b => b.addEventListener('click', () => { sessionStorage.setItem('cc_all', b.dataset.all); vVolunteer(); }));
@@ -270,7 +427,7 @@
       });
     }
     f.querySelectorAll('[data-cancel]').forEach(b => b.addEventListener('click', async () => {
-      if (!window.confirm('Cancel this shift? Any guests you added are canceled with you.')) return;
+      if (!await ask('Cancel this shift? Any guests you added are canceled with you.')) return;
       try { await api('DELETE', '/signups/' + b.dataset.cancel); toast('Shift canceled.'); vOpp(id); } catch (err) { toast(err.message); }
     }));
     f.querySelectorAll('[data-leave]').forEach(b => b.addEventListener('click', async () => {
@@ -294,7 +451,7 @@
         ${hours.map(h => `<tr><td>${fmtDate(h.date, { month: 'short', day: 'numeric', year: 'numeric' })}</td><td>${esc(h.what || '')}${h.decision_note ? `<br><small class="muted">${esc(h.decision_note)}</small>` : ''}</td><td class="num">${hrs(h.minutes)}</td><td>${STATUS[h.status]}</td></tr>`).join('')}
         </tbody></table></div>` : ''}</div>`;
     main.querySelectorAll('[data-cancel]').forEach(b => b.addEventListener('click', async () => {
-      if (!window.confirm('Cancel this shift?')) return;
+      if (!await ask('Cancel this shift?')) return;
       try { await api('DELETE', '/signups/' + b.dataset.cancel); toast('Shift canceled.'); vActivity(); } catch (err) { toast(err.message); }
     }));
     main.querySelectorAll('[data-leave]').forEach(b => b.addEventListener('click', async () => {
@@ -307,7 +464,7 @@
       <form class="panel" id="hf" style="max-width:640px"><h1>Log volunteering</h1>
       <p class="muted" style="margin:0">For volunteering you did on your own. A coordinator reviews it before it counts.</p>
       <div class="formgrid">
-        <div class="field"><label for="hd">Date</label><input class="input" type="date" id="hd" name="date" max="${S.meta.today}" required></div>
+        <div class="field"><label for="hd">Date</label><input class="input" type="date" id="hd" name="date" min="${(Number(S.meta.today.slice(0, 4)) - 1) + S.meta.today.slice(4)}" max="${S.meta.today}" required><small>Within the last 12 months.</small></div>
         <div class="field"><label for="hh">Hours</label><input class="input" type="number" id="hh" name="hours" min="0.25" max="12" step="0.25" required></div>
         <div class="field span"><label for="ho">Organization</label><input class="input" id="ho" name="org_name" maxlength="120" required></div>
         <div class="field span"><label for="ht">What you did</label><textarea class="input" id="ht" name="details" maxlength="1000" required></textarea></div>
@@ -345,7 +502,7 @@
         <button class="btn red" type="submit">Save</button></form></div>
       <div class="panel" id="seats"></div>`;
     boardSeats();
-    $('#so').addEventListener('click', async () => { await api('POST', '/logout'); S.me = null; S.meta = null; S.checkinShown = false; go('#/login'); });
+    $('#so').addEventListener('click', signOut);
     if ($('#fixInfo')) $('#fixInfo').addEventListener('click', () => checkinModal(true));
     $('#prf').addEventListener('submit', async e => {
       e.preventDefault();
@@ -398,7 +555,7 @@
     if ($('#bsa')) $('#bsa').addEventListener('click', () => boardSeats('new'));
     box.querySelectorAll('[data-ed]').forEach(b => b.addEventListener('click', () => boardSeats(Number(b.dataset.ed))));
     box.querySelectorAll('[data-del]').forEach(b => b.addEventListener('click', async () => {
-      if (!window.confirm('Remove this board seat?')) return;
+      if (!await ask('Remove this board seat?')) return;
       try { await api('DELETE', '/board-seats/' + b.dataset.del); toast('Removed.'); boardSeats(); } catch (err) { toast(err.message); }
     }));
   }
@@ -430,7 +587,10 @@
     wrap.className = 'ccmodal';
     wrap.setAttribute('role', 'dialog'); wrap.setAttribute('aria-modal', 'true'); wrap.setAttribute('aria-labelledby', 'ciT');
     document.body.appendChild(wrap);
-    const close = () => wrap.remove();
+    let restore = () => {};
+    const close = () => { wrap.remove(); restore(); };
+    // Escape closes it for now; it asks again next time they sign in.
+    restore = trapFocus(wrap, close);
     const row = (l, v) => `<dt>${l}</dt><dd>${esc(v || '—')}</dd>`;
     const facts = () => {
       wrap.innerHTML = `<div class="ccbox"><div class="eyebrow">Quick check</div><h2 id="ciT">Is your info still right?</h2>
@@ -689,7 +849,7 @@
     });
     const ab = $('#acct');
     if (ab) ab.addEventListener('click', async () => {
-      if (p.has_account && !window.confirm('Reset this password? They will be signed out everywhere.')) return;
+      if (p.has_account && !await ask('Reset this password? They will be signed out everywhere.')) return;
       try {
         const r = await api('POST', `/admin/people/${id}/account`);
         $('#acctOut').innerHTML = `<p style="margin:8px 0 4px">Give these to ${esc(p.first_name)} in person or by phone. The password works once; they'll set their own at first sign-in.</p>
@@ -748,7 +908,7 @@
       try { show(await api('POST', '/admin/roster/import', { csv, deactivateMissing: $('#rdm').checked }), false); } catch (err) { toast(err.message); }
     });
     $('#rgo').addEventListener('click', async () => {
-      if (!window.confirm('Import this roster now?')) return;
+      if (!await ask('Import this roster now?')) return;
       try { show(await api('POST', '/admin/roster/import', { csv, deactivateMissing: $('#rdm').checked, commit: true }), true); S.meta = await get('/meta'); } catch (err) { toast(err.message); }
     });
   }
@@ -870,7 +1030,7 @@
     main.querySelectorAll('[data-saved]').forEach(b => b.addEventListener('click', () => { const s = saved.find(x => String(x.id) === b.dataset.saved); rerun(Object.assign({ kind: 'hours' }, s.params)); }));
     main.querySelectorAll('[data-del]').forEach(b => b.addEventListener('click', async () => {
       const s = saved.find(x => String(x.id) === b.dataset.del);
-      if (!window.confirm(`Delete the saved report "${s.name}"?`)) return;
+      if (!await ask(`Delete the saved report "${s.name}"?`)) return;
       try { await api('DELETE', '/admin/reports/saved/' + s.id); toast('Deleted.'); vBuilder(); } catch (err) { toast(err.message); }
     }));
     $('#rbcsv').addEventListener('click', () => { const q = read(); download('/admin/reports/custom?' + qs(q) + '&format=csv', `${q.kind === 'guests' ? 'friends-and-family' : 'report-' + q.group}-${q.from}-to-${q.to}.csv`); });
@@ -945,12 +1105,12 @@
 
   async function vSettings() {
     const [s, a] = await Promise.all([get('/admin/settings'), get('/admin/audit')]);
-    main.innerHTML = `<h1>Settings</h1><form class="panel" id="stf" style="max-width:520px"><div class="field"><label for="ir">Impact rate ($ per community volunteer hour)</label><input class="input" id="ir" name="impact_rate" type="number" step="0.01" min="1" value="${s.impact_rate}"><small>Internal standard. Cite a source if the number is shared outside the bank.</small></div><div class="field"><label for="hde">IT help desk email</label><input class="input" id="hde" name="helpdesk_email" type="email" value="${esc(s.helpdesk_email || '')}"><small>Shown on the sign-in page as "Email the IT help desk" for forgotten passwords.</small></div><div class="field"><label for="pcm">Profile check-in</label><select class="input" id="pcm" name="profile_check_months">${[[12, 'Once a year'], [6, 'Twice a year'], [0, 'Off']].map(([v, l]) => `<option value="${v}" ${s.profile_check_months === v ? 'selected' : ''}>${l}</option>`).join('')}</select><small>Employees confirm their branch, department, title and manager. Corrections come to Approvals.</small></div><button class="btn red">Save</button></form>
+    main.innerHTML = `<h1>Settings</h1><form class="panel" id="stf" style="max-width:520px"><div class="field"><label for="ir">Impact rate ($ per community volunteer hour)</label><input class="input" id="ir" name="impact_rate" type="number" step="0.01" min="1" value="${s.impact_rate}"><small>Internal standard. Cite a source if the number is shared outside the bank.</small></div><div class="field"><label for="hde">IT help desk email</label><input class="input" id="hde" name="helpdesk_email" type="email" value="${esc(s.helpdesk_email || '')}"><small>Shown on the sign-in page as "Email the IT help desk" for forgotten passwords.</small></div><div class="field"><label for="pcm">Profile check-in</label><select class="input" id="pcm" name="profile_check_months">${[[12, 'Once a year'], [6, 'Twice a year'], [0, 'Off']].map(([v, l]) => `<option value="${v}" ${s.profile_check_months === v ? 'selected' : ''}>${l}</option>`).join('')}</select><small>Employees confirm their branch, department, title and manager. Corrections come to Approvals.</small></div><div class="field"><label for="fg">Game of the Week</label><select class="input" id="fg" name="featured_game"><option value="auto" ${s.featured_game === 'auto' ? 'selected' : ''}>Rotate automatically every Monday</option>${(s.games || []).map(g => `<option value="${g.key}" ${s.featured_game === g.key ? 'selected' : ''}>Always show ${esc(g.title)}</option>`).join('')}</select><small>Home shows one featured game, plus one quick play. Pin a game to promote it, for example during a campaign.</small></div><button class="btn red">Save</button></form>
       <div class="panel"><h2>Audit log (latest 300)</h2><div class="tablewrap"><table class="stbl tight"><thead><tr><th>When</th><th>Who</th><th>What</th><th>Target</th></tr></thead><tbody>
       ${a.rows.map(x => `<tr><td>${new Date(x.at).toLocaleString('en-US', { dateStyle: 'short', timeStyle: 'short' })}</td><td>${esc(x.actor || 'Kiosk / system')}</td><td>${esc(x.action)}</td><td>${esc(x.target || '')}</td></tr>`).join('')}</tbody></table></div></div>`;
     $('#stf').addEventListener('submit', async e => {
       e.preventDefault();
-      try { await api('PUT', '/admin/settings', { impact_rate: Number(e.target.impact_rate.value), helpdesk_email: e.target.helpdesk_email.value, profile_check_months: Number(e.target.profile_check_months.value) }); S.meta = await get('/meta'); toast('Saved.'); } catch (err) { toast(err.message); }
+      try { await api('PUT', '/admin/settings', { impact_rate: Number(e.target.impact_rate.value), helpdesk_email: e.target.helpdesk_email.value, profile_check_months: Number(e.target.profile_check_months.value), featured_game: e.target.featured_game.value }); S.meta = await get('/meta'); toast('Saved.'); } catch (err) { toast(err.message); }
     });
   }
 

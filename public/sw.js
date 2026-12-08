@@ -1,18 +1,32 @@
-// Caches only the app shell so it opens fast. API responses (personal data) are never cached.
-const CACHE = 'cc-shell-v1';
-const SHELL = ['/', '/app.css', '/pilot.css', '/app.js', '/icons.js', '/img/logo-white.png', '/img/logo-navy.png', '/img/icon-192.png'];
+// Community Connection service worker.
+// Caches only the app shell (code, styles, images) so the app opens fast and shows an offline page.
+// API responses hold personal data and are never cached.
+const CACHE = 'cc-shell-v3';
+const SHELL = ['/', '/index.html', '/app.css', '/pilot.css', '/modern.css', '/app.js', '/games.js', '/games2.js', '/icons.js', '/manifest.webmanifest',
+  '/offline.html', '/offline.css', '/img/logo-white.png', '/img/logo-navy.png', '/img/mark-white.png', '/img/icon-32.png', '/img/icon-192.png',
+  '/img/swoosh-soft2.png', '/img/swoosh-faint2.png'];
 
-self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL))); self.skipWaiting(); });
+self.addEventListener('install', e => {
+  e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
+});
 self.addEventListener('activate', e => {
-  e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k)))));
-  self.clients.claim();
+  e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim()));
 });
 self.addEventListener('fetch', e => {
-  const url = new URL(e.request.url);
-  if (e.request.method !== 'GET' || url.origin !== location.origin || url.pathname.startsWith('/api/')) return;
-  // Network first, fall back to the cached shell when offline.
-  e.respondWith(fetch(e.request).then(r => {
-    if (r.ok && SHELL.includes(url.pathname)) { const copy = r.clone(); caches.open(CACHE).then(c => c.put(e.request, copy)); }
+  const req = e.request;
+  const url = new URL(req.url);
+  if (req.method !== 'GET' || url.origin !== location.origin) return;
+  // Never touch personal data, the preview, the kiosk or photos.
+  if (/^\/(api|preview|kiosk)/.test(url.pathname)) return;
+  if (req.mode === 'navigate') {
+    // Pages: network first so updates show right away; cached shell, then the offline page, when there's no signal.
+    e.respondWith(fetch(req).catch(() => caches.match('/').then(m => m || caches.match('/offline.html'))));
+    return;
+  }
+  if (!SHELL.includes(url.pathname)) return;
+  // Code and styles: network first so a new release shows on the next open; cached copy when offline.
+  e.respondWith(fetch(req).then(r => {
+    if (r.ok) { const copy = r.clone(); caches.open(CACHE).then(c => c.put(req, copy)); }
     return r;
-  }).catch(() => caches.match(e.request).then(m => m || caches.match('/'))));
+  }).catch(() => caches.match(req)));
 });

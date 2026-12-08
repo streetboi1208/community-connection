@@ -475,3 +475,52 @@ test('report builder: groups, filters, top N, who has not volunteered, CSV, save
   const e = await new Client().login('eli.emp');
   assert.equal((await e.get('/api/admin/reports/custom')).status, 403);
 });
+
+test('self-logged hours must be from the last 12 months', async () => {
+  const e = await new Client().login('eli.emp');
+  assert.equal((await e.post('/api/hours', { date: '1900-01-01', hours: 1, org_name: 'X', details: 'Y' })).status, 400);
+  assert.equal((await e.post('/api/hours', { date: addDays(-400), hours: 1, org_name: 'X', details: 'Y' })).status, 400);
+  assert.equal((await e.post('/api/hours', { date: addDays(-300), hours: 1, org_name: 'X', details: 'Y' })).status, 200);
+});
+
+test('game library: weekly featured game, scores, top board, admin pin', async () => {
+  const G = require('../src/games');
+  assert.match(G.isoWeek('2026-12-08'), /^2026-W50$/);
+  assert.equal(G.isoWeek('2027-01-01'), '2026-W53');
+  // Rotation moves every week and covers the whole library.
+  const seen = new Set(Array.from({ length: G.SOLO.length }, (_, i) => G.featuredFor(`2027-W${String(i + 1).padStart(2, '0')}`, 'auto')));
+  assert.equal(seen.size, G.SOLO.length);
+  const e = await new Client().login('eli.emp');
+  let r = await e.get('/api/games');
+  assert.equal(r.status, 200);
+  assert.ok(G.SOLO.some(g => g.key === r.data.featured));
+  assert.notEqual(r.data.next, r.data.featured);
+  const f = r.data.featured;
+  assert.equal((await e.post(`/api/games/${f}/play`, { score: 60 })).data.best, 60);
+  assert.equal((await e.post(`/api/games/${f}/play`, { score: 40 })).data.best, 60, 'keeps the best');
+  assert.equal((await e.post(`/api/games/${f}/play`, { score: 101 })).status, 400);
+  assert.equal((await e.post(`/api/games/${f}/play`, { score: 'abc' })).status, 400);
+  assert.equal((await e.post('/api/games/nope/play', { score: 1 })).status, 400);
+  r = await e.get('/api/games');
+  assert.equal(r.data.mine[f].best, 60);
+  assert.ok(r.data.board.some(b => b.me && b.score === 60));
+  // Admin pins a game; employees can't.
+  assert.equal((await e.req('PUT', '/api/admin/settings', { impact_rate: 30, featured_game: 'match' })).status, 403);
+  const a = await new Client().login('ana.admin');
+  const s = (await a.get('/api/admin/settings')).data;
+  assert.equal((await a.req('PUT', '/api/admin/settings', { impact_rate: s.impact_rate, helpdesk_email: s.helpdesk_email, featured_game: 'nope' })).status, 400);
+  assert.equal((await a.req('PUT', '/api/admin/settings', { impact_rate: s.impact_rate, helpdesk_email: s.helpdesk_email, featured_game: 'match' })).status, 200);
+  assert.equal((await e.get('/api/games')).data.featured, 'match');
+  await a.req('PUT', '/api/admin/settings', { impact_rate: s.impact_rate, helpdesk_email: s.helpdesk_email, featured_game: 'auto' });
+});
+
+test('preview fits phones and opens regular employees on the employee side', async () => {
+  const e = await new Client().login('eli.emp');
+  const r = await e.get('/preview?view=games');
+  assert.equal(r.status, 200);
+  assert.match(r.data, /^<!doctype html>/);
+  assert.match(r.data, /name="viewport"/);
+  assert.match(r.data, /pv-emp/);
+  const a = await new Client().login('ana.admin');
+  assert.doesNotMatch((await a.get('/preview')).data, /classList\.add\('pv-emp'\)/);
+});

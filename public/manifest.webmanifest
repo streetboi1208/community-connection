@@ -1,14 +1,27 @@
 {
+  "id": "/",
   "name": "CNB Community Connection",
   "short_name": "CNB Connect",
-  "start_url": "/",
+  "description": "Volunteer, play and connect with your Community National Bank team.",
+  "lang": "en-US",
+  "dir": "ltr",
+  "start_url": "/?source=homescreen",
   "scope": "/",
   "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
+  "orientation": "portrait",
   "background_color": "#26337a",
   "theme_color": "#26337a",
+  "categories": ["business", "lifestyle", "social"],
+  "prefer_related_applications": false,
   "icons": [
-    { "src": "/img/icon-192.png", "sizes": "192x192", "type": "image/png" },
-    { "src": "/img/icon-512.png", "sizes": "512x512", "type": "image/png" },
-    { "src": "/img/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+    { "src": "/img/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/img/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/img/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Find a way to help", "short_name": "Volunteer", "url": "/#/volunteer", "icons": [{ "src": "/img/icon-96.png", "sizes": "96x96", "type": "image/png" }] },
+    { "name": "Log volunteer hours", "short_name": "Log hours", "url": "/#/log", "icons": [{ "src": "/img/icon-96.png", "sizes": "96x96", "type": "image/png" }] },
+    { "name": "Game of the Week", "short_name": "Play", "url": "/#/play", "icons": [{ "src": "/img/icon-96.png", "sizes": "96x96", "type": "image/png" }] }
   ]
 }
