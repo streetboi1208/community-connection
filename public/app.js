@@ -277,7 +277,8 @@
   const EXPLORE = [['events', 'Events and tickets', 'ticket'], ['training', 'Training', 'book'], ['rewards', 'Rewards', 'gift'], ['gallery', 'Photos', 'camera'], ['leaders', 'Leaderboard', 'trophy']];
 
   // ================= games =================
-  const GART = { quiz: '?', scramble: '<span>A</span><span>B</span><span>C</span>', change: '$', match: '<i></i><i></i>' };
+  const GART = { quiz: '?', scramble: '<span>A</span><span>B</span><span>C</span>', match: '<i></i><i></i>',
+    sunrush: '<b class="gsun"></b>', stack: '<i></i><i></i><i></i>', scam: '<span class="gx">✕</span><span class="gok">✓</span>', wordhunt: '<span>W</span><span class="hl">O</span><span>R</span><span>D</span>' };
   const gameArt = key => `<div class="gart gart-${key}" aria-hidden="true">${GART[key] || ''}</div>`;
   const weekLabel = ([a, b]) => `${fmtDate(a, { month: 'short', day: 'numeric' })} – ${fmtDate(b, { month: 'short', day: 'numeric' })}`;
   function featuredCard(g, withNext) {

@@ -84,40 +84,6 @@
     show();
   }
 
-  // ---------- Make Change ----------
-  const DENOMS = [1000, 500, 100, 25, 10, 5, 1];
-  const label = c => (c >= 100 ? '$' + c / 100 : c + '¢');
-  const money = c => '$' + (c / 100).toFixed(2);
-  function change(root, done) {
-    const rounds = Array.from({ length: 5 }, () => {
-      const price = 100 + Math.floor(Math.random() * 1800);
-      const paid = price < 500 ? 500 : price < 1000 ? 1000 : 2000;
-      return { price, paid, due: paid - price };
-    });
-    let i = 0, right = 0, given = [];
-    const show = () => {
-      const r = rounds[i]; const sum = given.reduce((a, b) => a + b, 0);
-      root.innerHTML = `${progress(i, rounds.length)}<p class="gstep">Customer ${i + 1} of ${rounds.length}</p>
-        <div class="greceipt"><div><span>Total</span><b>${money(r.price)}</b></div><div><span>Customer paid</span><b>${money(r.paid)}</b></div></div>
-        <p class="gcenter">Tap bills and coins to count back the change.</p>
-        <div class="gtray" aria-live="polite"><span class="muted">Change so far</span><b>${money(sum)}</b><small>${given.length ? given.map(label).join(' + ') : 'Nothing yet'}</small></div>
-        <div class="gdenoms">${DENOMS.map(d => `<button class="gden ${d >= 100 ? 'bill' : 'coin'}" data-d="${d}" aria-label="Add ${d >= 100 ? d / 100 + ' dollar bill' : d + ' cents'}">${label(d)}</button>`).join('')}</div>
-        <div class="btnrow"><button class="btn red" id="gGive" ${given.length ? '' : 'disabled'}>Give change</button><button class="btn ghost" id="gUndo" ${given.length ? '' : 'disabled'}>Undo</button><button class="btn ghost" id="gClear" ${given.length ? '' : 'disabled'}>Clear</button></div>
-        <div class="gfeed" aria-live="polite"></div>`;
-      root.querySelectorAll('.gden').forEach(b => b.addEventListener('click', () => { given.push(Number(b.dataset.d)); show(); root.querySelector(`[data-d="${b.dataset.d}"]`).focus(); }));
-      root.querySelector('#gUndo').addEventListener('click', () => { given.pop(); show(); });
-      root.querySelector('#gClear').addEventListener('click', () => { given = []; show(); });
-      root.querySelector('#gGive').addEventListener('click', () => {
-        const ok = sum === r.due; if (ok) right++;
-        root.querySelectorAll('.gden,#gUndo,#gClear,#gGive').forEach(b => { b.disabled = true; });
-        root.querySelector('.gfeed').innerHTML = `<p><b>${ok ? 'Exactly right!' : 'Off a little.'}</b> The change was ${money(r.due)}${ok ? '' : `, and you gave ${money(sum)}`}.</p><button class="btn red" id="gNext">${i + 1 < rounds.length ? 'Next customer' : 'See my score'}</button>`;
-        root.querySelector('#gNext').focus();
-        root.querySelector('#gNext').addEventListener('click', () => { i++; given = []; if (i < rounds.length) show(); else done(right * 20, `${right} of ${rounds.length} customers`); });
-      });
-    };
-    show();
-  }
-
   // ---------- Memory Match ----------
   const PAIRS = [['heart', 'Heart'], ['home', 'House'], ['star', 'Star'], ['cal', 'Calendar'], ['pin', 'Map pin'], ['camera', 'Camera'], ['ticket', 'Ticket'], ['people', 'People']];
   function match(root, done) {
@@ -148,5 +114,5 @@
     paint();
   }
 
-  window.CC_GAMES = { quiz, scramble, change, match };
+  window.CC_GAMES = Object.assign(window.CC_GAMES || {}, { quiz, scramble, match });
 }());

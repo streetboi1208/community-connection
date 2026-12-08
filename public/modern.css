@@ -99,7 +99,6 @@ label.toggle{min-height:var(--tap)}
 .gart-scramble{display:flex;gap:6px;justify-content:center;align-items:center}
 .gart-scramble span{background:#fff;color:var(--red);border-radius:.18em;width:1.05em;height:1.15em;display:grid;place-items:center;font-size:.62em;box-shadow:0 2px 0 rgba(0,0,0,.18)}
 .gart-scramble span:nth-child(2){transform:translateY(-.12em) rotate(-6deg)}
-.gart-change{background:url(img/swoosh-soft2.png) no-repeat right -20px bottom -20px/90% auto,var(--navy-deep);color:#fff}
 .gart-match{background:url(img/swoosh-soft2.png) no-repeat right -20px bottom -20px/90% auto,var(--red)}
 .gart-match i{position:absolute;width:24%;aspect-ratio:3/4;border-radius:10%;background:#fff;box-shadow:0 3px 0 rgba(0,0,0,.18)}
 .gart-match i:first-child{transform:translateX(-30%) rotate(-10deg)}
@@ -144,17 +143,6 @@ label.toggle{min-height:var(--tap)}
 .gform{display:flex;flex-direction:column;gap:10px}
 .gans{text-transform:uppercase;letter-spacing:.12em;text-align:center;font-weight:700}
 .gtiles span{width:42px;height:50px;font-size:1.4rem}
-.greceipt{display:grid;grid-template-columns:1fr 1fr;gap:10px}
-.greceipt div{background:var(--surface-2);border-radius:12px;padding:10px 12px;display:flex;flex-direction:column}
-.greceipt span{font-size:.8rem;color:var(--muted)}
-.greceipt b{font-family:var(--display);font-size:1.6rem;font-weight:500}
-.gtray{border:2px dashed var(--line);border-radius:12px;padding:10px 12px;display:flex;flex-direction:column;align-items:center;gap:2px;text-align:center}
-.gtray b{font-family:var(--display);font-size:1.8rem;font-weight:500}
-.gtray small{color:var(--muted)}
-.gdenoms{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
-.gden{min-height:52px;border-radius:12px;border:0;font-weight:800;font-size:1rem;cursor:pointer}
-.gden.bill{background:#e7efe6;color:#1d5b33;border:2px solid #b9d3b8}
-.gden.coin{background:#f3f3f3;color:#333;border:2px solid #d0d0d0;border-radius:999px}
 .gmatch{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;max-width:420px;width:100%;margin:0 auto}
 .gcard{aspect-ratio:1;border-radius:12px;border:0;cursor:pointer;background:url(img/mark-white.png) no-repeat center/48% auto,var(--navy);display:grid;place-items:center;color:var(--navy);transition:transform .15s}
 .gcard.up{background:#fff;border:2px solid var(--navy)}
@@ -193,3 +181,54 @@ a.btn,a.back,.mlink{text-decoration:none}
 .mrow .gart-scramble{gap:2px}
 .mrow .gart-scramble span{font-size:.5em}
 .logobtn{min-height:44px;display:inline-flex;align-items:center}
+
+/* ---------- action and puzzle games ---------- */
+.gstart{display:flex;flex-direction:column;gap:12px;align-items:stretch}
+.gstart h2{font-size:1.4rem}
+.gstart ul{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:6px;color:var(--fg)}
+.gcanvas{width:100%;display:flex;justify-content:center}
+.gcanvas canvas{border-radius:16px;touch-action:none;user-select:none;-webkit-user-select:none;box-shadow:inset 0 0 0 1px #e4e4e4;background:#fff}
+.ghud{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+/* Scam or Safe */
+.sdeck{display:flex;justify-content:center;padding:8px 0;overflow:hidden}
+.scard{position:relative;width:100%;max-width:360px;min-height:230px;background:#fff;border:2px solid #e2e2e2;border-radius:20px;box-shadow:0 10px 24px rgba(19,27,70,.12);padding:22px 20px;display:flex;flex-direction:column;gap:12px;touch-action:pan-y;user-select:none;cursor:grab}
+.scard p{margin:0;font-size:1.12rem;font-weight:600;line-height:1.45}
+.sch{align-self:flex-start;background:var(--navy);color:#fff;border-radius:999px;padding:3px 12px;font-size:.78rem;font-weight:700;letter-spacing:.04em;text-transform:uppercase}
+.stag{position:absolute;top:18px;font-family:var(--display);font-size:1.5rem;letter-spacing:.08em;border:3px solid;border-radius:8px;padding:0 10px;opacity:0;transition:opacity .1s}
+.stag.scam{right:16px;color:var(--red);transform:rotate(10deg)}
+.stag.safe{left:16px;color:var(--ok);transform:rotate(-10deg)}
+.scard.l .stag.scam,.scard.r .stag.safe{opacity:1}
+.scard.l{border-color:var(--red)}.scard.r{border-color:var(--ok)}
+.sbtns{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.sbtns .btn{min-height:52px;font-size:1rem}
+.sres{border-radius:12px;padding:12px 14px;margin-bottom:10px;line-height:1.45}
+.sres.ok{background:var(--ok-bg);color:#0f4f32}.sres.no{background:#fde8e8;color:#8a0000}
+.gstreak{color:var(--red);font-weight:700}
+/* Word Hunt */
+.wgrid{display:grid;grid-template-columns:repeat(9,1fr);gap:3px;width:100%;max-width:min(400px,calc(100dvh - 250px));margin:0 auto;touch-action:none;user-select:none;-webkit-user-select:none}
+.wcell{aspect-ratio:1;border:0;border-radius:8px;background:#fff;box-shadow:inset 0 0 0 1px #e2e2e2;font:700 clamp(.95rem,4.4vw,1.2rem)/1 var(--body);color:var(--fg);cursor:pointer;padding:0}
+.wcell.sel{background:var(--sun);color:#1f1f1f;box-shadow:none}
+.wcell.got{color:#fff;box-shadow:none}
+.wlist{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:6px;justify-content:center}
+.wlist li{background:var(--surface-2);border-radius:999px;padding:4px 12px;font-weight:700;font-size:.85rem;letter-spacing:.04em}
+.wlist li.got{text-decoration:line-through;color:var(--muted);background:var(--ok-bg)}
+/* library art for the new games */
+.gart-sunrush{background:url(img/swoosh-soft2.png) no-repeat right -20px bottom -20px/90% auto,var(--navy)}
+.gart .gsun{display:block;width:34%;max-width:70px;aspect-ratio:1;border-radius:50%;background:radial-gradient(circle at 35% 35%,var(--gold, #ffd54a),var(--sun));box-shadow:0 0 0 .18em rgba(247,162,27,.35),0 0 0 .4em rgba(247,162,27,.15)}
+.gart-stack{background:url(img/swoosh-soft2.png) no-repeat right -20px bottom -20px/90% auto,var(--red);display:flex;flex-direction:column-reverse;justify-content:center;align-items:center;gap:3px}
+.gart-stack i{display:block;height:14%;border-radius:4px;background:#fff}
+.gart-stack i:nth-child(1){width:46%}.gart-stack i:nth-child(2){width:38%;transform:translateX(6%);background:var(--sun)}.gart-stack i:nth-child(3){width:30%;transform:translateX(-4%)}
+.gart-scam{background:url(img/swoosh-soft2.png) no-repeat right -20px bottom -20px/90% auto,var(--navy-deep);display:flex;gap:.25em;justify-content:center;align-items:center;font-size:2.6rem}
+.gart-scam span{width:1.2em;height:1.2em;border-radius:.25em;display:grid;place-items:center;font-size:.6em;background:#fff}
+.gart-scam .gx{color:var(--red);transform:rotate(-8deg)}.gart-scam .gok{color:var(--ok);transform:rotate(8deg)}
+.gart-wordhunt{background:url(img/swoosh-soft2.png) no-repeat right -20px bottom -20px/90% auto,var(--navy);display:flex;gap:3px;justify-content:center;align-items:center}
+.gart-wordhunt span{background:#fff;color:var(--navy);border-radius:.15em;width:.95em;height:1.05em;display:grid;place-items:center;font-size:.55em}
+.gart-wordhunt span.hl{background:var(--sun);color:#1f1f1f}
+.mrow .gart-scam,.mrow .gart-wordhunt{font-size:1.4rem}
+.mrow .gart-wordhunt{gap:1px}
+.ghead .gart-scam,.ghead .gart-wordhunt{font-size:1.6rem}
+.ghead .gart-wordhunt{font-size:1.05rem}.mrow .gart-wordhunt{font-size:.95rem}
+.ghead .gart-wordhunt span,.mrow .gart-wordhunt span{border-radius:3px}
+/* While playing on a phone, keep the header short so the game fits on one screen. */
+@container (max-width:640px){.gpanel .ghead p{display:none}.gpanel .ghead .gart{width:44px;height:44px;font-size:1.3rem;border-radius:10px}.gpanel .ghead h1{font-size:1.3rem}.gpanel{padding:14px}}
+.gcanvas canvas:focus{outline:none}.gcanvas canvas:focus-visible{outline:3px solid var(--sun);outline-offset:2px}
