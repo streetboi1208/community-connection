@@ -345,10 +345,15 @@
     }
     // Only people with Team Hub access see this link; the server checks again when they open it.
     const hubLink = S.hub ? `<a class="mswitch light" href="/hub/">${I.chart || ''}<span class="grow"><b>Team Hub</b><small>Private Product and Marketing workspace. Same sign-in.</small></span>${I.right}</a>` : '';
-    main.innerHTML = `<header class="phead"><h1>More</h1></header>${me}${sw}${hubLink}${inst}${body}
+    main.innerHTML = `<header class="phead"><h1>More</h1></header>${me}${sw}<div id="mSurveys"></div>${hubLink}${inst}${body}
       ${group('Account', [['#/profile', 'Profile and preferences', 'Contact, shirt size, privacy', 'user'], ['#/password', 'Change password', '', 'lock']])}
       <button class="btn ghost wide" id="mOut">${I.out}Sign out</button>
       <p class="mnote">"Preview" items open the full preview: sample data, nothing is saved.</p>`;
+    // Open employee surveys (anonymous ones never record who answered).
+    fetch('/api/surveys/open', { credentials: 'same-origin' }).then(r => r.ok ? r.json() : []).then(list => {
+      const el = document.getElementById('mSurveys'); if (!el || !list.length) return;
+      el.innerHTML = list.map(x => `<a class="mswitch light" href="/hub/s/${Number(x.id)}">${I.check || ''}<span class="grow"><b>${esc(x.title)}</b><small>Anonymous survey${x.closes_on ? ' · open through ' + esc(x.closes_on) : ''}</small></span>${I.right}</a>`).join('');
+    }).catch(() => {});
     if ($('#mSwitch')) $('#mSwitch').addEventListener('click', () => go(S.admin ? '#/' : '#/admin'));
     $('#mOut').addEventListener('click', signOut);
   }

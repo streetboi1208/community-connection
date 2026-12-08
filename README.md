@@ -81,3 +81,14 @@ Before real data: independent penetration test, ISO review of hosting, two-step 
 ## Team Hub (private)
 
 A private workspace for the Product and Marketing team at `/hub/`, with its own per-area, per-action permissions, compliance sign-off and sample-data dashboards. See [docs/team-hub/README.md](docs/team-hub/README.md).
+
+## Surveys (Team Hub)
+
+The Team Hub has a survey builder at `/hub/#/surveys` with three ready-made templates, loaded once in **Test mode** with SAMPLE responses:
+Year-End Employee Survey, Customer Product Survey (public page), and Frontline Product Survey. Each has a Spanish copy marked "Translation needed" for Compliance.
+
+- Employee surveys: `/hub/s/<id>`, signed-in employees only (no Team Hub access needed). Anonymous: `sv_responses` has no employee, IP or time-of-day column, and the submit isn't audited.
+- Customer survey: `/s/<code>`, public, source-tagged links and QR codes. A banker follow-up card is created only when the unchecked consent box is checked; contact details live only on the card.
+- Results are confidential: the "Survey results" permission is in no role template (Admin included) and must be turned on per person. Anonymous results hide groups under 5, group by one question at a time, and hide a second group when only one is small.
+- Going Live deletes sample and test answers and locks the questions. Customer surveys need Compliance approval first; a Spanish version needs an approved translation.
+- Screenshots: `docs/surveys/`. Tests: `test/surveys.test.js`.

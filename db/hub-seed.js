@@ -156,6 +156,7 @@ async function seedHub() {
     const curMonth = MONTHS[MONTHS.length - 1];
     await q(`INSERT INTO hub_goals (kind, key, month, target, created_by) VALUES ('product','checking',$1,320,$2),('product','mobile',$1,420,$2),('branch','Midland Headquarters',$1,400,$2),('branch','Tremont',$1,90,$2) ON CONFLICT DO NOTHING`, [curMonth, mkt]);
   }
+  await require('./survey-seed').seedSurveys();
 }
 
 module.exports = { seedHub, sampleMetrics, insertMetrics, MONTHS };

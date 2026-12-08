@@ -54,6 +54,9 @@ const has = (req, perm) => req.hub.perms.has(perm);
 const need = (...perms) => (req, res, next) => (perms.some(p => has(req, p)) ? next() : res.status(403).json({ error: "You don't have permission to do that in the Team Hub." }));
 const viewLog = area => (req, res, next) => { hubAudit(req, 'view', area).catch(() => {}); next(); };
 
+// ---------- surveys (builder, results, follow-ups, scorecard) ----------
+r.use('/surveys', require('./surveys').hub);
+
 // ---------- me ----------
 r.get('/me', wrap(async (req, res) => {
   const w = req.hub.who;
@@ -787,7 +790,7 @@ r.post('/admin/templates', manage, wrap(async (req, res) => {
 r.patch('/admin/templates/:key', manage, wrap(async (req, res) => {
   const t = await one('SELECT * FROM hub_templates WHERE key=$1', [req.params.key]); if (!t) return res.status(404).json({ error: 'Not found.' });
   if (t.built_in) throw new Bad('Built-in templates are starting points. Copy one to adjust it.');
-  const grants = req.body.grants !== undefined ? [...new Set((Array.isArray(req.body.grants) ? req.body.grants : []).filter(P.valid))] : t.grants;
+  const grants = req.body.grants !== undefined ? [...new Set((Array.isArray(req.body.grants) ? req.body.grants : []).filter(p => P.valid(p) && !P.OPT_IN_AREAS.includes(p.split('.')[0])))] : t.grants;
   const name = req.body.name !== undefined ? str(req.body.name, 'Name', { max: 60 }) : t.name;
   await q('UPDATE hub_templates SET name=$2, grants=$3, updated_by=$4, updated_at=now() WHERE key=$1', [t.key, name, grants, req.hub.actor]);
   await hubAudit(req, 'template.edit', `template:${t.key}`, { before: t.grants, after: grants });
