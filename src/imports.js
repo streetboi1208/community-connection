@@ -1,0 +1,492 @@
+'use strict';
+// Real-data import tools for administrators: employee roster, past events and volunteer hours.
+// Every import is checked first (nothing saved), then committed in one transaction. Re-importing the same
+// file changes nothing. History imports are logged as batches and can be undone.
+//
+// Volunteer rules (Eddie Montoya, Nov 16 2026):
+//  - Only volunteer events count as hours. In Galaxy exports these are the entries named "Nonprofit | Event".
+//    Off the Clock, ticketed events and sponsorships never count.
+//  - Only people with an @cnbtx.com email are CNB employees. Anyone else (Gmail, Yahoo, shared or duplicate
+//    emails) is "Friends and family": kept as an anonymous guest record, never as a person, and no name is stored.
+const crypto = require('crypto');
+const { Bad, parseCsv } = require('./util');
+const { readXlsx } = require('./xlsx');
+
+const EMPLOYEE_DOMAIN = '@cnbtx.com';
+const MAX_ROWS = 20000;
+
+// ---------- reading files ----------
+// body.file = { name, data (base64) } for .xlsx or .csv; body.csv = text (older clients).
+function readTable(body) {
+  const f = body && body.file;
+  let rows;
+  if (f && f.data) {
+    const buf = Buffer.from(String(f.data), 'base64');
+    if (buf.length > 8 * 1024 * 1024) throw new Bad('That file is over 8 MB. Split it into smaller files.');
+    const name = String(f.name || '').toLowerCase();
+    if (name.endsWith('.xlsx') || buf.subarray(0, 2).toString() === 'PK') rows = readXlsx(buf);
+    else if (name.endsWith('.xls')) throw new Bad('Old .xls files are not supported. In Excel, use File > Save As > Excel Workbook (.xlsx) or CSV.');
+    else rows = parseCsv(buf.toString('utf8'));
+  } else rows = parseCsv(String((body && body.csv) || ''));
+  if (rows.length < 2) throw new Bad('The file needs a header row and at least one data row.');
+  if (rows.length > MAX_ROWS + 1) throw new Bad(`That file is too large (${MAX_ROWS.toLocaleString('en-US')} rows max). Split it into smaller files.`);
+  return rows;
+}
+
+// Column names people actually use in HR and Galaxy exports, mapped to ours.
+const ALIASES = {
+  emp_no: ['emp_no', 'employee_no', 'employee_number', 'employee_id', 'emp_id', 'empid', 'id_number', 'associate_id', 'file_number', 'employee'],
+  first_name: ['first_name', 'first', 'firstname', 'given_name', 'legal_first_name', 'preferred_first_name'],
+  last_name: ['last_name', 'last', 'lastname', 'surname', 'family_name'],
+  name: ['name', 'full_name', 'employee_name', 'volunteer', 'volunteer_name', 'user'],
+  work_email: ['work_email', 'email', 'email_address', 'e_mail', 'business_email', 'cnb_email', 'user_email'],
+  market: ['market', 'region'],
+  branch: ['branch', 'location', 'office', 'branch_name', 'work_location'],
+  department: ['department', 'dept', 'department_name'],
+  title: ['title', 'job_title', 'position', 'officer_title'],
+  officer: ['officer', 'is_officer', 'officer_yes_no'],
+  hire_date: ['hire_date', 'start_date', 'date_of_hire', 'original_hire_date'],
+  active: ['active', 'status', 'employment_status', 'is_active'],
+  manager: ['manager', 'manager_name', 'supervisor', 'reports_to'],
+  culture_committee: ['culture_committee', 'committee', 'culture_committee_member'],
+  previous_id: ['previous_id', 'old_id', 'galaxy_id', 'old_emp_no', 'previous_emp_no'],
+  // history
+  record_id: ['record_id', 'import_id', 'id', 'row_id', 'entry_id'],
+  date: ['date', 'event_date', 'shift_date', 'date_of_service', 'activity_date'],
+  event: ['event', 'event_name', 'opportunity', 'need', 'need_title', 'activity', 'shift'],
+  organization: ['organization', 'nonprofit', 'agency', 'agency_name', 'organization_name', 'charity'],
+  type: ['type', 'event_type', 'category', 'kind'],
+  hours: ['hours', 'hours_served', 'volunteer_hours', 'total_hours', 'duration_hours'],
+  brought_by: ['brought_by', 'guest_of', 'host', 'host_email', 'host_emp_no', 'team_captain'],
+  start_time: ['start_time', 'start'],
+  end_time: ['end_time', 'end']
+};
+const norm = h => String(h || '').trim().toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
+function columns(headRow, wanted) {
+  const head = headRow.map(norm);
+  const at = {};
+  for (const k of wanted) {
+    const i = head.findIndex(h => (ALIASES[k] || [k]).includes(h));
+    if (i >= 0) at[k] = i;
+  }
+  return at;
+}
+const getter = (at, row) => k => (at[k] === undefined ? '' : String(row[at[k]] ?? '').trim());
+
+// ---------- value parsing ----------
+function normDate(v) {
+  const s = String(v || '').trim();
+  if (!s) return null;
+  let m;
+  if ((m = /^(\d{4})-(\d{1,2})-(\d{1,2})(?:[T\s].*)?$/.exec(s))) return valid(+m[1], +m[2], +m[3]);
+  if ((m = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{2}|\d{4})(?:\s.*)?$/.exec(s))) {
+    const y = m[3].length === 2 ? 2000 + Number(m[3]) : Number(m[3]);
+    return valid(y, +m[1], +m[2]);
+  }
+  if (/^\d{5}(\.\d+)?$/.test(s)) { // Excel serial date that came through as a number
+    const d = new Date(Math.round((Number(s) - 25569) * 86400000));
+    return d.toISOString().slice(0, 10);
+  }
+  return undefined;
+  function valid(y, mo, d) {
+    const dt = new Date(Date.UTC(y, mo - 1, d));
+    if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== mo - 1 || dt.getUTCDate() !== d || y < 1950 || y > 2100) return undefined;
+    return dt.toISOString().slice(0, 10);
+  }
+}
+function normTime(v) {
+  const s = String(v || '').trim().toLowerCase();
+  if (!s) return null;
+  const m = /^(\d{1,2})(?::(\d{2}))?(?::\d{2})?\s*(am|pm|a|p)?$/.exec(s);
+  if (!m) return undefined;
+  let h = Number(m[1]); const mi = Number(m[2] || 0);
+  if (m[3]) { if (h < 1 || h > 12) return undefined; h = (h % 12) + (m[3][0] === 'p' ? 12 : 0); }
+  if (h > 23 || mi > 59) return undefined;
+  return `${String(h).padStart(2, '0')}:${String(mi).padStart(2, '0')}`;
+}
+// "1.5", "1:30", "90 min"
+function normHours(v) {
+  const s = String(v || '').trim().toLowerCase();
+  if (!s) return undefined;
+  let m;
+  if ((m = /^(\d+):([0-5]\d)$/.exec(s))) return Number(m[1]) + Number(m[2]) / 60;
+  if ((m = /^(\d+(?:\.\d+)?)\s*(m|min|mins|minutes)$/.exec(s))) return Number(m[1]) / 60;
+  if ((m = /^(\d+(?:\.\d+)?)\s*(h|hr|hrs|hours)?$/.exec(s))) return Number(m[1]);
+  return undefined;
+}
+const yes = v => ['y', 'yes', 'true', '1', 'x', 'officer', 'member'].includes(String(v || '').trim().toLowerCase());
+const no = v => ['n', 'no', 'false', '0', 'inactive', 'terminated', 'termed', 'separated', 'retired', 'former', 'leave'].includes(String(v || '').trim().toLowerCase());
+const isEmployeeEmail = e => String(e || '').toLowerCase().endsWith(EMPLOYEE_DOMAIN);
+const sha = (...parts) => crypto.createHash('sha256').update(parts.join('\u0001')).digest('hex');
+const nameKey = (f, l) => `${String(f || '').trim().toLowerCase().replace(/\s+/g, ' ')}|${String(l || '').trim().toLowerCase().replace(/\s+/g, ' ')}`;
+function splitName(full) {
+  const s = String(full || '').trim().replace(/\s+/g, ' ');
+  if (!s) return ['', ''];
+  if (s.includes(',')) { const [l, f] = s.split(',').map(x => x.trim()); return [f, l]; }
+  const parts = s.split(' ');
+  return [parts.slice(0, -1).join(' ') || parts[0], parts.length > 1 ? parts[parts.length - 1] : ''];
+}
+
+// Branch to market (Eddie, Nov 15 2026). Used when a roster row has a branch but no market.
+const BRANCH_MARKET = { 'milwaukee': 'Lubbock', 'lubbock hq': 'Lubbock', 'dallas hq': 'Dallas', 'fort worth hq': 'Dallas' };
+
+// ================= Roster =================
+const ROSTER_COLS = ['emp_no', 'first_name', 'last_name', 'name', 'work_email', 'market', 'branch', 'department', 'title', 'officer', 'hire_date',
+  'active', 'manager', 'culture_committee', 'previous_id'];
+
+async function previewRoster(c, body) {
+  const rows = readTable(body);
+  const at = columns(rows[0], ROSTER_COLS);
+  const missing = [];
+  if (at.emp_no === undefined) missing.push('emp_no (employee number)');
+  if (at.first_name === undefined && at.name === undefined) missing.push('first_name');
+  if (at.last_name === undefined && at.name === undefined) missing.push('last_name');
+  if (missing.length) throw new Bad(`Missing column(s): ${missing.join(', ')}. Download the template to see the expected columns.`);
+  const markets = Object.fromEntries((await c.query('SELECT id, name FROM markets')).rows.map(m => [m.name.toLowerCase(), m]));
+  const branches = Object.fromEntries((await c.query('SELECT b.name, m.name AS market FROM branches b JOIN markets m ON m.id=b.market_id')).rows.map(b => [b.name.toLowerCase(), b]));
+  const existing = new Map((await c.query('SELECT id, emp_no, first_name, last_name, lower(work_email) AS email FROM employees')).rows.map(e => [e.emp_no, e]));
+  const aliases = new Map((await c.query('SELECT alias, employee_id FROM emp_aliases')).rows.map(a => [a.alias, a.employee_id]));
+  // Galaxy placeholder people (G-...) by name, so the HR roster can take them over and keep their history.
+  const placeholders = new Map();
+  for (const e of existing.values()) {
+    if (!/^G-/.test(e.emp_no)) continue;
+    const k = nameKey(e.first_name, e.last_name);
+    placeholders.set(k, placeholders.has(k) ? null : e); // null = two people with that name, don't guess
+  }
+  const errors = []; const warnings = []; const recs = []; const seen = new Set(); const seenEmail = new Set();
+  rows.slice(1).forEach((r0, i) => {
+    const g = getter(at, r0); const line = i + 2;
+    let first = g('first_name'), last = g('last_name');
+    if ((!first || !last) && g('name')) [first, last] = splitName(g('name'));
+    const rec = {
+      line, emp_no: g('emp_no').replace(/\.0$/, ''), first_name: first, last_name: last, work_email: g('work_email').toLowerCase() || null,
+      branch: g('branch') || null, department: g('department') || null, title: g('title') || null, manager: g('manager') || null,
+      officer: at.officer !== undefined ? yes(g('officer')) : null,
+      culture_committee: at.culture_committee !== undefined ? yes(g('culture_committee')) : null,
+      active: at.active !== undefined ? !no(g('active')) : true, previous_id: g('previous_id') || null
+    };
+    const err = msg => errors.push({ line, emp_no: rec.emp_no, name: `${first} ${last}`.trim(), problem: msg });
+    if (!rec.emp_no) return err('Employee number is missing.');
+    if (!first || !last) return err('First and last name are required.');
+    if (rec.emp_no.length > 40 || first.length > 60 || last.length > 60) return err('A value is too long.');
+    if (seen.has(rec.emp_no)) return err(`Employee number ${rec.emp_no} appears more than once in the file.`);
+    seen.add(rec.emp_no);
+    if (rec.work_email) {
+      if (!isEmployeeEmail(rec.work_email)) return err(`Work email must end in ${EMPLOYEE_DOMAIN} (got ${rec.work_email}). Leave it blank if the person has none.`);
+      if (seenEmail.has(rec.work_email)) return err(`Work email ${rec.work_email} appears more than once in the file.`);
+      seenEmail.add(rec.work_email);
+    }
+    let mk = g('market');
+    if (!mk && rec.branch) mk = (branches[rec.branch.toLowerCase()] || {}).market || BRANCH_MARKET[rec.branch.toLowerCase()] || (rec.branch.toLowerCase() === 'remote' ? '' : 'Permian Basin');
+    if (!mk) return err('Market is required for Remote employees.');
+    const m = markets[mk.toLowerCase()] || (/dfw|dallas|fort worth/i.test(mk) ? markets.dallas : null);
+    if (!m) return err(`Market "${mk}" is not one of: ${Object.values(markets).map(x => x.name).join(', ')}.`);
+    rec.market_id = m.id; rec.market = m.name;
+    if (rec.branch && branches[rec.branch.toLowerCase()] && branches[rec.branch.toLowerCase()].market !== m.name) {
+      warnings.push({ line, problem: `Branch ${rec.branch} is in ${branches[rec.branch.toLowerCase()].market}, but this row says ${m.name}. The person will be in ${m.name}.` });
+    }
+    const hd = normDate(g('hire_date'));
+    if (hd === undefined) return err(`Hire date "${g('hire_date')}" isn't a date. Use YYYY-MM-DD or M/D/YYYY.`);
+    rec.hire_date = hd;
+    // Existing person by employee number (or an earlier number), else a Galaxy placeholder to take over.
+    const ex = existing.get(rec.emp_no);
+    if (ex) rec.action = 'update';
+    else if (aliases.has(rec.emp_no)) { rec.action = 'update'; rec.alias_of = aliases.get(rec.emp_no); }
+    else {
+      let link = null;
+      if (rec.previous_id && existing.get(rec.previous_id)) link = existing.get(rec.previous_id);
+      else if (!rec.previous_id) {
+        const p = placeholders.get(nameKey(first, last));
+        if (p) link = p;
+        else if (placeholders.get(nameKey(first, last)) === null) warnings.push({ line, problem: `Two Galaxy records are named ${first} ${last}; add a previous_id column to link the right one. Added as a new person for now.` });
+      } else warnings.push({ line, problem: `previous_id ${rec.previous_id} wasn't found. Added as a new person.` });
+      if (link && link.emp_no !== rec.emp_no) { rec.action = 'link'; rec.link_id = link.id; rec.link_from = link.emp_no; placeholders.delete(nameKey(link.first_name, link.last_name)); }
+      else rec.action = 'add';
+    }
+    recs.push(rec);
+  });
+  return { rows: rows.length - 1, recs, errors, warnings, existingEmpNos: [...existing.keys()] };
+}
+
+async function commitRoster(c, p, { deactivateMissing, actorId, fileName }) {
+  const branchId = async (name, marketId) => name ? (await c.query(
+    'INSERT INTO branches (name, market_id) VALUES ($1,$2) ON CONFLICT (name) DO UPDATE SET name=EXCLUDED.name RETURNING id', [name, marketId])).rows[0].id : null;
+  const deptId = async name => name ? (await c.query(
+    'INSERT INTO departments (name) VALUES ($1) ON CONFLICT (name) DO UPDATE SET name=EXCLUDED.name RETURNING id', [name])).rows[0].id : null;
+  const counts = { added: 0, updated: 0, linked: 0, deactivated: 0 };
+  const keep = [];
+  for (const x of p.recs) {
+    let id = x.alias_of || x.link_id || null;
+    if (x.action === 'link') {
+      // Keep the old number as an alias so later Galaxy files and history imports still find this person.
+      await c.query('INSERT INTO emp_aliases (alias, employee_id) VALUES ($1,$2) ON CONFLICT (alias) DO UPDATE SET employee_id=EXCLUDED.employee_id', [x.link_from, id]);
+      await c.query('UPDATE employees SET emp_no=$2 WHERE id=$1', [id, x.emp_no]);
+    }
+    const vals = [x.emp_no, x.first_name, x.last_name, x.market_id, await branchId(x.branch, x.market_id), await deptId(x.department), x.title,
+      x.officer, x.hire_date, x.active, x.manager, x.work_email, x.culture_committee];
+    if (id) {
+      // Matched by an earlier number (alias) or just linked: keep the current employee number.
+      await c.query(`UPDATE employees SET first_name=$1, last_name=$2, market_id=$3, branch_id=$4, department_id=$5, title=$6,
+          officer=COALESCE($7, officer), hire_date=COALESCE($8, hire_date), active=$9, manager_name=COALESCE($10, manager_name),
+          work_email=COALESCE($11, work_email), culture_committee=COALESCE($12, culture_committee), updated_at=now() WHERE id=$13`, [...vals.slice(1), id]);
+    } else {
+      id = (await c.query(
+        `INSERT INTO employees (emp_no, first_name, last_name, market_id, branch_id, department_id, title, officer, hire_date, active, manager_name, work_email, culture_committee)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,COALESCE($8,false),$9,$10,$11,$12,COALESCE($13,false))
+         ON CONFLICT (emp_no) DO UPDATE SET first_name=EXCLUDED.first_name, last_name=EXCLUDED.last_name, market_id=EXCLUDED.market_id,
+           branch_id=EXCLUDED.branch_id, department_id=EXCLUDED.department_id, title=EXCLUDED.title,
+           officer=COALESCE($8, employees.officer), hire_date=COALESCE(EXCLUDED.hire_date, employees.hire_date), active=EXCLUDED.active,
+           manager_name=COALESCE(EXCLUDED.manager_name, employees.manager_name), work_email=COALESCE(EXCLUDED.work_email, employees.work_email),
+           culture_committee=COALESCE($13, employees.culture_committee), updated_at=now()
+         RETURNING id`, vals)).rows[0].id;
+    }
+    counts[x.action === 'add' ? 'added' : x.action === 'link' ? 'linked' : 'updated']++;
+    keep.push(id);
+  }
+  if (deactivateMissing) {
+    // Full roster: anyone active who isn't in the file is marked inactive (never deleted; their hours keep counting).
+    // Demo sign-ins (D-...) are left alone.
+    const r = await c.query(`UPDATE employees SET active=false, updated_at=now() WHERE active AND emp_no NOT LIKE 'D-%' AND NOT (id = ANY($1::int[])) RETURNING id`, [keep]);
+    counts.deactivated = r.rowCount;
+    await c.query('DELETE FROM sessions WHERE employee_id = ANY($1::int[])', [r.rows.map(x => x.id)]);
+  }
+  const b = await c.query(`INSERT INTO import_batches (kind, file_name, summary, created_by) VALUES ('roster',$1,$2,$3) RETURNING id`,
+    [fileName || null, JSON.stringify({ rows: p.rows, ...counts }), actorId]);
+  return { batch: b.rows[0].id, ...counts };
+}
+
+function rosterSummary(p, deactivateCount) {
+  const n = a => p.recs.filter(x => x.action === a).length;
+  return {
+    rows: p.rows, valid: p.recs.length, adds: n('add'), updates: n('update'), links: n('link'), deactivations: deactivateCount || 0,
+    errorCount: p.errors.length, errors: p.errors.slice(0, 200), warnings: p.warnings.slice(0, 100),
+    sample: p.recs.slice(0, 15).map(x => ({ line: x.line, emp_no: x.emp_no, name: `${x.first_name} ${x.last_name}`, email: x.work_email, market: x.market,
+      branch: x.branch, department: x.department, title: x.title, active: x.active, action: x.action, link_from: x.link_from || null }))
+  };
+}
+
+// ================= Past events and hours =================
+const HIST_COLS = ['record_id', 'date', 'event', 'organization', 'type', 'hours', 'emp_no', 'work_email', 'first_name', 'last_name', 'name',
+  'brought_by', 'market', 'start_time', 'end_time'];
+const TYPE = {
+  community: ['volunteer', 'volunteering', 'community', 'nonprofit', 'volunteer event', 'community volunteering'],
+  bank: ['bank', 'cnb', 'cnb event', 'cnb volunteer', 'cnb volunteer event', 'bank event'],
+  skip: ['off the clock', 'off-the-clock', 'social', 'ticket', 'ticketed', 'ticketed event', 'sponsorship', 'sponsor', 'other', 'training', 'meeting']
+};
+const CNB_ORG = /^(cnb|community national bank)\b/i;
+
+async function previewHistory(c, body, { addFormer = false } = {}) {
+  const rows = readTable(body);
+  const at = columns(rows[0], HIST_COLS);
+  const missing = ['date', 'event', 'hours'].filter(k => at[k] === undefined);
+  if (at.emp_no === undefined && at.work_email === undefined && at.name === undefined && at.first_name === undefined) missing.push('emp_no, email or name');
+  if (missing.length) throw new Bad(`Missing column(s): ${missing.join(', ')}. Download the template to see the expected columns.`);
+  const emps = (await c.query(`SELECT id, emp_no, first_name, last_name, lower(work_email) AS email, market_id FROM employees WHERE emp_no NOT LIKE 'D-%'`)).rows;
+  const byNo = new Map(emps.map(e => [e.emp_no, e]));
+  for (const a of (await c.query('SELECT alias, employee_id FROM emp_aliases')).rows) { const e = emps.find(x => x.id === a.employee_id); if (e) byNo.set(a.alias, e); }
+  const byEmail = new Map(emps.filter(e => e.email).map(e => [e.email, e]));
+  const byName = new Map();
+  for (const e of emps) { const k = nameKey(e.first_name, e.last_name); byName.set(k, byName.has(k) ? null : e); }
+  const markets = Object.fromEntries((await c.query('SELECT id, name FROM markets')).rows.map(m => [m.name.toLowerCase(), m.id]));
+  const keys = new Map(); // duplicate-in-file counter
+  const errors = []; const recs = []; const skipped = { notVolunteer: 0, zeroHours: 0 }; const former = new Map();
+  rows.slice(1).forEach((r0, i) => {
+    const g = getter(at, r0); const line = i + 2;
+    const err = msg => errors.push({ line, name: g('name') || `${g('first_name')} ${g('last_name')}`.trim() || g('work_email') || g('emp_no'), problem: msg });
+    const date = normDate(g('date'));
+    if (!date) return err(`Date "${g('date')}" isn't a date. Use YYYY-MM-DD or M/D/YYYY.`);
+    let event = g('event'); let org = g('organization');
+    if (!event) return err('Event name is missing.');
+    const piped = event.includes('|');
+    if (piped && !org) { const [o, ...rest] = event.split('|'); org = o.trim(); event = rest.join('|').trim() || org; }
+    else if (piped) event = event.split('|').slice(1).join('|').trim() || event;
+    // Which rows count as volunteer hours.
+    const t = g('type').toLowerCase();
+    let otype;
+    if (TYPE.community.includes(t)) otype = 'community';
+    else if (TYPE.bank.includes(t)) otype = 'bank';
+    else if (TYPE.skip.includes(t)) { skipped.notVolunteer++; return; }
+    else if (t) return err(`Type "${g('type')}" isn't one of: volunteer, CNB event, off the clock, ticketed, sponsorship.`);
+    else if (piped) otype = CNB_ORG.test(org) ? 'bank' : 'community';
+    else { skipped.notVolunteer++; return; } // Eddie's rule: no "|" in the name means it isn't volunteering
+    const h = normHours(g('hours'));
+    if (h === undefined) return err(`Hours "${g('hours')}" isn't a number.`);
+    if (h > 24) return err(`${h} hours in one entry is more than a day. Split it into one row per day.`);
+    // Who: employee number, then work email, then name. Non-CNB emails are friends and family.
+    const email = g('work_email').toLowerCase();
+    let [first, last] = [g('first_name'), g('last_name')];
+    if ((!first || !last) && g('name')) [first, last] = splitName(g('name'));
+    let emp = null; let guest = false;
+    const no0 = g('emp_no').replace(/\.0$/, '');
+    if (no0) { emp = byNo.get(no0) || null; if (!emp && !email && !first) return err(`Employee number ${no0} isn't on the roster.`); }
+    if (!emp && email) {
+      if (isEmployeeEmail(email)) emp = byEmail.get(email) || null;
+      else guest = true;
+    }
+    if (!emp && !guest && first && last) {
+      const m = byName.get(nameKey(first, last));
+      if (m === null) return err(`Two people are named ${first} ${last}. Add their employee number or work email.`);
+      emp = m || null;
+    }
+    if (!emp && !guest && !email && !no0 && !first) return err('No employee number, email or name.');
+    if (!emp && !guest) {
+      if (!addFormer || !first || !last) return err(`${[first, last].join(' ').trim() || email || no0} isn't on the roster. Import the roster first${first && last ? ', or check "Add people who aren\'t on the roster as former employees"' : ''}.`);
+      const fk = no0 || email || nameKey(first, last);
+      if (!former.has(fk)) former.set(fk, { key: fk, emp_no: no0 || 'H-' + sha('former', fk).slice(0, 8).toUpperCase(), first_name: first, last_name: last, email: isEmployeeEmail(email) ? email : null });
+    }
+    if (!(h > 0) && !guest) { skipped.zeroHours++; return; }
+    const who = emp ? `e${emp.id}` : guest ? `g:${email || nameKey(first, last)}` : `f:${no0 || email || nameKey(first, last)}`;
+    const base = [who, date, org.toLowerCase(), event.toLowerCase(), h.toFixed(2)].join('|');
+    const n = (keys.get(base) || 0) + 1; keys.set(base, n);
+    const rec = {
+      line, date, event, org: org || null, otype, minutes: Math.round(h * 60), guest, emp_id: emp ? emp.id : null,
+      former_key: !emp && !guest ? (no0 || email || nameKey(first, last)) : null, market_id: markets[g('market').toLowerCase()] || (emp ? emp.market_id : null),
+      start: normTime(g('start_time')) || null, end: normTime(g('end_time')) || null,
+      import_key: 'h:' + (g('record_id') ? sha('rid', g('record_id')).slice(0, 24) : sha(base, n).slice(0, 24)),
+      who: emp ? `${emp.first_name} ${emp.last_name}` : guest ? 'Friends and family' : `${first} ${last} (former)`
+    };
+    if (guest) {
+      rec.guest_code = 'F-' + sha('guest', email || nameKey(first, last)).slice(0, 8).toUpperCase();
+      const host = g('brought_by').toLowerCase().replace(/\.0$/, '');
+      const hostEmp = host ? (byNo.get(host) || byNo.get(host.toUpperCase()) || byEmail.get(host) || byName.get(nameKey(...splitName(host)))) : null;
+      if (host && !hostEmp) return err(`Brought by "${g('brought_by')}" isn't on the roster.`);
+      rec.host_ids = hostEmp ? [hostEmp.id] : [];
+    }
+    recs.push(rec);
+  });
+  // Already in the app? Same import key, or the same person, date and minutes (e.g. the Galaxy history loaded at start-up).
+  const ek = new Set((await c.query(`SELECT import_key FROM hours WHERE import_key = ANY($1::text[]) UNION SELECT import_key FROM guest_hours WHERE import_key = ANY($1::text[])`,
+    [recs.map(r => r.import_key)])).rows.map(x => x.import_key));
+  const empIds = [...new Set(recs.filter(r => r.emp_id).map(r => r.emp_id))];
+  const same = new Set((await c.query(`SELECT employee_id||'|'||date||'|'||minutes AS k FROM hours WHERE employee_id = ANY($1::int[]) AND status <> 'rejected'`, [empIds])).rows.map(x => x.k));
+  for (const r of recs) {
+    if (ek.has(r.import_key)) r.status = 'already';
+    else if (r.emp_id && same.has(`${r.emp_id}|${r.date}|${r.minutes}`)) r.status = 'duplicate';
+    else r.status = 'new';
+  }
+  return { rows: rows.length - 1, recs, errors, skipped, former: [...former.values()] };
+}
+
+function historySummary(p) {
+  const fresh = p.recs.filter(r => r.status === 'new');
+  const events = new Set(fresh.filter(r => !r.guest).map(r => `${r.event.toLowerCase()}|${r.date}`));
+  const byYear = {};
+  for (const r of fresh) if (!r.guest) byYear[r.date.slice(0, 4)] = Math.round(((byYear[r.date.slice(0, 4)] || 0) + r.minutes / 60) * 100) / 100;
+  return {
+    rows: p.rows, valid: p.recs.length, newRecords: fresh.length,
+    employeeRecords: fresh.filter(r => !r.guest).length, guestRecords: fresh.filter(r => r.guest).length,
+    alreadyImported: p.recs.filter(r => r.status === 'already').length, duplicates: p.recs.filter(r => r.status === 'duplicate').length,
+    notVolunteer: p.skipped.notVolunteer, zeroHours: p.skipped.zeroHours, formerEmployees: p.former.length, events: events.size,
+    hoursByYear: byYear, errorCount: p.errors.length, errors: p.errors.slice(0, 200),
+    sample: fresh.slice(0, 15).map(r => ({ line: r.line, date: r.date, who: r.who, org: r.org, event: r.event, hours: r.minutes / 60, type: r.otype }))
+  };
+}
+
+async function commitHistory(c, p, { actorId, fileName, createEvents }) {
+  const b = (await c.query(`INSERT INTO import_batches (kind, file_name, created_by) VALUES ('history',$1,$2) RETURNING id`, [fileName || null, actorId])).rows[0].id;
+  const pb = (await c.query(`SELECT id FROM markets WHERE name='Permian Basin'`)).rows[0];
+  // People in the history who left the bank before the roster was loaded.
+  const formerIds = {};
+  for (const f of p.former) {
+    const r = await c.query(`INSERT INTO employees (emp_no, first_name, last_name, market_id, active, work_email) VALUES ($1,$2,$3,$4,false,$5)
+      ON CONFLICT (emp_no) DO UPDATE SET emp_no=EXCLUDED.emp_no RETURNING id`, [f.emp_no, f.first_name, f.last_name, pb.id, f.email]);
+    formerIds[f.key] = r.rows[0].id;
+  }
+  const fresh = p.recs.filter(r => r.status === 'new');
+  for (const r of fresh) if (!r.emp_id && !r.guest) r.emp_id = formerIds[r.former_key];
+  // Past events: one per event name and date, so the history shows up as real events.
+  const ev = {};
+  if (createEvents) {
+    const groups = new Map();
+    for (const r of fresh) {
+      if (r.guest) continue;
+      const k = `${r.event.toLowerCase()}|${r.date}`;
+      if (!groups.has(k)) groups.set(k, []);
+      groups.get(k).push(r);
+    }
+    for (const [k, list] of groups) {
+      const r0 = list[0];
+      const found = (await c.query(`SELECT o.id, s.id AS shift_id FROM opportunities o JOIN shifts s ON s.opp_id=o.id
+         WHERE lower(o.title)=lower($1) AND s.date=$2 AND NOT o.sample ORDER BY o.id LIMIT 1`, [r0.event, r0.date])).rows[0];
+      if (found) { ev[k] = found; continue; }
+      const mc = {}; list.forEach(x => { if (x.market_id) mc[x.market_id] = (mc[x.market_id] || 0) + 1; });
+      const market = Number(Object.keys(mc).sort((a, b2) => mc[b2] - mc[a])[0]) || pb.id;
+      let np = null;
+      if (r0.otype === 'community' && r0.org) np = (await c.query('INSERT INTO nonprofits (name, market_id) VALUES ($1,$2) ON CONFLICT (name) DO UPDATE SET name=EXCLUDED.name RETURNING id', [r0.org.slice(0, 120), market])).rows[0].id;
+      const o = (await c.query(`INSERT INTO opportunities (otype, title, nonprofit_id, market_id, location, description, status, created_by, import_batch)
+         VALUES ($1,$2,$3,$4,$5,$6,'published',$7,$8) RETURNING id`,
+      [r0.otype, r0.event.slice(0, 120), np, market, (r0.org || 'See event').slice(0, 120), 'Past event loaded from volunteer history.', actorId, b])).rows[0];
+      const maxMin = Math.max(...list.map(x => x.minutes));
+      const start = list.find(x => x.start)?.start || '09:00';
+      let end = list.find(x => x.end)?.end;
+      if (!end || end <= start) { const t = Math.min(23 * 60 + 59, Number(start.slice(0, 2)) * 60 + Number(start.slice(3)) + Math.max(30, maxMin)); end = `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`; }
+      if (end <= start) end = '23:59';
+      const s = (await c.query(`INSERT INTO shifts (opp_id, date, start_time, end_time, capacity) VALUES ($1,$2,$3,$4,$5) RETURNING id`,
+        [o.id, r0.date, start, end, Math.max(1, new Set(list.map(x => x.emp_id)).size)])).rows[0];
+      ev[k] = { id: o.id, shift_id: s.id };
+    }
+  }
+  let hoursAdded = 0, guestsAdded = 0;
+  for (const r of fresh) {
+    if (r.guest) {
+      const x = await c.query(`INSERT INTO guest_hours (host_ids, guest_code, date, minutes, otype, org_name, details, import_key, import_batch)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT (import_key) DO NOTHING`,
+      [r.host_ids, r.guest_code, r.date, Math.min(1440, r.minutes), r.otype, r.org, r.event, r.import_key, b]);
+      guestsAdded += x.rowCount;
+      continue;
+    }
+    const e = ev[`${r.event.toLowerCase()}|${r.date}`] || {};
+    const x = await c.query(`INSERT INTO hours (employee_id, opp_id, shift_id, source, date, minutes, otype, org_name, details, status, decided_by, decided_at, created_by, import_key, import_batch)
+      VALUES ($1,$2,$3,'admin',$4,$5,$6,$7,$8,'approved',$9,now(),$9,$10,$11) ON CONFLICT (import_key) WHERE import_key IS NOT NULL DO NOTHING`,
+    [r.emp_id, e.id || null, e.shift_id || null, r.date, r.minutes, r.otype, r.org, `${r.event} (history import)`, actorId, r.import_key, b]);
+    hoursAdded += x.rowCount;
+  }
+  const summary = { ...historySummary(p), hoursAdded, guestsAdded, eventsCreated: Object.keys(ev).length, errors: undefined, sample: undefined };
+  await c.query('UPDATE import_batches SET summary=$2 WHERE id=$1', [b, JSON.stringify(summary)]);
+  return { batch: b, ...summary };
+}
+
+async function undoBatch(c, id, actorId) {
+  const b = (await c.query('SELECT * FROM import_batches WHERE id=$1 FOR UPDATE', [id])).rows[0];
+  if (!b) throw new Bad('Import not found.', 404);
+  if (b.undone_at) throw new Bad('That import was already undone.');
+  if (!['history', 'photos'].includes(b.kind)) throw new Bad('Roster imports can\'t be undone. Import a corrected roster instead.');
+  const n = {};
+  n.hours = (await c.query('DELETE FROM hours WHERE import_batch=$1', [id])).rowCount;
+  n.guests = (await c.query('DELETE FROM guest_hours WHERE import_batch=$1', [id])).rowCount;
+  // Events this import created, unless someone has since signed up or logged hours against them.
+  const opps = (await c.query(`SELECT o.id FROM opportunities o WHERE o.import_batch=$1
+      AND NOT EXISTS (SELECT 1 FROM hours h WHERE h.opp_id=o.id)
+      AND NOT EXISTS (SELECT 1 FROM signups su JOIN shifts s ON s.id=su.shift_id WHERE s.opp_id=o.id)`, [id])).rows.map(x => x.id);
+  await c.query('UPDATE photo_albums SET opp_id=NULL WHERE opp_id = ANY($1::int[])', [opps]);
+  n.events = (await c.query('DELETE FROM opportunities WHERE id = ANY($1::int[])', [opps])).rowCount;
+  const albums = (await c.query('SELECT DISTINCT album_id FROM photos WHERE import_batch=$1', [id])).rows.map(x => x.album_id);
+  n.photos = (await c.query('DELETE FROM photos WHERE import_batch=$1', [id])).rowCount;
+  // Albums left empty by the undo go too.
+  n.albums = (await c.query(`DELETE FROM photo_albums a WHERE a.id = ANY($1::int[]) AND NOT EXISTS (SELECT 1 FROM photos p WHERE p.album_id=a.id)`, [albums])).rowCount;
+  await c.query('UPDATE import_batches SET undone_at=now(), undone_by=$2 WHERE id=$1', [id, actorId]);
+  return n;
+}
+
+// ================= Templates =================
+const TEMPLATES = {
+  roster: {
+    file: 'employee-roster-template.csv',
+    head: ['emp_no', 'first_name', 'last_name', 'work_email', 'market', 'branch', 'department', 'title', 'officer', 'hire_date', 'active', 'manager', 'culture_committee', 'previous_id'],
+    rows: [['10234', 'Jane', 'Example', 'jane.example@cnbtx.com', 'Permian Basin', 'Midland HQ', 'Lending', 'AVP', 'yes', '2019-04-15', 'yes', 'Pat Manager', 'no', ''],
+      ['10567', 'Sam', 'Sample', '', 'Lubbock', 'Lubbock HQ', 'Branch Ops', 'Personal Banker', 'no', '6/1/2023', 'yes', '', 'yes', 'G-V052']]
+  },
+  history: {
+    file: 'volunteer-history-template.csv',
+    head: ['record_id', 'date', 'event', 'organization', 'type', 'hours', 'emp_no', 'email', 'first_name', 'last_name', 'brought_by', 'market', 'start_time', 'end_time'],
+    rows: [['', '2025-03-14', 'Senior Life Midland | Meals on Wheels', '', '', '2', '10234', 'jane.example@cnbtx.com', 'Jane', 'Example', '', 'Permian Basin', '10:30', '12:30'],
+      ['', '2025-03-14', 'Senior Life Midland | Meals on Wheels', '', '', '2', '', 'friend@gmail.com', '', '', '10234', '', '', ''],
+      ['', '2025-10-31', 'Trunk or Treat', 'CNB', 'CNB event', '3', '10567', '', '', '', '', 'Lubbock', '17:00', '20:00'],
+      ['', '2025-11-07', 'Off the Clock: Bowling', '', 'off the clock', '2', '10567', '', '', '', '', '', '', '']]
+  }
+};
+
+module.exports = {
+  readTable, previewRoster, commitRoster, rosterSummary, previewHistory, commitHistory, historySummary, undoBatch, TEMPLATES,
+  normDate, normTime, normHours, splitName, nameKey, isEmployeeEmail, EMPLOYEE_DOMAIN
+};

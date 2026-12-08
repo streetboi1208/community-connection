@@ -150,6 +150,7 @@
     mb.textContent = S.admin ? 'Employee view' : 'Admin view';
     const av = $('#avBtn');
     av.textContent = (S.me.first_name[0] + S.me.last_name[0]).toUpperCase();
+    if (S.me.has_photo) av.innerHTML = `<img class="avimg" alt="" src="/api/people/${S.me.id}/photo">`;
     av.setAttribute('aria-label', 'You: profile and more');
     av.href = S.admin ? '#/admin/more' : '#/more';
   }
@@ -163,7 +164,7 @@
     [/^#\/play$/, vPlay], [/^#\/play\/([a-z]+)$/, vGame], [/^#\/more$/, vMore], [/^#\/admin\/more$/, vMore],
     [/^#\/admin$/, vAdminHome], [/^#\/admin\/opps$/, vAdminOpps], [/^#\/admin\/opp\/(new|\d+)$/, vAdminOppEdit],
     [/^#\/admin\/roster\/(\d+)$/, vAdminRoster], [/^#\/admin\/approvals$/, vApprovals], [/^#\/admin\/people$/, vPeople],
-    [/^#\/admin\/person\/(\d+)$/, vPerson], [/^#\/admin\/import$/, vImport], [/^#\/admin\/reports$/, vReports], [/^#\/admin\/reports\/build$/, vBuilder],
+    [/^#\/admin\/person\/(\d+)$/, vPerson], [/^#\/admin\/import(?:\/([a-z]+))?$/, vImport], [/^#\/admin\/album\/(\d+)$/, vAlbum], [/^#\/admin\/reports$/, vReports], [/^#\/admin\/reports\/build$/, vBuilder],
     [/^#\/admin\/settings$/, vSettings]
   ];
   async function route() {
@@ -319,7 +320,7 @@
     const row = ([href, label, sub, ic, tag]) => `<a href="${href}">${I[ic] || ''}<span class="grow"><b>${esc(label)}</b>${sub ? `<small>${esc(sub)}</small>` : ''}</span>${tag ? `<span class="pill">${tag}</span>` : ''}${I.right}</a>`;
     const group = (title, rows) => rows.length ? `<section><h2 class="mh">${title}</h2><div class="mlist">${rows.map(row).join('')}</div></section>` : '';
     const pv = (v, l, sub, ic, admin) => [`/preview?view=${v}${admin ? '&admin=1' : ''}`, l, sub, ic, 'Preview'];
-    const me = `<a class="meprof" href="#/profile"><span class="avatar">${esc((S.me.first_name[0] + S.me.last_name[0]).toUpperCase())}</span><span class="grow"><b>${esc(S.me.first_name + ' ' + S.me.last_name)}</b><small>${esc(S.me.market)}${S.me.branch ? ' · ' + esc(S.me.branch) : ''}</small></span>${I.right}</a>`;
+    const me = `<a class="meprof" href="#/profile"><span class="avatar">${S.me.has_photo ? `<img class="avimg" alt="" src="/api/people/${S.me.id}/photo">` : esc((S.me.first_name[0] + S.me.last_name[0]).toUpperCase())}</span><span class="grow"><b>${esc(S.me.first_name + ' ' + S.me.last_name)}</b><small>${esc(S.me.market)}${S.me.branch ? ' · ' + esc(S.me.branch) : ''}</small></span>${I.right}</a>`;
     const sw = hasAdmin() ? `<button class="mswitch" id="mSwitch">${I.lock}<span class="grow"><b>${S.admin ? 'Back to employee view' : 'Admin view'}</b><small>${S.admin ? 'What every employee sees' : 'Committee and admin tools. Only people with access see this.'}</small></span>${I.right}</button>` : '';
     const inst = canInstall() ? `<button class="mswitch light" data-install>${I.download}<span class="grow"><b>Install the app</b><small>Add Community Connection to your home screen</small></span>${I.right}</button>` : '';
     let body;
@@ -327,7 +328,7 @@
       const t = [
         ['opps.create', '#/admin/opp/new', 'New opportunity or event', '', 'plus'], ['rosters.view', '#/admin/opps', 'Events and sign-ups', 'Rosters, exports, kiosk', 'list'],
         ['hours.approve', '#/admin/approvals', 'Approvals', 'Hours and profile changes', 'check'], ['people.view', '#/admin/people', 'People', 'Profiles, sign-ins, resets', 'user'],
-        ['accounts.reset', '#/admin/people', 'Password resets', '', 'user'], ['roster.import', '#/admin/import', 'Import employee roster', '', 'people'],
+        ['accounts.reset', '#/admin/people', 'Password resets', '', 'user'], ['data.import', '#/admin/import', 'Data imports', 'Roster, past hours, photos, sample data', 'people'], ['photos.manage', '#/admin/import/photos', 'Event photos', 'Upload albums by event', 'star'],
         ['reports.hours', '#/admin/reports', 'Reports', 'Participation, hours, impact, CRA', 'chart'], ['reports.hours', '#/admin/reports/build', 'Report builder', 'Any period, group, filter', 'chart'],
         ['settings.edit', '#/admin/settings', 'Settings and audit log', 'Impact rate, Game of the Week, help desk', 'star']
       ].filter(x => can(x[0])); const seen = new Set();
@@ -640,7 +641,8 @@
       ['people.edit', '#/admin/approvals', I.people, 'Profile changes', 'Employee corrections to branch, department or manager'],
       ['people.view', '#/admin/people', I.user, 'People', 'Profiles, sign-ins and password resets'],
       ['accounts.reset', '#/admin/people', I.user, 'Reset a password', 'Find an employee and give them a temporary password'],
-      ['roster.import', '#/admin/import', I.people, 'Import employee roster', 'All employees, for true participation %'],
+      ['data.import', '#/admin/import', I.people, 'Data imports', 'Employee profiles, past events and hours, photos, sample data'],
+      ['photos.manage', '#/admin/import/photos', I.star, 'Event photos', 'Bulk upload albums by event'],
       ['reports.hours', '#/admin/reports', I.chart, 'Reports', 'Participation, hours, impact and CRA'],
       ['reports.hours', '#/admin/reports/build', I.chart, 'Report builder', 'Run your own report: any period, group, filter, top N'],
       ['settings.edit', '#/admin/settings', I.star, 'Settings and audit log', 'Impact rate, who did what']
@@ -799,7 +801,7 @@
   async function vPeople() {
     const qv = sessionStorage.getItem('cc_pq') || '';
     const { rows } = await get('/admin/people?q=' + encodeURIComponent(qv));
-    main.innerHTML = `<div class="btnrow" style="justify-content:space-between"><h1>${can('people.view') ? 'People' : 'Password resets'}</h1>${can('roster.import') ? '<a class="btn ghost" href="#/admin/import">Import roster</a>' : ''}</div>
+    main.innerHTML = `<div class="btnrow" style="justify-content:space-between"><h1>${can('people.view') ? 'People' : 'Password resets'}</h1>${can('data.import') ? '<a class="btn ghost" href="#/admin/import">Import roster</a>' : ''}</div>
       <form id="pq" class="toolbar"><input class="input search" name="q" value="${esc(qv)}" placeholder="Search name, username or employee #"><button class="btn ghost">Search</button></form>
       <div class="tablewrap"><table class="stbl tight"><thead><tr><th>Name</th><th>Market / branch</th><th>Sign-in</th><th>Roles</th><th class="num">Hours this year</th></tr></thead><tbody>
       ${rows.map(p => `<tr class="click" data-id="${p.id}"><td><a href="#/admin/person/${p.id}">${esc(p.first_name + ' ' + p.last_name)}</a>${p.active ? '' : ' <span class="pill">Inactive</span>'}<br><small class="muted">${esc(p.emp_no)}</small></td><td>${esc(p.market)}<br><small class="muted">${esc(p.branch || '')}</small></td><td>${p.username ? esc(p.username) : '<span class="muted">None yet</span>'}</td><td>${p.roles.map(r => ROLE[r]).join(', ')}</td><td class="num">${p.ytd_min == null ? '—' : hrs(p.ytd_min)}</td></tr>`).join('')}
@@ -887,32 +889,356 @@
     });
   }
 
-  function vImport() {
-    main.innerHTML = `<a class="back" href="#/admin/people">${I.left}People</a><div class="panel" style="max-width:820px"><h1>Import employee roster</h1>
-      <p class="muted" style="margin:0">Load every employee at the bank, including people who never use the app, so reports show true participation. Re-import any time; people are matched by employee number.</p>
-      <p style="margin:0"><b>Columns:</b> emp_no, first_name, last_name, market, branch, department, title, officer, hire_date, active. The first four are required. Market must be ${S.meta.markets.map(m => esc(m.name)).join(', ')}.</p>
-      <div class="field"><label for="rf">CSV file (exported from HR)</label><input class="input" type="file" id="rf" accept=".csv,text/csv"></div>
-      <label class="toggle"><input type="checkbox" id="rdm"><span class="sw"></span><small>Mark employees who aren't in this file as inactive (use for a full roster)</small></label>
-      <div class="btnrow"><button class="btn ghost" id="rprev" disabled>Check file</button><button class="btn red" id="rgo" disabled>Import</button></div>
-      <div id="rout"></div><small class="muted">The file is processed on the server and not stored. Only HR fields above are loaded.</small></div>`;
-    let csv = '';
-    const show = (r, committed) => {
-      const s = r.summary;
-      $('#rout').innerHTML = `<div class="note ${s.errorCount ? '' : 'ok'}"><b>${committed ? 'Imported.' : 'Check complete.'}</b> ${s.valid} of ${s.rows} rows OK · ${s.adds} new · ${s.updates} updated${s.deactivations ? ` · ${s.deactivations} will be marked inactive` : ''}${s.errorCount ? `<br>${s.errorCount} problem(s):<br>${s.errors.map(esc).join('<br>')}` : ''}</div>`;
-      $('#rgo').disabled = !!s.errorCount || committed;
+  // ================= Data imports (Administrators; Marketing sees Event photos) =================
+  const IMPORT_TABS = [['roster', 'Employee profiles', 'data.import'], ['history', 'Past events and hours', 'data.import'], ['photos', 'Event photos', 'photos.manage'],
+    ['faces', 'Profile photos', 'data.import'], ['sample', 'Sample data', 'data.import'], ['log', 'Import history', 'data.import']];
+  const fileB64 = file => new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(String(fr.result).split(',')[1] || ''); fr.onerror = () => rej(new Error('Could not read that file.')); fr.readAsDataURL(file); });
+  const blobB64 = blob => fileB64(blob);
+  const tbl = (head, rows) => `<div class="tablewrap"><table class="stbl tight"><thead><tr>${head.map(h => `<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${rows.join('') || `<tr><td colspan="${head.length}" class="muted">None.</td></tr>`}</tbody></table></div>`;
+  const problemsTable = errs => tbl(['Row', 'Who', 'Problem'], errs.map(e => `<tr><td class="num">${e.line}</td><td>${esc(e.name || e.emp_no || '')}</td><td>${esc(e.problem)}</td></tr>`));
+  async function postCsv(path, body, name) {
+    const r = await fetch('/api' + path, { method: 'POST', credentials: 'same-origin', headers: { 'X-Requested-With': 'cc', 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    if (!r.ok) return toast('Download failed.');
+    const url = URL.createObjectURL(await r.blob()); const a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  async function vImport(tab) {
+    const tabs = IMPORT_TABS.filter(t => can(t[2]));
+    if (!tabs.length) return go('#/admin');
+    if (!tab || !tabs.some(t => t[0] === tab)) tab = tabs[0][0];
+    main.innerHTML = `<a class="back" href="#/admin/more">${I.left}More</a><h1>Data imports</h1>
+      <p class="muted" style="margin:0">Load CNB's real employees, past events, hours and photos. Every file is checked first and nothing is saved until you press Import. Importing the same file again won't create duplicates.</p>
+      <div class="toolbar" role="tablist">${tabs.map(t => `<a class="chip" role="tab" href="#/admin/import/${t[0]}" aria-pressed="${t[0] === tab}">${esc(t[1])}</a>`).join('')}</div><div id="itab"></div>`;
+    const el = $('#itab');
+    ({ roster: impRoster, history: impHistory, photos: impPhotos, faces: impFaces, sample: impSample, log: impLog })[tab](el);
+  }
+
+  // A file picker + Check + Import flow shared by the roster and history imports.
+  function fileImport(el, { path, intro, template, options, render }) {
+    el.innerHTML = `<div class="panel" style="max-width:980px">${intro}
+      <div class="btnrow"><button class="btn sm ghost" id="tpl">${I.down || ''}Download template (CSV)</button></div>
+      <div class="field"><label for="impf">Excel (.xlsx) or CSV file</label><input class="input" type="file" id="impf" accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"></div>
+      ${options}
+      <div class="btnrow"><button class="btn ghost" id="ichk" disabled>Check file</button><button class="btn red" id="igo" disabled>Import</button></div>
+      <div id="iout" aria-live="polite"></div><small class="muted">The file is read on the server and not stored. Only the columns listed above are loaded.</small></div>`;
+    let file = null;
+    $('#tpl').addEventListener('click', () => download(`/admin/import/templates/${template}`, `${template}-template.csv`));
+    const opts = () => Object.fromEntries([...el.querySelectorAll('[data-opt]')].map(i => [i.dataset.opt, i.checked]));
+    el.querySelectorAll('[data-opt]').forEach(i => i.addEventListener('change', () => { $('#igo').disabled = true; $('#iout').innerHTML = ''; }));
+    $('#impf').addEventListener('change', async e => {
+      const f = e.target.files[0]; $('#iout').innerHTML = ''; $('#igo').disabled = true;
+      if (!f) return;
+      if (f.size > 8 * 1024 * 1024) { file = null; return toast('That file is over 8 MB. Split it into smaller files.'); }
+      file = { name: f.name, data: await fileB64(f) }; $('#ichk').disabled = false;
+    });
+    const run = async commit => {
+      const btn = commit ? $('#igo') : $('#ichk'); btn.disabled = true; const label = btn.textContent; btn.textContent = commit ? 'Importing…' : 'Checking…';
+      try {
+        const r = await api('POST', path, { file, commit, ...opts() });
+        $('#iout').innerHTML = render(r, commit && r.committed);
+        const dl = $('#iprob'); if (dl) dl.addEventListener('click', () => postCsv('/admin/import/errors.csv', { errors: r.summary.errors }, 'import-problems.csv'));
+        $('#igo').disabled = !r.ok && !(opts().skipErrors && r.summary.valid) || (commit && r.committed);
+        if (commit && r.committed) { S.meta = await get('/meta'); toast('Imported.'); }
+      } catch (err) { $('#iout').innerHTML = `<p class="err">${esc(err.message)}</p>`; }
+      btn.textContent = label; if (!commit) btn.disabled = false;
     };
-    $('#rf').addEventListener('change', async e => {
-      const file = e.target.files[0]; if (!file) return;
-      if (file.size > 2.5 * 1024 * 1024) return toast('That file is over 2.5 MB.');
-      csv = await file.text(); $('#rprev').disabled = false; $('#rgo').disabled = true; $('#rout').innerHTML = '';
+    $('#ichk').addEventListener('click', () => run(false));
+    $('#igo').addEventListener('click', async () => { if (await ask('Import this file now?', { yes: 'Import', danger: false })) run(true); });
+  }
+
+  function impRoster(el) {
+    fileImport(el, {
+      path: '/admin/import/roster', template: 'roster',
+      intro: `<h2>Employee profiles (HR roster)</h2>
+        <p class="muted" style="margin:0">Load every employee, including people who never use the app, so participation % is true. People are matched by employee number. Re-import any time to update titles, branches and who has left.</p>
+        <p style="margin:0"><b>Columns:</b> emp_no, first_name, last_name (or one "name" column), work_email, market, branch, department, title, officer, hire_date, active, manager, culture_committee, previous_id. Employee number and name are required. Market can be left blank when the branch sets it. Common HR headings like "Employee ID" or "Job Title" also work.</p>
+        <p class="muted" style="margin:0">People already in the app from Galaxy (numbers starting with G-) are linked to their real employee number by name, so their volunteer history stays with them. Use previous_id when two people share a name.</p>`,
+      options: `<label class="toggle"><input type="checkbox" data-opt="deactivateMissing"><span class="sw"></span><small>This is the full roster: mark anyone not in the file as a former employee (they keep their hours; demo sign-ins are not touched)</small></label>`,
+      render: (r, done) => {
+        const s = r.summary; const A2 = { add: 'New', update: 'Update', link: 'Link to Galaxy record' };
+        return `<div class="note ${s.errorCount ? '' : 'ok'}"><b>${done ? 'Imported.' : 'Check complete.'}</b> ${s.valid} of ${s.rows} rows ready · ${s.adds} new · ${s.updates} updated · ${s.links} linked to Galaxy history${s.deactivations ? ` · ${s.deactivations} will be marked former employees` : ''}${s.errorCount ? ` · <b>${s.errorCount} problem(s) to fix before importing</b>` : ''}</div>
+          ${s.errorCount ? `<h3>Problems</h3>${problemsTable(s.errors)}<button class="btn sm ghost" id="iprob">Download problems (CSV)</button>` : ''}
+          ${s.warnings.length ? `<h3>Please check</h3><ul>${s.warnings.map(w => `<li>Row ${w.line}: ${esc(w.problem)}</li>`).join('')}</ul>` : ''}
+          <h3>First rows</h3>${tbl(['Row', 'Emp #', 'Name', 'Work email', 'Market', 'Branch', 'Department', 'Title', 'Active', 'What happens'],
+            s.sample.map(x => `<tr><td class="num">${x.line}</td><td>${esc(x.emp_no)}</td><td>${esc(x.name)}</td><td>${esc(x.email || '')}</td><td>${esc(x.market)}</td><td>${esc(x.branch || '')}</td><td>${esc(x.department || '')}</td><td>${esc(x.title || '')}</td><td>${x.active ? 'Yes' : 'No'}</td><td>${A2[x.action]}${x.link_from ? ` (${esc(x.link_from)})` : ''}</td></tr>`))}`;
+      }
     });
-    $('#rprev').addEventListener('click', async () => {
-      try { show(await api('POST', '/admin/roster/import', { csv, deactivateMissing: $('#rdm').checked }), false); } catch (err) { toast(err.message); }
+  }
+
+  function impHistory(el) {
+    fileImport(el, {
+      path: '/admin/import/history', template: 'history',
+      intro: `<h2>Past events and volunteer hours</h2>
+        <p class="muted" style="margin:0">Load past volunteering from Galaxy or a spreadsheet. Each row is one person at one event.</p>
+        <p style="margin:0"><b>Columns:</b> date, event, hours, and who: emp_no, email, or first_name + last_name. Optional: organization, type, brought_by, market, start_time, end_time, record_id.</p>
+        <ul class="muted" style="margin:0;padding-left:18px"><li>Only volunteering counts. An event named "Nonprofit | Event" counts; anything else (Off the Clock, ticketed events, sponsorships) is skipped unless the type column says volunteer or CNB event.</li>
+        <li>Only @cnbtx.com emails are employees. Other emails become anonymous Friends and family records (no names saved), credited to the brought_by employee when given.</li>
+        <li>Rows already in the app (same person, date and hours) are skipped, so the Galaxy history already loaded won't double.</li></ul>`,
+      options: `<label class="toggle"><input type="checkbox" data-opt="createEvents" checked><span class="sw"></span><small>Create past events from the event names and dates (shows them under Events)</small></label>
+        <label class="toggle"><input type="checkbox" data-opt="addFormer"><span class="sw"></span><small>Add people who aren't on the roster as former employees (needs first and last name)</small></label>
+        <label class="toggle"><input type="checkbox" data-opt="skipErrors"><span class="sw"></span><small>Import the good rows and skip rows with problems</small></label>`,
+      render: (r, done) => {
+        const s = r.summary; const res = r.result || {};
+        const yrs = Object.keys({ ...s.hoursByYear, ...(s.inApp || {}) }).sort();
+        return `<div class="note ${s.errorCount ? '' : 'ok'}"><b>${done ? `Imported: ${res.hoursAdded} hour records, ${res.guestsAdded} friends-and-family records, ${res.eventsCreated} events.` : 'Check complete.'}</b>
+            ${s.rows} rows · ${s.newRecords} new (${s.employeeRecords} employee, ${s.guestRecords} friends and family) · ${s.events} events · ${s.alreadyImported} already imported · ${s.duplicates} already in the app · ${s.notVolunteer} not volunteering (skipped)${s.zeroHours ? ` · ${s.zeroHours} with 0 hours` : ''}${s.formerEmployees ? ` · ${s.formerEmployees} former employees to add` : ''}${s.errorCount ? ` · <b>${s.errorCount} problem(s)</b>` : ''}</div>
+          ${yrs.length ? `<h3>Employee volunteer hours by year</h3>${tbl(['Year', 'In the app now', 'New from this file', 'Total after import'], yrs.map(y => { const a = (s.inApp || {})[y] || 0, b = done ? 0 : (s.hoursByYear[y] || 0); return `<tr><td>${y}</td><td class="num">${n1(a)}</td><td class="num">${done ? '—' : n1(b)}</td><td class="num">${n1(a + b)}</td></tr>`; }))}
+            <small class="muted">2025 should tie to the year-end total of 2,316.25 hours. The Galaxy history loaded at start-up shows 2,327.75; the 11.5-hour difference is branch adjustments not tied to a person.</small>` : ''}
+          ${s.errorCount ? `<h3>Problems</h3>${problemsTable(s.errors)}<button class="btn sm ghost" id="iprob">Download problems (CSV)</button>` : ''}
+          ${s.sample.length ? `<h3>First new rows</h3>${tbl(['Row', 'Date', 'Who', 'Organization', 'Event', 'Hours', 'Type'], s.sample.map(x => `<tr><td class="num">${x.line}</td><td>${esc(x.date)}</td><td>${esc(x.who)}</td><td>${esc(x.org || '')}</td><td>${esc(x.event)}</td><td class="num">${n1(x.hours)}</td><td>${x.type === 'bank' ? 'CNB event' : 'Volunteer'}</td></tr>`))}` : ''}
+          ${done ? '<p class="muted">Changed your mind? Undo this import under Import history.</p>' : ''}`;
+      }
     });
-    $('#rgo').addEventListener('click', async () => {
-      if (!await ask('Import this roster now?')) return;
-      try { show(await api('POST', '/admin/roster/import', { csv, deactivateMissing: $('#rdm').checked, commit: true }), true); S.meta = await get('/meta'); } catch (err) { toast(err.message); }
+  }
+
+  // ---------- photos: resize in the browser (also strips camera and GPS data) ----------
+  const IMG_RX = /\.(jpe?g|png|heic|heif|webp|gif)$/i;
+  async function decode(file) {
+    try { return await createImageBitmap(file, { imageOrientation: 'from-image' }); } catch (e) { /* fall back to <img>, e.g. HEIC in Safari */ }
+    const url = URL.createObjectURL(file);
+    try { const img = new Image(); img.src = url; await img.decode(); return img; } finally { setTimeout(() => URL.revokeObjectURL(url), 5000); }
+  }
+  function toJpeg(src, max, quality, square) {
+    const w0 = src.width, h0 = src.height;
+    let sx = 0, sy = 0, sw = w0, sh = h0;
+    if (square) { const m = Math.min(w0, h0); sx = (w0 - m) / 2; sy = (h0 - m) / 2; sw = sh = m; }
+    const k = Math.min(1, max / Math.max(sw, sh)); const w = Math.round(sw * k), h = Math.round(sh * k);
+    const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+    const cx = cv.getContext('2d'); cx.fillStyle = '#fff'; cx.fillRect(0, 0, w, h); cx.drawImage(src, sx, sy, sw, sh, 0, 0, w, h);
+    return new Promise(res => cv.toBlob(b => res({ blob: b, w, h }), 'image/jpeg', quality));
+  }
+  async function sha256(file) { const d = await crypto.subtle.digest('SHA-256', await file.arrayBuffer()); return [...new Uint8Array(d)].map(b => b.toString(16).padStart(2, '0')).join(''); }
+  async function photoDate(file) {
+    try {
+      const t = new TextDecoder('latin1').decode(await file.slice(0, 131072).arrayBuffer());
+      const m = /(\d{4}):(\d{2}):(\d{2}) \d{2}:\d{2}:\d{2}/.exec(t);
+      if (m && m[1] > '1990') return `${m[1]}-${m[2]}-${m[3]}`;
+    } catch (e) { /* no date */ }
+    return null;
+  }
+  async function preparePhoto(file) {
+    const src = await decode(file);
+    const full = await toJpeg(src, 1400, 0.82); const th = await toJpeg(src, 480, 0.75);
+    if (src.close) src.close();
+    return { sha: await sha256(file), file_name: file.name.slice(0, 200), taken_on: await photoDate(file), width: full.w, height: full.h, full: await blobB64(full.blob), thumb: await blobB64(th.blob) };
+  }
+  // Upload a list of {file, album} with 3 at a time. Returns counts.
+  async function uploadPhotos(jobs, batch, onProgress) {
+    const out = { added: 0, skipped: 0, failed: [], dates: {} }; let i = 0, done = 0;
+    const worker = async () => {
+      while (i < jobs.length) {
+        const j = jobs[i++];
+        try {
+          const p = await preparePhoto(j.file);
+          const r = await api('POST', `/admin/import/albums/${j.album}/photos`, { ...p, batch, sort: j.sort || 0 });
+          if (r.added) out.added++; else out.skipped++;
+          if (p.taken_on && (!out.dates[j.album] || p.taken_on < out.dates[j.album])) out.dates[j.album] = p.taken_on;
+        } catch (e) { out.failed.push(`${j.label || j.file.name}: ${/decode|source|Image/i.test(e.message) || e.name === 'EncodingError' ? "this browser can't open that file type (try Safari for HEIC, or convert to JPG)" : e.message}`); }
+        done++; onProgress(done, jobs.length, out);
+      }
+    };
+    await Promise.all([worker(), worker(), worker()]);
+    return out;
+  }
+  const progressHtml = (d, n, o) => `<div class="prog"><span style="width:${n ? Math.round(d / n * 100) : 0}%"></span></div><small>${d} of ${n} photos · ${o.added} added · ${o.skipped} already there · ${o.failed.length} couldn't be read</small>`;
+
+  async function impPhotos(el) {
+    const [{ rows }, { sources }] = await Promise.all([get('/admin/import/albums'), get('/admin/import/gallery-sources')]);
+    const mopts = sel => S.meta.markets.map(m => `<option value="${m.id}" ${m.name === sel ? 'selected' : ''}>${esc(m.name)}</option>`).join('');
+    el.innerHTML = `<div class="panel" style="max-width:980px"><h2>Bulk upload by event</h2>
+        <p class="muted" style="margin:0">Pick your <b>CNB 2026</b> folder (or any folder of event folders). Each event folder becomes an album, using only the photos in its <b>Final</b> folder when it has one. Photos are resized to 1,400 px and camera and GPS details are removed before upload. Albums start as drafts; only you and Marketing see them until you publish.</p>
+        <div class="field"><label for="pdir">Folder of event folders</label><input class="input" type="file" id="pdir" webkitdirectory multiple></div>
+        <div id="pplan"></div></div>
+      <div class="panel" style="max-width:980px"><h2>Add photos to one event</h2>
+        <div class="formgrid"><div class="field"><label for="palb">Album</label><select class="input" id="palb"><option value="">New album…</option>${rows.map(a => `<option value="${a.id}">${esc(a.title)}${a.event_date ? ' · ' + fmtDate(a.event_date, { month: 'short', day: 'numeric', year: 'numeric' }) : ''}</option>`).join('')}</select></div>
+          <div class="field" id="pnew"><label for="ptitle">New album name</label><input class="input" id="ptitle" maxlength="120" placeholder="e.g. Food Bank, December"></div>
+          <div class="field"><label for="pdate">Event date</label><input class="input" type="date" id="pdate"></div>
+          <div class="field"><label for="pmkt">Market</label><select class="input" id="pmkt">${mopts('Permian Basin')}</select></div></div>
+        <div class="field"><label for="pfiles">Photos</label><input class="input" type="file" id="pfiles" multiple accept="image/*,.heic,.heif"></div>
+        <button class="btn red" id="pone" disabled>Upload</button><div id="pone-out"></div></div>
+      <div class="panel" style="max-width:980px" id="alist"></div>`;
+    const drawAlbums = async list => {
+      const rows2 = list || (await get('/admin/import/albums')).rows;
+      $('#alist').innerHTML = `<h2>Albums</h2>${tbl(['', 'Album', 'Date', 'Market', 'Photos', 'Size', 'Status'], rows2.map(a => `<tr class="click" data-album="${a.id}"><td>${a.cover ? `<img class="thumb" alt="" src="/api/photos/${a.cover}?size=t" loading="lazy">` : ''}</td><td><a href="#/admin/album/${a.id}">${esc(a.title)}</a>${a.source ? `<br><small class="muted">${esc(a.source)}</small>` : ''}</td><td>${a.event_date ? esc(fmtDate(a.event_date, { month: 'short', day: 'numeric', year: 'numeric' })) : '—'}</td><td>${esc(a.market || '')}</td><td class="num">${a.photos}</td><td class="num">${n1(Number(a.bytes) / 1048576)} MB</td><td>${a.status === 'published' ? '<span class="pill ok">Published</span>' : '<span class="pill warn">Draft</span>'}</td></tr>`))}
+        <small class="muted">The 2026 albums already in the Photo Gallery (${sources.length}) are built into the app and aren't listed here.</small>`;
+      $('#alist').querySelectorAll('[data-album]').forEach(tr => tr.addEventListener('click', e => { if (e.target.tagName !== 'A') go('#/admin/album/' + tr.dataset.album); }));
+    };
+    drawAlbums(rows);
+    $('#palb').addEventListener('change', e => { $('#pnew').hidden = !!e.target.value; });
+    $('#pfiles').addEventListener('change', e => { $('#pone').disabled = !e.target.files.length; });
+    $('#pone').addEventListener('click', async () => {
+      const files = [...$('#pfiles').files].filter(f => IMG_RX.test(f.name));
+      if (!files.length) return toast('Pick some photos first.');
+      $('#pone').disabled = true;
+      try {
+        let album = $('#palb').value;
+        if (!album) album = (await api('POST', '/admin/import/albums', { title: $('#ptitle').value, event_date: $('#pdate').value || null, market_id: $('#pmkt').value })).id;
+        const { batch } = await api('POST', '/admin/import/photo-batch', { label: 'Photos for one event', albums: 1 });
+        const o = await uploadPhotos(files.map((f, k) => ({ file: f, album, sort: k })), batch, (d, n, x) => { $('#pone-out').innerHTML = progressHtml(d, n, x); });
+        await api('POST', `/admin/import/photo-batch/${batch}/done`, { failed: o.failed.length });
+        if (!$('#palb').value && !$('#pdate').value && o.dates[album]) await api('PATCH', `/admin/import/albums/${album}`, { event_date: o.dates[album] });
+        $('#pone-out').innerHTML = `<div class="note ${o.failed.length ? '' : 'ok'}"><b>Done.</b> ${o.added} added, ${o.skipped} already there.${o.failed.length ? `<br>${o.failed.map(esc).join('<br>')}` : ''}</div><a class="btn sm ghost" href="#/admin/album/${album}">Open album to review and publish</a>`;
+        drawAlbums();
+      } catch (err) { toast(err.message); }
+      $('#pone').disabled = false;
     });
+    $('#pdir').addEventListener('change', e => planFolder([...e.target.files], sources, mopts, drawAlbums));
+  }
+
+  // Group a picked folder into events: <root>/<MM>/<Event>/(Final/)photo.jpg or <root>/<Event>/photo.jpg
+  function planFolder(all, builtIn, mopts, drawAlbums) {
+    const ev = new Map();
+    for (const f of all) {
+      if (!IMG_RX.test(f.name) || f.size === 0) continue;
+      const seg = (f.webkitRelativePath || f.name).split('/');
+      const root = seg.length > 1 ? seg[0] : ''; const dirs = seg.slice(1, -1);
+      let month = '', name;
+      if (dirs.length && /^\d{1,2}$/.test(dirs[0])) { month = dirs[0].padStart(2, '0'); name = dirs[1] || ''; } else name = dirs[0] || root || 'Photos';
+      if (!name || /^final$/i.test(name)) name = root || 'Photos';
+      const key = `${month}/${name}`;
+      if (!ev.has(key)) ev.set(key, { key, month, name, root, final: [], other: [] });
+      (dirs.some(d => /^final$/i.test(d)) ? ev.get(key).final : ev.get(key).other).push(f);
+    }
+    const list = [...ev.values()].sort((a, b) => a.key.localeCompare(b.key));
+    const yr = (list[0] && /20\d\d/.exec(list[0].root)) ? /20\d\d/.exec(list[0].root)[0] : S.meta.today.slice(0, 4);
+    const built = new Set(builtIn.map(s => s.toLowerCase()));
+    list.forEach(x => {
+      x.files = x.final.length ? x.final : x.other;
+      x.inGallery = built.has(`${x.month}/${x.name}`.toLowerCase());
+      // Eddie's rule (Nov 17): no Final folder and 20 or more photos means review first.
+      x.use = !x.inGallery && (x.final.length > 0 || x.other.length < 20);
+      x.source = [x.root, x.month, x.name].filter(Boolean).join('/');
+      x.title = x.name.replace(/[_-]+/g, ' ').replace(/\s+/g, ' ').trim();
+    });
+    const total = () => list.filter(x => x.use).reduce((s, x) => s + x.files.length, 0);
+    $('#pplan').innerHTML = !list.length ? '<p class="err">No photos found in that folder.</p>' : `<h3>${list.length} event folders found</h3>
+      ${tbl(['Use', 'Album name', 'Folder', 'Photos', 'Market', 'Note'], list.map((x, k) => `<tr><td><input type="checkbox" data-use="${k}" ${x.use ? 'checked' : ''} aria-label="Upload ${esc(x.name)}"></td>
+        <td><input class="input" data-title="${k}" value="${esc(x.title)}" maxlength="120"></td><td><small>${esc(x.source)}</small></td><td class="num">${x.files.length}</td>
+        <td><select class="input" data-mkt="${k}">${mopts(/lubbock|ttu/i.test(x.name) ? 'Lubbock' : /dallas|dfw|fort worth/i.test(x.name) ? 'Dallas' : 'Permian Basin')}</select></td>
+        <td><small>${x.inGallery ? 'Already in the Photo Gallery' : x.final.length ? `Final folder (${x.other.length} others ignored)` : x.other.length >= 20 ? 'No Final folder: review first' : 'No Final folder (under 20 photos)'}</small></td></tr>`))}
+      <div class="btnrow"><button class="btn red" id="pgo">Upload <span id="pcount">${total()}</span> photos</button></div><div id="pprog" aria-live="polite"></div>`;
+    $('#pplan').querySelectorAll('[data-use]').forEach(c => c.addEventListener('change', () => { list[c.dataset.use].use = c.checked; $('#pcount').textContent = total(); }));
+    const go2 = $('#pgo'); if (!go2) return;
+    go2.addEventListener('click', async () => {
+      const chosen = list.filter((x, k) => { x.title = $(`[data-title="${k}"]`).value.trim() || x.name; x.market = $(`[data-mkt="${k}"]`).value; return x.use; });
+      if (!chosen.length) return toast('Pick at least one event.');
+      if (!await ask(`Upload ${total()} photos into ${chosen.length} draft album(s)? You can leave this page open and keep working in another tab.`, { yes: 'Upload', danger: false })) return;
+      go2.disabled = true;
+      try {
+        const { batch } = await api('POST', '/admin/import/photo-batch', { label: `Folder ${chosen[0].root || ''}`.trim(), albums: chosen.length });
+        const jobs = [];
+        for (const x of chosen) {
+          const a = await api('POST', '/admin/import/albums', { title: x.title, market_id: x.market, source: x.source,
+            event_date: x.month ? `${yr}-${x.month}-01` : null });
+          x.album = a.id; x.existing = a.existing;
+          x.files.sort((p, q2) => p.name.localeCompare(q2.name)).forEach((f, k) => jobs.push({ file: f, album: a.id, sort: k, label: `${x.name}/${f.name}` }));
+        }
+        const o = await uploadPhotos(jobs, batch, (d, n, r2) => { $('#pprog').innerHTML = progressHtml(d, n, r2); });
+        await api('POST', `/admin/import/photo-batch/${batch}/done`, { failed: o.failed.length });
+        for (const x of chosen) if (!x.existing && o.dates[x.album]) await api('PATCH', `/admin/import/albums/${x.album}`, { event_date: o.dates[x.album] });
+        $('#pprog').innerHTML = `<div class="note ${o.failed.length ? '' : 'ok'}"><b>Done.</b> ${o.added} photos added to ${chosen.length} draft album(s), ${o.skipped} were already there.${o.failed.length ? `<br>${o.failed.length} couldn't be read:<br>${o.failed.slice(0, 40).map(esc).join('<br>')}` : ''}</div>
+          <p class="muted">Event dates come from the photos' camera dates. Open each album below to check it, confirm photo releases, and publish.</p>`;
+        drawAlbums();
+      } catch (err) { toast(err.message); go2.disabled = false; }
+    });
+  }
+
+  async function vAlbum(id) {
+    const { album: a, photos } = await get('/admin/import/albums/' + id);
+    main.innerHTML = `<a class="back" href="#/admin/import/photos">${I.left}Event photos</a><h1>${esc(a.title)}</h1>
+      <div class="panel" style="max-width:980px"><form id="af" class="formgrid">
+        <div class="field"><label for="at">Album name</label><input class="input" id="at" name="title" maxlength="120" value="${esc(a.title)}" required></div>
+        <div class="field"><label for="ad">Event date</label><input class="input" type="date" id="ad" name="event_date" value="${esc(a.event_date || '')}"></div>
+        <div class="field"><label for="am">Market</label><select class="input" id="am" name="market_id">${S.meta.markets.map(m => `<option value="${m.id}" ${m.id === a.market_id ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}</select></div>
+        <div class="btnrow" style="align-self:end"><button class="btn ghost" type="submit">Save</button></div></form>
+        ${a.source ? `<small class="muted">From folder ${esc(a.source)}</small>` : ''}
+        <div class="note ${a.status === 'published' ? 'ok' : ''}">${a.status === 'published' ? '<b>Published.</b> Everyone signed in sees this album in the Photo Gallery.' : '<b>Draft.</b> Only Administrators and Marketing can see it.'}</div>
+        ${a.status === 'published' ? '<button class="btn ghost" id="aunpub">Unpublish</button>' : `<label class="toggle"><input type="checkbox" id="arel" ${a.releases_confirmed_at ? 'checked disabled' : ''}><span class="sw"></span><small>Photo releases are on file for any guests, children, or other non-employees in these photos, or none appear. (Employees gave permission at orientation.)</small></label>
+          <div class="btnrow"><button class="btn red" id="apub" ${photos.length ? '' : 'disabled'}>Publish album</button></div>`}
+        <div class="btnrow"><button class="btn sm ghost" id="adel">Delete album</button></div></div>
+      <div class="panel" style="max-width:980px"><h2>${photos.length} photos</h2><p class="muted" style="margin:0">Remove any photo that shouldn't be shared (closed eyes, customers, children without a release, anything on a screen or desk).</p>
+        <div class="thumbs">${photos.map(p => `<figure><a href="/api/photos/${p.id}" target="_blank" rel="noopener"><img alt="${esc(p.file_name || '')}" src="/api/photos/${p.id}?size=t" loading="lazy"></a><button class="btn sm ghost" data-del="${p.id}" aria-label="Remove ${esc(p.file_name || 'photo')}">Remove</button></figure>`).join('')}</div></div>`;
+    $('#af').addEventListener('submit', async e => { e.preventDefault(); try { await api('PATCH', '/admin/import/albums/' + id, formData(e.target)); toast('Saved.'); } catch (err) { toast(err.message); } });
+    if ($('#apub')) $('#apub').addEventListener('click', async () => {
+      try { await api('PATCH', '/admin/import/albums/' + id, { status: 'published', releasesConfirmed: $('#arel').checked }); toast('Published.'); vAlbum(id); } catch (err) { toast(err.message); }
+    });
+    if ($('#aunpub')) $('#aunpub').addEventListener('click', async () => { await api('PATCH', '/admin/import/albums/' + id, { status: 'draft' }); vAlbum(id); });
+    $('#adel').addEventListener('click', async () => {
+      if (!await ask(`Delete "${a.title}" and its ${photos.length} photos? This can't be undone.`, { yes: 'Delete album' })) return;
+      await api('DELETE', '/admin/import/albums/' + id); toast('Album deleted.'); go('#/admin/import/photos');
+    });
+    main.querySelectorAll('[data-del]').forEach(b => b.addEventListener('click', async () => {
+      try { await api('DELETE', '/admin/import/photos/' + b.dataset.del); b.closest('figure').remove(); toast('Removed.'); } catch (err) { toast(err.message); }
+    }));
+  }
+
+  function impFaces(el) {
+    el.innerHTML = `<div class="panel" style="max-width:980px"><h2>Profile photos</h2>
+      <p class="muted" style="margin:0">Name each photo file with the person's employee number (<b>10234.jpg</b>), name (<b>Jane Example.jpg</b> or <b>Example, Jane.jpg</b>) or work email name (<b>jane.example.jpg</b>). Photos are cropped square, resized to 400 px, and camera and GPS details are removed. Signed-in employees can see profile photos.</p>
+      <div class="formgrid"><div class="field"><label for="ff">Photos</label><input class="input" type="file" id="ff" multiple accept="image/*,.heic,.heif"></div>
+        <div class="field"><label for="fd">Or a whole folder</label><input class="input" type="file" id="fd" webkitdirectory multiple></div></div>
+      <div id="fplan"></div></div>`;
+    const plan = async files => {
+      files = files.filter(f => IMG_RX.test(f.name) && f.size > 0);
+      if (!files.length) { $('#fplan').innerHTML = '<p class="err">No photos found.</p>'; return; }
+      const { rows } = await api('POST', '/admin/import/profile-photos/match', { names: files.map(f => f.name) });
+      const ok = rows.map((r2, k) => ({ ...r2, file: files[k] })).filter(r2 => r2.employee_id);
+      $('#fplan').innerHTML = `<div class="note ${ok.length === rows.length ? 'ok' : ''}">${ok.length} of ${rows.length} photos match someone on the roster.</div>
+        ${tbl(['File', 'Person', 'Note'], rows.map(r2 => `<tr><td>${esc(r2.name)}</td><td>${r2.employee_id ? `${esc(r2.who)} <small class="muted">${esc(r2.emp_no)}</small>` : '—'}</td><td><small>${r2.problem ? esc(r2.problem) : r2.replaces ? 'Replaces their current photo' : r2.active ? '' : 'Former employee'}</small></td></tr>`))}
+        <button class="btn red" id="fgo" ${ok.length ? '' : 'disabled'}>Upload ${ok.length} profile photos</button><div id="fprog" aria-live="polite"></div>`;
+      $('#fgo').addEventListener('click', async () => {
+        $('#fgo').disabled = true; let done = 0; const failed = [];
+        for (const r2 of ok) {
+          try { const src = await decode(r2.file); const j = await toJpeg(src, 400, 0.85, true); await api('PUT', `/admin/import/profile-photos/${r2.employee_id}`, { data: await blobB64(j.blob) }); }
+          catch (e) { failed.push(`${r2.name}: ${e.message}`); }
+          done++; $('#fprog').innerHTML = `<div class="prog"><span style="width:${Math.round(done / ok.length * 100)}%"></span></div><small>${done} of ${ok.length}</small>`;
+        }
+        $('#fprog').innerHTML = `<div class="note ${failed.length ? '' : 'ok'}"><b>Done.</b> ${ok.length - failed.length} profile photos saved.${failed.length ? '<br>' + failed.map(esc).join('<br>') : ''}</div>`;
+      });
+    };
+    $('#ff').addEventListener('change', e => plan([...e.target.files]));
+    $('#fd').addEventListener('change', e => plan([...e.target.files]));
+  }
+
+  async function impSample(el) {
+    const s = await get('/admin/import/sample');
+    const c = s.counts;
+    el.innerHTML = `<div class="panel" style="max-width:820px"><h2>Clear sample data</h2>
+      ${s.cleared ? `<div class="note ok">Sample data was cleared on ${esc(new Date(s.cleared.at).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' }))}. It won't be loaded again.</div>` : ''}
+      <p class="muted" style="margin:0">Removes the made-up records the pilot started with, so reports show only CNB's real data. Real people, Galaxy history and anything you imported stay.</p>
+      <ul><li>${c.fictionalPeople} fictional employees and ${c.sampleHours} sample hour records</li><li>${c.sampleEvents} sample events and their sign-ups</li>${c.hub ? `<li>${c.hubSampleMetrics.toLocaleString('en-US')} made-up Team Hub dashboard numbers</li>` : ''}</ul>
+      <label class="toggle"><input type="checkbox" id="sdemo"><span class="sw"></span><small>Also turn off the ${c.demoAccounts} demo sign-ins (demo.admin, demo.employee, …) and remove what they did: ${c.demoEvents} test event(s) they created and ${c.demoActivity} test sign-ups and hours (imported history is kept). Leave this off to keep them for training and testing; they never count in reports.</small></label>
+      ${s.signedInWithDemo ? '<p class="err">You\'re signed in with a demo account. To turn off demo sign-ins, first give yourself a real account with the Administrator role and sign in with it.</p>' : ''}
+      <div class="field"><label for="sconf">Type CLEAR to confirm</label><input class="input" id="sconf" autocomplete="off" style="max-width:200px"></div>
+      <button class="btn red" id="sgo">Clear sample data</button><div id="sout"></div>
+      <small class="muted">The clickable preview (More &gt; Preview screens) is a design mockup and always shows sample content; it saves nothing.</small></div>`;
+    $('#sgo').addEventListener('click', async () => {
+      try {
+        const r2 = await api('POST', '/admin/import/sample/clear', { confirm: $('#sconf').value.trim(), removeDemo: $('#sdemo').checked });
+        const x = r2.result;
+        $('#sout').innerHTML = `<div class="note ok"><b>Cleared.</b> ${x.fictionalPeople} fictional people, ${x.events} events${x.hubMetrics ? `, ${x.hubMetrics.toLocaleString('en-US')} Team Hub sample numbers` : ''}${x.keptDemo ? '. Demo sign-ins kept.' : `, and ${x.demoAccountsRemoved} demo sign-ins turned off.`}</div>`;
+      } catch (err) { $('#sout').innerHTML = `<p class="err">${esc(err.message)}</p>`; }
+    });
+  }
+
+  async function impLog(el) {
+    const { rows } = await get('/admin/import/batches');
+    const K = { roster: 'Employee roster', history: 'Events and hours', photos: 'Event photos', profile_photos: 'Profile photos', sample_clear: 'Sample data cleared' };
+    const what = b => {
+      const s = b.summary || {};
+      if (b.kind === 'roster') return `${s.added || 0} new, ${s.updated || 0} updated, ${s.linked || 0} linked${s.deactivated ? `, ${s.deactivated} marked former` : ''}`;
+      if (b.kind === 'history') return `${s.hoursAdded || 0} hour records, ${s.guestsAdded || 0} friends and family, ${s.eventsCreated || 0} events`;
+      if (b.kind === 'photos') return `${s.photos || 0} photos in ${s.albums || 0} album(s)`;
+      if (b.kind === 'sample_clear') return `${s.fictionalPeople || 0} people, ${s.events || 0} events${s.keptDemo ? '' : `, ${s.demoAccountsRemoved || 0} demo sign-ins`}`;
+      return '';
+    };
+    el.innerHTML = `<div class="panel" style="max-width:980px"><h2>Import history</h2>${tbl(['When', 'What', 'File', 'Result', 'By', ''], rows.map(b => `<tr><td>${esc(new Date(b.created_at).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' }))}</td><td>${K[b.kind] || b.kind}</td><td><small>${esc(b.file_name || '')}</small></td><td>${esc(what(b))}</td><td>${esc(b.by || '')}</td>
+      <td>${b.undone_at ? '<span class="pill">Undone</span>' : ['history', 'photos'].includes(b.kind) ? `<button class="btn sm ghost" data-undo="${b.id}">Undo</button>` : ''}</td></tr>`))}
+      <small class="muted">Undo removes the hours, friends-and-family records, events and photos that import added. Roster imports can't be undone; import a corrected file instead.</small></div>`;
+    el.querySelectorAll('[data-undo]').forEach(b => b.addEventListener('click', async () => {
+      if (!await ask('Undo this import? Everything it added will be removed.', { yes: 'Undo import' })) return;
+      try { const r2 = await api('POST', `/admin/import/batches/${b.dataset.undo}/undo`); toast(`Removed ${r2.removed.hours} hour records, ${r2.removed.events} events, ${r2.removed.photos} photos.`); impLog(el); } catch (err) { toast(err.message); }
+    }));
   }
 
   async function vReports() {

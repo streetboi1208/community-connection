@@ -27,7 +27,8 @@ function createApp() {
     strictTransportSecurity: process.env.NODE_ENV === 'production' ? { maxAge: 31536000, includeSubDomains: true } : false
   }));
 
-  // Team Hub CSV imports can be larger than other requests.
+  // Team Hub CSV imports and admin data imports (spreadsheets, resized photos) can be larger than other requests.
+  app.use('/api/admin/import', express.json({ limit: '12mb' }));
   app.use('/api/hub', express.json({ limit: '8mb' }));
   app.use('/api', express.json({ limit: '3mb' }));
 
@@ -49,6 +50,7 @@ function createApp() {
   app.use('/api/kiosk', require('./routes/kiosk'));
   app.use('/api', loadUser);
   app.use('/api/hub', require('./routes/hub'));
+  app.use('/api/admin/import', require('./routes/imports'));
   app.use('/api/admin', require('./routes/admin'));
   app.use('/api', require('./routes/employee'));
   app.use('/api', (req, res) => res.status(404).json({ error: 'Not found.' }));
