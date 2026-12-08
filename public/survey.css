@@ -1,0 +1,59 @@
+/* Survey pages (public customer survey and signed-in employee surveys). Navy header, Texas Tech red buttons, white and gray backgrounds. */
+:root{--navy:#26337a;--navy-deep:#1b2560;--red:#cc0000;--red-dark:#a30000;--bg:#f2f2f2;--line:#dadada;--fg:#1f1f1f;--muted:#5f5f5f;--ok:#1d7a4f;--sun:#f7a21b;
+  --display:"Oswald","Arial Narrow",Impact,sans-serif;--body:"Montserrat","Helvetica Neue",Arial,sans-serif;color-scheme:light}
+*{box-sizing:border-box;min-width:0}[hidden]{display:none!important}
+html,body{margin:0}body{background:var(--bg);color:var(--fg);font:16px/1.5 var(--body)}
+button,input,select,textarea{font:inherit;color:inherit}
+:focus-visible{outline:3px solid var(--sun);outline-offset:2px}
+h1,h2,h3{font-family:var(--display);font-weight:500;margin:0;line-height:1.2}
+h1{font-size:1.75rem}h2{font-size:1.3rem}
+.top{position:sticky;top:0;z-index:5;background:var(--navy);color:#fff;display:flex;align-items:center;gap:12px;padding:12px max(16px,env(safe-area-inset-left));min-height:58px}
+.top img{height:28px}.top .sp{flex:1}
+.top .tag{font-size:.7rem;font-weight:700;letter-spacing:.06em;text-transform:uppercase;border:1px solid rgba(255,255,255,.6);border-radius:999px;padding:2px 9px}
+.bar{height:5px;background:#dcdcdc}.bar span{display:block;height:100%;background:var(--red);transition:width .25s}
+main{max-width:680px;margin:0 auto;padding:18px 16px 110px;display:flex;flex-direction:column;gap:14px;outline:0}
+.card{background:#fff;border:1px solid #e4e4e4;border-radius:14px;padding:18px;box-shadow:0 1px 2px rgba(19,27,70,.06),0 4px 14px rgba(19,27,70,.05)}
+.muted{color:var(--muted)}.small{font-size:.85rem}
+.eyebrow{font-family:var(--display);text-transform:uppercase;letter-spacing:.08em;font-size:.78rem;color:var(--red)}
+.testbar{background:#fff6d6;color:#5b4200;border:1px solid #e8d48a;border-radius:12px;padding:10px 14px;font-weight:600;font-size:.88rem}
+.anon{display:flex;gap:10px;align-items:flex-start;background:#fff;border:1px solid var(--line);border-left:4px solid var(--navy);border-radius:10px;padding:10px 12px;font-size:.9rem}
+.q{display:flex;flex-direction:column;gap:10px}
+.q .qt{font-weight:700;font-size:1.02rem;display:flex;gap:8px}
+.q .qt .n{color:var(--red);font-family:var(--display);font-weight:500;flex:none;min-width:1.6em}
+.q .help{font-size:.85rem;color:var(--muted);margin-top:-6px}
+.opts{display:flex;flex-direction:column;gap:8px}
+.opt{display:flex;align-items:center;gap:12px;min-height:48px;padding:10px 14px;border:1px solid #cfcfcf;border-radius:12px;background:#fff;cursor:pointer}
+.opt input{width:20px;height:20px;accent-color:var(--navy);flex:none;margin:0}
+.opt:has(input:checked){border-color:var(--navy);background:#f2f2f2;box-shadow:inset 0 0 0 1px var(--navy)}
+.opt:has(input:disabled){opacity:.5;cursor:not-allowed}
+.opt.extra{border-style:dashed}
+.nps{display:grid;grid-template-columns:repeat(11,1fr);gap:6px}
+.nps button,.pick button{min-height:46px;border:1px solid #cfcfcf;background:#fff;border-radius:10px;font-weight:700;cursor:pointer;padding:0}
+.nps button[aria-pressed=true],.pick button[aria-pressed=true]{background:var(--navy);border-color:var(--navy);color:#fff}
+.ends{display:flex;justify-content:space-between;font-size:.78rem;color:var(--muted)}
+.grow{flex:1}
+.grow-row{display:flex;flex-direction:column;gap:8px;border-top:1px solid #eee;padding-top:12px}
+.grow-row:first-of-type{border-top:0;padding-top:0}
+.grow-row .rl{font-weight:600;font-size:.93rem}
+.pick{display:grid;grid-template-columns:repeat(5,1fr);gap:6px}
+.pick.three{grid-template-columns:1fr}
+.pick.three button{text-align:left;padding:10px 14px;font-weight:600}
+textarea,input.in,select.in{width:100%;min-height:48px;border:1px solid #c9c9c9;border-radius:12px;padding:10px 12px;background:#fff;font-size:16px}
+textarea{min-height:110px;resize:vertical}
+label.f{display:flex;flex-direction:column;gap:4px;font-weight:600;font-size:.9rem}
+.consent{display:flex;gap:12px;align-items:flex-start;padding:12px;border:1px solid #cfcfcf;border-radius:12px;font-weight:600}
+.consent input{width:22px;height:22px;accent-color:var(--navy);flex:none;margin:2px 0 0}
+.hint{font-size:.82rem;color:var(--muted)}
+.warn{font-size:.85rem;color:var(--red-dark);font-weight:600}
+.nav{position:fixed;left:0;right:0;bottom:0;background:#fff;border-top:1px solid var(--line);padding:10px max(16px,env(safe-area-inset-left)) max(10px,env(safe-area-inset-bottom));display:flex;gap:10px;justify-content:center;z-index:5}
+.nav .in{max-width:680px;width:100%;display:flex;gap:10px}
+.btn{display:inline-flex;align-items:center;justify-content:center;min-height:50px;padding:0 20px;border-radius:12px;border:1px solid var(--red);background:var(--red);color:#fff;font-weight:700;cursor:pointer;text-decoration:none;font-size:1rem}
+.btn:hover{background:var(--red-dark)}
+.btn.ghost{background:#fff;color:var(--navy);border-color:var(--line)}
+.btn.wide{flex:1}
+.err{color:var(--red-dark);font-weight:600}
+.secthead{display:flex;flex-direction:column;gap:4px}
+.hp{position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden}
+.done{text-align:center;display:flex;flex-direction:column;gap:12px;align-items:center}
+.done .ck{width:64px;height:64px;border-radius:50%;background:var(--navy);color:#fff;display:grid;place-items:center}
+@media (max-width:420px){.nps{grid-template-columns:repeat(6,1fr)}h1{font-size:1.5rem}}

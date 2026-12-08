@@ -10,7 +10,8 @@ const P = require('./perms');
 
 const DIR = path.join(__dirname, '..', '..', 'hub');
 const PUBLIC = { '/login.js': 'application/javascript', '/login.css': 'text/css', '/manifest.webmanifest': 'application/manifest+json' };
-const PRIVATE = { '/hub.js': 'application/javascript', '/hub.css': 'text/css' };
+const PRIVATE = { '/hub.js': 'application/javascript', '/hub.css': 'text/css', '/surveys.js': 'application/javascript' };
+const SURVEY_PAGE = path.join(__dirname, '..', '..', 'public', 'survey.html');
 
 async function isMember(user) {
   if (!user) return false;
@@ -30,8 +31,10 @@ module.exports = function mountHub(app) {
       const p = req.path;
       if (PUBLIC[p]) return res.type(PUBLIC[p]).set('Cache-Control', 'no-cache').send(fs.readFileSync(path.join(DIR, p.slice(1))));
       res.set('Cache-Control', 'no-store');
-      if (!req.user) return p === '/' || p === '' ? res.sendFile(path.join(DIR, 'login.html')) : res.redirect(302, '/hub/');
+      if (!req.user) return p === '/' || p === '' || /^\/s\/\d+$/.test(p) ? res.sendFile(path.join(DIR, 'login.html')) : res.redirect(302, '/hub/');
       if (req.user.must_change) return res.redirect(302, '/#/password');
+      // Employee surveys open to every signed-in employee through the Team Hub; the API decides who may answer.
+      if (/^\/s\/\d+$/.test(p)) return res.sendFile(SURVEY_PAGE);
       if (!(await isMember(req.user))) return res.status(404).sendFile(path.join(DIR, 'notfound.html'));
       if (PRIVATE[p]) return res.type(PRIVATE[p]).send(fs.readFileSync(path.join(DIR, p.slice(1))));
       if (p === '/' || p === '' || p === '/capture') return res.sendFile(path.join(DIR, 'index.html'));

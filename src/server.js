@@ -47,14 +47,19 @@ function createApp() {
 
   app.get('/healthz', (req, res) => res.json({ ok: true }));
   app.use('/api/kiosk', require('./routes/kiosk'));
+  // Public customer surveys: mounted before sessions are read, so answers can't be tied to a signed-in person.
+  app.use('/api/public/surveys', require('./routes/surveys').pub);
   app.use('/api', loadUser);
   app.use('/api/hub', require('./routes/hub'));
+  app.use('/api/surveys', require('./routes/surveys').employee);
   app.use('/api/admin', require('./routes/admin'));
   app.use('/api', require('./routes/employee'));
   app.use('/api', (req, res) => res.status(404).json({ error: 'Not found.' }));
 
   require('./preview')(app);
   require('./hub/pages')(app);
+  // Public survey page (customer survey links and QR codes).
+  app.get(/^\/s\/[a-z0-9]{6,20}$/, (req, res) => { res.set('X-Robots-Tag', 'noindex, nofollow'); res.sendFile(path.join(__dirname, '..', 'public', 'survey.html')); });
 
   app.use(express.static(path.join(__dirname, '..', 'public'), { extensions: ['html'], maxAge: process.env.NODE_ENV === 'production' ? '1h' : 0 }));
   app.get(/^\/(?!api\/).*/, (req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'index.html')));
