@@ -1,0 +1,99 @@
+'use strict';
+// Points: what each tracked hour earns (Eddie's rules, Nov 15 2026; same as the preview's "How you earn").
+//   Volunteer hour after work hours ........ 1 pt / hour
+//   Volunteer hour during work hours ....... 0.75 pt / hour   (work hours = Mon-Fri 8:00 AM - 5:00 PM)
+//   Evening dinner or event ................ 0.5 pt / hour, up to 2 hours counted
+//   Luncheon ............................... 0.25 pt / hour, up to 2 hours counted
+//   Off-the-clock event .................... event rate (0.5, up to 2 hours) or none: admin setting
+// Points are worked out from the hours every time, so a fixed entry or a rule change shows up everywhere at once.
+// No tracked hours, no points. Rejected or pending hours earn nothing until approved.
+const { many, setting } = require('./db');
+
+const RATE = { after: 1, work: 0.75, evening: 0.5, luncheon: 0.25 };
+const EVENT_CAP_MIN = 120;
+const WORK_START = 8 * 60, WORK_END = 17 * 60;
+const KIND_LABEL = { evening: 'Evening dinner or event', luncheon: 'Luncheon', social: 'Off-the-clock event' };
+
+const round2 = n => Math.round(n * 100) / 100;
+const toMin = t => { if (!t) return null; const [h, m] = String(t).split(':').map(Number); return Number.isFinite(h) ? h * 60 + (m || 0) : null; };
+const weekday = iso => { const d = new Date(String(iso).slice(0, 10) + 'T12:00:00Z').getUTCDay(); return d >= 1 && d <= 5; };
+const fmtH = m => String(round2(m / 60));
+
+// One approved volunteer entry -> { work, after, points, when }.
+function volunteer({ date, minutes, start, end }) {
+  const a = toMin(start), b = toMin(end);
+  let workMin;
+  let when;
+  if (a != null && b != null && b > a) {
+    const overlap = weekday(date) ? Math.max(0, Math.min(b, WORK_END) - Math.max(a, WORK_START)) : 0;
+    workMin = Math.round(minutes * (overlap / (b - a)));
+  } else if (!weekday(date)) {
+    workMin = 0;
+  } else {
+    // A weekday with no start or end time on record: counted at the work-hours rate. Upload start and end times to split it.
+    workMin = minutes;
+    when = 'Weekday, time not recorded';
+  }
+  const afterMin = minutes - workMin;
+  if (!when) when = !workMin ? 'After work hours' : !afterMin ? 'During work hours' : `${fmtH(workMin)} hr work, ${fmtH(afterMin)} hr after`;
+  return { work: workMin, after: afterMin, points: round2(workMin / 60 * RATE.work + afterMin / 60 * RATE.after), when };
+}
+
+// One event attendance -> { counted, points, when }.
+function event({ minutes, kind }, socialRate) {
+  const rate = kind === 'luncheon' ? RATE.luncheon : kind === 'social' ? socialRate : RATE.evening;
+  const counted = Math.min(minutes, EVENT_CAP_MIN);
+  return { counted, points: round2(counted / 60 * rate), when: KIND_LABEL[kind] || 'Event', rate };
+}
+
+async function socialRate() { return (await setting('points_social', 'event')) === 'none' ? 0 : RATE.evening; }
+
+// Every points line for the given people (or everyone) in a date range. Newest first.
+async function ledger({ employeeIds = null, from = '1900-01-01', to = '2999-12-31' } = {}) {
+  const ids = employeeIds ? employeeIds.map(Number) : null;
+  const vol = await many(
+    `SELECT h.id, h.employee_id, to_char(h.date,'YYYY-MM-DD') AS date, h.minutes, h.otype, h.source,
+            COALESCE(o.title, h.org_name, 'Volunteering') AS what, n.name AS org,
+            to_char(COALESCE(h.start_time, (h.check_in AT TIME ZONE 'America/Chicago')::time, s.start_time),'HH24:MI') AS start,
+            to_char(COALESCE(h.end_time, (h.check_out AT TIME ZONE 'America/Chicago')::time, s.end_time),'HH24:MI') AS "end"
+       FROM hours h LEFT JOIN shifts s ON s.id=h.shift_id LEFT JOIN opportunities o ON o.id=h.opp_id LEFT JOIN nonprofits n ON n.id=o.nonprofit_id
+      WHERE h.status='approved' AND h.date BETWEEN $1 AND $2 AND ($3::int[] IS NULL OR h.employee_id = ANY($3::int[]))`, [from, to, ids]);
+  const ev = await many(
+    `SELECT x.id, x.employee_id, to_char(x.date,'YYYY-MM-DD') AS date, x.minutes, x.kind,
+            COALESCE(o.title, x.event_name, 'Event') AS what, x.org_name AS org
+       FROM event_hours x LEFT JOIN opportunities o ON o.id=x.opp_id
+      WHERE x.date BETWEEN $1 AND $2 AND ($3::int[] IS NULL OR x.employee_id = ANY($3::int[]))`, [from, to, ids]);
+  const sr = await socialRate();
+  const SRC = { kiosk: 'Kiosk check-in', self: 'Self-reported, approved', admin: 'Added by admin' };
+  const lines = [
+    ...vol.map(h => { const p = volunteer(h); return { key: 'h' + h.id, employee_id: h.employee_id, date: h.date, what: h.what, org: h.org, kind: h.otype === 'bank' ? 'bank' : 'volunteer', hours: round2(h.minutes / 60), counted: round2(h.minutes / 60), when: p.when, points: p.points, src: SRC[h.source] || '' }; }),
+    ...ev.map(x => { const p = event(x, sr); return { key: 'e' + x.id, employee_id: x.employee_id, date: x.date, what: x.what, org: x.org, kind: x.kind, hours: round2(x.minutes / 60), counted: round2(p.counted / 60), when: p.when, points: p.points, src: 'Event attendance' }; })
+  ];
+  lines.sort((a, b) => b.date.localeCompare(a.date) || a.key.localeCompare(b.key));
+  return lines;
+}
+
+// Totals per person: { [employee_id]: { points, volunteer, events, work, after, lines } }.
+function totals(lines) {
+  const out = {};
+  for (const l of lines) {
+    const t = out[l.employee_id] || (out[l.employee_id] = { points: 0, volunteerPoints: 0, eventPoints: 0, volunteerHours: 0, eventHours: 0, lines: 0 });
+    t.points += l.points; t.lines++;
+    if (l.kind === 'volunteer' || l.kind === 'bank') { t.volunteerPoints += l.points; t.volunteerHours += l.hours; } else { t.eventPoints += l.points; t.eventHours += l.hours; }
+  }
+  for (const t of Object.values(out)) for (const k of ['points', 'volunteerPoints', 'eventPoints', 'volunteerHours', 'eventHours']) t[k] = round2(t[k]);
+  return out;
+}
+
+async function rules() {
+  const sr = await socialRate();
+  return [
+    ['Volunteer hour, after work hours', '1 pt / hour'],
+    ['Volunteer hour, during work hours', '0.75 pt / hour'],
+    ['Evening dinner or event (up to 2 hrs counted)', '0.5 pt / hour'],
+    ['Luncheon (up to 2 hrs counted)', '0.25 pt / hour'],
+    ['Off-the-clock event' + (sr ? ' (up to 2 hrs counted)' : ''), sr ? '0.5 pt / hour' : 'No points']
+  ];
+}
+
+module.exports = { RATE, EVENT_CAP_MIN, volunteer, event, ledger, totals, rules, socialRate, round2, KIND_LABEL };

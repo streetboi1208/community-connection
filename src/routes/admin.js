@@ -524,6 +524,7 @@ r.post('/profile-requests/:id/decide', A.requirePerm('people.edit'), async (req,
 r.get('/settings', A.requirePerm('settings.edit'), async (req, res) => {
   res.json({ impact_rate: Number(await setting('impact_rate', 34.99)), helpdesk_email: await setting('helpdesk_email', ''),
     profile_check_months: Number(await setting('profile_check_months', 12)), featured_game: await setting('featured_game', 'auto'),
+    points_social: await setting('points_social', 'event'),
     games: require('../games').SOLO.map(g => ({ key: g.key, title: g.title })) });
 });
 r.put('/settings', A.requirePerm('settings.edit'), async (req, res) => {
@@ -545,8 +546,52 @@ r.put('/settings', A.requirePerm('settings.edit'), async (req, res) => {
     if (featured !== 'auto' && !require('../games').SOLO.some(g => g.key === featured)) throw new Bad('Pick a game from the library.');
     await q(`INSERT INTO settings (key, value) VALUES ('featured_game', $1) ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value`, [JSON.stringify(featured)]);
   }
-  await audit(req.user.id, 'settings.updated', 'settings', { rate, helpdesk_email: email, profile_check_months: months, featured_game: featured });
+  let social = null;
+  if (req.body?.points_social !== undefined) {
+    social = oneOf(String(req.body.points_social), 'Off-the-clock points', ['event', 'none']);
+    await q(`INSERT INTO settings (key, value) VALUES ('points_social', $1) ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value`, [JSON.stringify(social)]);
+  }
+  await audit(req.user.id, 'settings.updated', 'settings', { rate, helpdesk_email: email, profile_check_months: months, featured_game: featured, points_social: social });
   res.json({ ok: true });
+});
+
+// ================= Points =================
+// Everyone's points for a year, worked out from their hours and event attendance (src/points.js).
+const Pts = require('../points');
+r.get('/points', A.requirePerm('reports.hours'), async (req, res) => {
+  const year = req.query.year ? int(req.query.year, 'Year', { min: 2000, max: 2100 }) : Number(today().slice(0, 4));
+  let market = req.query.market ? int(req.query.market, 'Market', { min: 1 }) : null;
+  const scope = A.marketScope(req.user);
+  if (scope) market = scope;
+  const people = await many(
+    `SELECT e.id, e.first_name, e.last_name, e.active, e.emp_no, m.name AS market, b.name AS branch, d.name AS department
+       FROM employees e JOIN markets m ON m.id=e.market_id LEFT JOIN branches b ON b.id=e.branch_id LEFT JOIN departments d ON d.id=e.department_id
+      WHERE e.emp_no NOT LIKE 'D-%' AND ($1::int IS NULL OR e.market_id=$1)`, [market]);
+  const lines = await Pts.ledger({ employeeIds: people.map(p => p.id), from: `${year}-01-01`, to: `${year}-12-31` });
+  const t = Pts.totals(lines);
+  const rows = people.filter(p => t[p.id] || p.active).map(p => ({ ...p, ...(t[p.id] || { points: 0, volunteerPoints: 0, eventPoints: 0, volunteerHours: 0, eventHours: 0, lines: 0 }) }))
+    .sort((a, b) => b.points - a.points || a.last_name.localeCompare(b.last_name));
+  const byKind = {};
+  for (const l of lines) { const k = byKind[l.kind] || (byKind[l.kind] = { rows: 0, hours: 0, points: 0 }); k.rows++; k.hours = Pts.round2(k.hours + l.hours); k.points = Pts.round2(k.points + l.points); }
+  const noTime = lines.filter(l => l.when === 'Weekday, time not recorded').length;
+  const years = (await many(`SELECT DISTINCT y FROM (SELECT to_char(date,'YYYY') y FROM hours WHERE status='approved' UNION SELECT to_char(date,'YYYY') FROM event_hours) x ORDER BY y DESC`)).map(x => Number(x.y));
+  if (req.query.format === 'csv') {
+    res.set('Content-Type', 'text/csv').set('Content-Disposition', `attachment; filename="points-${year}.csv"`);
+    return res.send(toCsv(['Name', 'Employee no', 'Active', 'Market', 'Branch', 'Department', 'Points', 'Volunteer points', 'Event points', 'Volunteer hours', 'Event hours'],
+      rows.map(x => [`${x.first_name} ${x.last_name}`, x.emp_no, x.active ? 'Yes' : 'No', x.market, x.branch || '', x.department || '', x.points, x.volunteerPoints, x.eventPoints, x.volunteerHours, x.eventHours])));
+  }
+  const total = Pts.round2(rows.reduce((a, x) => a + x.points, 0));
+  res.json({ year, years: years.includes(year) ? years : [year, ...years].sort((a, b) => b - a), market, rules: await Pts.rules(), total, byKind, noTime,
+    earners: rows.filter(x => x.points > 0).length, rows });
+});
+r.get('/points/:id', A.requirePerm('reports.hours'), async (req, res) => {
+  const id = int(req.params.id, 'Employee', { min: 1 });
+  const e = await one(`SELECT e.id, e.first_name, e.last_name, e.market_id, m.name AS market FROM employees e JOIN markets m ON m.id=e.market_id WHERE e.id=$1`, [id]);
+  if (!e) throw new Bad('Employee not found.', 404);
+  assertMarket(req.user, e.market_id);
+  const year = req.query.year ? int(req.query.year, 'Year', { min: 2000, max: 2100 }) : Number(today().slice(0, 4));
+  const lines = await Pts.ledger({ employeeIds: [id], from: `${year}-01-01`, to: `${year}-12-31` });
+  res.json({ person: e, year, lines, total: (Pts.totals(lines)[id] || { points: 0 }).points });
 });
 
 r.get('/audit', A.requirePerm('settings.edit'), async (req, res) => {

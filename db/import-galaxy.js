@@ -57,8 +57,18 @@ async function importGalaxy({ log = console.log } = {}) {
     const ids = {};
     // People the HR roster has taken over keep their HR record; their old Galaxy number is an alias.
     const aliased = Object.fromEntries((await c.query(`SELECT alias, employee_id FROM emp_aliases WHERE alias LIKE 'G-%'`)).rows.map(a => [a.alias, a.employee_id]));
+    // Once the HR roster is in, it owns who is active: Galaxy only maps its ids, it never re-activates anyone.
+    const hrRoster = !!(await c.query(`SELECT 1 FROM import_batches WHERE kind='roster' LIMIT 1`)).rows.length;
+    // Years an admin removed (Data imports > History) stay removed.
+    const removed = new Set((((await c.query(`SELECT value FROM settings WHERE key='removed_years'`)).rows[0] || {}).value || []).map(String));
+    const keep = x => !removed.has(String(x.date).slice(0, 4));
     for (const x of roster) {
       if (aliased[x.emp_no]) { ids[x.emp_no] = aliased[x.emp_no]; continue; }
+      if (hrRoster) {
+        const e = (await c.query('SELECT id FROM employees WHERE emp_no=$1', [x.emp_no])).rows[0];
+        if (e) ids[x.emp_no] = e.id;
+        continue;
+      }
       const m = mk[x.market] || mk['Permian Basin'];
       const r = await c.query(
         `INSERT INTO employees (emp_no, first_name, last_name, market_id, branch_id, department_id, title, officer, active, culture_committee)
@@ -71,11 +81,11 @@ async function importGalaxy({ log = console.log } = {}) {
           x.officer === 'yes', x.active === 'yes', x.culture_committee === 'Yes']);
       ids[x.emp_no] = r.rows[0].id;
     }
-    await c.query(`UPDATE employees SET active=false, updated_at=now() WHERE emp_no LIKE 'G-%' AND NOT (emp_no = ANY($1::text[]))`, [roster.map(x => x.emp_no)]);
+    if (!hrRoster) await c.query(`UPDATE employees SET active=false, updated_at=now() WHERE emp_no LIKE 'G-%' AND NOT (emp_no = ANY($1::text[]))`, [roster.map(x => x.emp_no)]);
     // Only this loader's own records (gx-...); hours loaded with the admin import tools are left alone.
     await c.query(`DELETE FROM hours WHERE import_key LIKE 'gx-%'`);
     let added = 0;
-    for (const h of hours) {
+    for (const h of hours.filter(keep)) {
       const minutes = Math.round(Number(h.hours) * 60);
       if (!ids[h.emp_no] || !(minutes > 0) || minutes > 1440) continue;
       const r = await c.query(
@@ -87,7 +97,7 @@ async function importGalaxy({ log = console.log } = {}) {
     }
     // Friends and family: guests credited to the employee(s) who brought them. No guest names are stored.
     await c.query(`DELETE FROM guest_hours WHERE import_key LIKE 'gg-%'`);
-    for (const g of guests) {
+    for (const g of guests.filter(keep)) {
       const minutes = Math.min(1440, Math.max(0, Math.round(Number(g.hours || 0) * 60)));
       await c.query(`INSERT INTO guest_hours (host_ids, guest_code, date, minutes, otype, org_name, details, import_key) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
         [(g.host_emp_nos ? g.host_emp_nos.split('|') : []).map(x => ids[x]).filter(Boolean), g.guest_code, g.date, minutes,
