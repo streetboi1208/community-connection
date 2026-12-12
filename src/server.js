@@ -47,6 +47,8 @@ function createApp() {
   app.use('/api', rateLimit({ windowMs: 60 * 1000, limit: 600, standardHeaders: 'draft-7', legacyHeaders: false }));
 
   app.get('/healthz', (req, res) => res.json({ ok: true }));
+  // Twilio webhooks (inbound STOP/START/HELP and delivery receipts). Signed by Twilio, so no session or CSRF header.
+  require('./sms').mountWebhooks(app, express);
   app.use('/api/kiosk', require('./routes/kiosk'));
   app.use('/api', loadUser);
   app.use('/api/hub', require('./routes/hub'));
@@ -75,6 +77,9 @@ function createApp() {
 if (require.main === module) {
   const port = Number(process.env.PORT || 3000);
   createApp().listen(port, () => console.log(`Community Connection listening on :${port}`));
+  const sms = require('./sms');
+  sms.startWorker(); // releases texts held for quiet hours and sends day-before shift reminders
+  console.log(`Text messages: ${sms.mode()}`);
 }
 
 module.exports = { createApp };

@@ -79,6 +79,17 @@ Administrators load CNB's real records here; Marketing can manage Event photos. 
 
 Templates: download from each tab (`/api/admin/import/templates/roster` and `/history`).
 
+## Text messages (Twilio)
+
+Code: `src/sms.js`. Admin screen: Your tools > Text messages (`#/admin/texting`, Administrators).
+
+- **Settings come from Render > Environment only:** `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, and either `TWILIO_MESSAGING_SERVICE_SID` (preferred, the A2P 10DLC campaign is attached to it) or `TWILIO_FROM_NUMBER`. Never commit them.
+- **Nothing is sent until `SMS_LIVE=true`.** Before that, every text is written to the message log as "Logged only", so the app works before carrier approval. The admin "Text me a test" button does try Twilio once keys are saved, so setup errors show.
+- **Who gets texts:** only employees who turned on "Text me" in their profile with a 10-digit US mobile number, and who have not replied STOP. Changing the number resets the consent time. Consent changes go to the audit log.
+- **Limits:** 1 text per person per day (admin can raise to 5), quiet hours 9 PM to 7 AM Central (texts wait until they end). Every text starts with "CNB Community Connection:" and ends with "Reply STOP to opt out."
+- **Automatic:** a reminder the day before each shift, at 9:00 AM Central, once per sign-up.
+- **Webhooks** (signed by Twilio, checked with the auth token): inbound replies `POST /sms/twilio/inbound`, delivery receipts `POST /sms/twilio/status`. STOP/START/HELP replies are sent by Twilio itself (edit the wording in the Messaging Service's Opt-Out Management); the app records STOP as an opt-out and START as a new opt-in. Set `PUBLIC_BASE_URL` to the site's https address so the signature check matches.
+
 ## Security notes
 
 - Passwords hashed with scrypt; sessions are random tokens stored hashed, in HttpOnly SameSite cookies, 12-hour lifetime.

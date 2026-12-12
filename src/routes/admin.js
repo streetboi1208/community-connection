@@ -563,6 +563,58 @@ r.post('/kiosk', A.requirePerm('kiosk.run'), async (req, res) => {
   res.json({ ok: true, token, url: `/kiosk.html#${token}` });
 });
 
+// ================= Text messages (Twilio) =================
+const sms = require('../sms');
+const smsSet = async (k, v) => q(`INSERT INTO settings (key, value) VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value`, [k, JSON.stringify(v)]);
+r.get('/sms', A.requirePerm('settings.edit'), async (req, res) => {
+  const [counts, rows, inbound, me] = await Promise.all([
+    one(`SELECT count(*) FILTER (WHERE text_consent_at IS NOT NULL AND active)::int AS consented,
+                count(*) FILTER (WHERE phone IS NOT NULL AND phone<>'' AND active)::int AS with_phone,
+                (SELECT count(*)::int FROM sms_optouts) AS opted_out,
+                (SELECT count(*)::int FROM sms_messages WHERE status='queued') AS held,
+                (SELECT count(*)::int FROM sms_messages WHERE created_at > now() - interval '30 days' AND status IN ('sent','delivered')) AS sent30,
+                (SELECT count(*)::int FROM sms_messages WHERE created_at > now() - interval '30 days' AND status='logged') AS logged30,
+                (SELECT count(*)::int FROM sms_messages WHERE created_at > now() - interval '30 days' AND status IN ('failed','undelivered')) AS failed30
+           FROM employees`),
+    many(`SELECT m.id, m.created_at, m.sent_at, m.kind, m.status, m.reason, m.error_code, m.body, m.to_phone,
+                 e.first_name||' '||e.last_name AS name
+            FROM sms_messages m LEFT JOIN employees e ON e.id=m.employee_id ORDER BY m.id DESC LIMIT 100`),
+    many(`SELECT i.received_at, i.keyword, i.from_phone, e.first_name||' '||e.last_name AS name
+            FROM sms_inbound i LEFT JOIN employees e ON e.id=i.employee_id ORDER BY i.id DESC LIMIT 50`),
+    one('SELECT phone, text_consent_at FROM employees WHERE id=$1', [req.user.id])
+  ]);
+  const mask = p => (p ? '•••-•••-' + String(p).slice(-4) : '');
+  res.json({ status: sms.status(), settings: await sms.settings(), counts,
+    me: { phone: me.phone ? mask(sms.toE164(me.phone) || me.phone) : null, consent: !!me.text_consent_at },
+    rows: rows.map(x => ({ ...x, to_phone: mask(x.to_phone) })), inbound: inbound.map(x => ({ ...x, from_phone: mask(x.from_phone) })) });
+});
+r.put('/sms/settings', A.requirePerm('settings.edit'), async (req, res) => {
+  const b = req.body || {};
+  const qs = hhmm(b.sms_quiet_start, 'Quiet hours start'), qe = hhmm(b.sms_quiet_end, 'Quiet hours end'), rt = hhmm(b.sms_reminder_time, 'Reminder time');
+  const cap = int(b.sms_daily_cap, 'Texts per person per day', { min: 1, max: 5 });
+  if (sms.inQuiet(rt, qs, qe)) throw new Bad('Reminder time falls inside quiet hours.');
+  await smsSet('sms_quiet_start', qs); await smsSet('sms_quiet_end', qe); await smsSet('sms_reminder_time', rt);
+  await smsSet('sms_daily_cap', cap); await smsSet('sms_shift_reminders', bool(b.sms_shift_reminders));
+  await audit(req.user.id, 'sms.settings', 'settings', { quiet: `${qs}-${qe}`, cap, reminders: bool(b.sms_shift_reminders), reminder_time: rt });
+  res.json({ ok: true });
+});
+// A test text to the signed-in admin's own phone. Skips quiet hours and the daily cap.
+// Tries Twilio once credentials are saved, even before SMS_LIVE, so carrier errors show up here.
+r.post('/sms/test', A.requirePerm('settings.edit'), async (req, res) => {
+  const out = await sms.sendToEmployee(req.user.id, 'This is a test text from Community Connection.', { test: true, createdBy: req.user.id });
+  await audit(req.user.id, 'sms.test', `employee:${req.user.id}`, { status: out.status, reason: out.reason || out.code || null });
+  const why = { no_consent: 'Turn on "Text me" in your profile first.', no_phone: 'Add your mobile number in your profile first.', opted_out: 'Your number replied STOP. Text START to the CNB number to turn texts back on.', not_active: 'Your profile is inactive.' };
+  if (out.status === 'skipped') throw new Bad(why[out.reason] || 'Could not send.');
+  res.json(out);
+});
+r.get('/sms/log.csv', A.requirePerm('settings.edit'), async (req, res) => {
+  const rows = await many(`SELECT m.created_at, m.sent_at, e.first_name||' '||e.last_name AS name, right(m.to_phone, 4) AS last4, m.kind, m.status, m.reason, m.error_code, m.body
+                             FROM sms_messages m LEFT JOIN employees e ON e.id=m.employee_id ORDER BY m.id DESC LIMIT 20000`);
+  res.type('text/csv').attachment('text-message-log.csv')
+    .send(toCsv(['Created', 'Sent', 'Employee', 'Phone last 4', 'Type', 'Status', 'Reason', 'Error code', 'Message'],
+      rows.map(x => [x.created_at?.toISOString(), x.sent_at?.toISOString() || '', x.name || '', x.last4 || '', x.kind, x.status, x.reason || '', x.error_code || '', x.body])));
+});
+
 require('./report-builder')(r);
 
 module.exports = r;

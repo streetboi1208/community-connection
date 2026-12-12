@@ -23,6 +23,20 @@ services:
           property: connectionString
       - key: DEMO_PASSWORD
         sync: false   # you type this in the Render dashboard; it becomes the password for the demo.* accounts
+      # Text messages (Twilio). Type these in Render > Environment; never put them in this file.
+      # Until SMS_LIVE is "true", texts are only written to the app's message log.
+      - key: TWILIO_ACCOUNT_SID
+        sync: false
+      - key: TWILIO_AUTH_TOKEN
+        sync: false
+      - key: TWILIO_MESSAGING_SERVICE_SID
+        sync: false
+      - key: TWILIO_FROM_NUMBER
+        sync: false
+      - key: SMS_LIVE
+        sync: false   # set to true only after the A2P 10DLC campaign is approved
+      - key: PUBLIC_BASE_URL
+        value: https://community-connection-pilot.onrender.com
 databases:
   - name: community-connection-db
     plan: 0.1c-256mb  # $6/mo, kept permanently (upgraded for go-live Dec 8 2026). Free databases are deleted after 30 days.

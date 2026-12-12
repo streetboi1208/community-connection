@@ -6,6 +6,7 @@ const { Bad, str, int, bool, isoDate, oneOf, today, yearAgo } = require('../util
 
 const { promoteWaitlist, SPOTS } = require('../waitlist');
 const G = require('../games');
+const sms = require('../sms');
 const r = express.Router();
 const SIZES = ['XS', 'S', 'M', 'L', 'XL', '2XL', '3XL'];
 
@@ -102,15 +103,26 @@ r.patch('/me', async (req, res) => {
   if (b.text_consent !== undefined) {
     const phone = set.phone !== undefined ? set.phone : cur.phone;
     if (bool(b.text_consent) && !phone) throw new Bad('Add a mobile number before turning on texts.');
-    set.text_consent_at = bool(b.text_consent) ? (cur.text_consent_at || new Date()) : null;
+    if (bool(b.text_consent) && !sms.toE164(phone)) throw new Bad('Texts need a 10-digit US mobile number.');
+    const phoneChanged = set.phone !== undefined && (set.phone || '') !== (cur.phone || '');
+    // Consent belongs to a number: a new number gets a fresh consent time.
+    set.text_consent_at = bool(b.text_consent) ? ((!phoneChanged && cur.text_consent_at) || new Date()) : null;
   }
   const keys = Object.keys(set); // fixed whitelist above, never user-supplied column names
   if (keys.length) {
     await q(`UPDATE employees SET ${keys.map((k, i) => `${k}=$${i + 2}`).join(', ')}, updated_at=now() WHERE id=$1`,
       [req.user.id, ...keys.map(k => set[k])]);
   }
-  if ('text_consent_at' in set && !!set.text_consent_at !== !!cur.text_consent_at) {
-    await audit(req.user.id, set.text_consent_at ? 'texts.consented' : 'texts.stopped', `employee:${req.user.id}`);
+  const finalPhone = set.phone !== undefined ? set.phone : cur.phone;
+  const consentNow = 'text_consent_at' in set ? set.text_consent_at : cur.text_consent_at;
+  if ('text_consent_at' in set && (!!set.text_consent_at !== !!cur.text_consent_at || (set.text_consent_at && set.text_consent_at !== cur.text_consent_at))) {
+    await audit(req.user.id, set.text_consent_at ? 'texts.consented' : 'texts.stopped', `employee:${req.user.id}`,
+      { via: 'app', phone: sms.last4(sms.toE164(finalPhone) || finalPhone) });
+  }
+  // Turning texts on in the app is a new opt-in, so clear an earlier STOP for that number.
+  if (consentNow && b.text_consent !== undefined && bool(b.text_consent)) {
+    const e164 = sms.toE164(finalPhone);
+    if (e164) await sms.recordOptIn(e164, 'app');
   }
   res.json({ ok: true });
 });

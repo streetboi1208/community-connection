@@ -149,6 +149,41 @@ async function migrate() {
     jpg bytea NOT NULL,
     updated_by int REFERENCES employees(id),
     updated_at timestamptz NOT NULL DEFAULT now())`);
+  // Text messages through Twilio (Dec 12 2026): message log (also holds texts waiting out quiet hours),
+  // opt-outs by phone (STOP replies), and inbound replies.
+  await pool.query(`CREATE TABLE IF NOT EXISTS sms_messages (
+    id bigserial PRIMARY KEY,
+    employee_id int REFERENCES employees(id) ON DELETE SET NULL,
+    to_phone text,
+    body text NOT NULL,
+    kind text NOT NULL DEFAULT 'general',
+    dedupe_key text,
+    status text NOT NULL CHECK (status IN ('queued','sending','logged','sent','delivered','undelivered','failed','skipped')),
+    reason text,
+    twilio_sid text,
+    error_code text,
+    send_after timestamptz,
+    created_by int REFERENCES employees(id),
+    created_at timestamptz NOT NULL DEFAULT now(),
+    sent_at timestamptz)`);
+  await pool.query(`CREATE UNIQUE INDEX IF NOT EXISTS sms_messages_dedupe ON sms_messages(dedupe_key) WHERE dedupe_key IS NOT NULL`);
+  await pool.query(`CREATE INDEX IF NOT EXISTS sms_messages_queued ON sms_messages(send_after) WHERE status='queued'`);
+  await pool.query(`CREATE INDEX IF NOT EXISTS sms_messages_sid ON sms_messages(twilio_sid) WHERE twilio_sid IS NOT NULL`);
+  await pool.query(`CREATE INDEX IF NOT EXISTS sms_messages_emp ON sms_messages(employee_id, created_at)`);
+  await pool.query(`CREATE TABLE IF NOT EXISTS sms_optouts (
+    phone text PRIMARY KEY,
+    source text NOT NULL,
+    opted_out_at timestamptz NOT NULL DEFAULT now())`);
+  await pool.query(`CREATE TABLE IF NOT EXISTS sms_inbound (
+    id bigserial PRIMARY KEY,
+    from_phone text NOT NULL,
+    employee_id int REFERENCES employees(id) ON DELETE SET NULL,
+    keyword text,
+    body text,
+    received_at timestamptz NOT NULL DEFAULT now())`);
+  for (const [k, v] of Object.entries(require('../src/sms').DEFAULTS)) {
+    await pool.query(`INSERT INTO settings (key, value) VALUES ($1, $2) ON CONFLICT DO NOTHING`, [k, JSON.stringify(v)]);
+  }
   await pool.query(`INSERT INTO settings (key, value) VALUES ('featured_game', '"auto"') ON CONFLICT DO NOTHING`);
   await pool.query(`INSERT INTO settings (key, value) VALUES ('profile_check_months', '12') ON CONFLICT DO NOTHING`);
   await pool.query(`INSERT INTO markets (name) VALUES ('Permian Basin'),('Lubbock'),('Dallas') ON CONFLICT DO NOTHING`);
