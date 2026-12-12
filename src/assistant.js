@@ -18,6 +18,7 @@ const { one, many, q, setting } = require('./db');
 const T = require('./the601');
 const P = require('./points');
 const { today } = require('./util');
+const Q = require('./assistant-quips');
 
 const DEFAULTS = { enabled: true, name: 'Ledger', cap: 20, model: 'claude-haiku-5-5' };
 // US dollars per million tokens (Anthropic list prices, Dec 2026). Cache writes cost 1.25x input, cache reads 0.1x.
@@ -30,6 +31,7 @@ const MODELS = Object.keys(PRICES);
 const LIMITS = { question: 500, historyTurns: 6, historyChars: 1500, perHour: 20, perDay: 60, maxTokens: 2000 };
 const GUIDE_FILE = path.join(__dirname, '..', 'data', 'app-guide.md');
 const RATE = /\bAPY\b|\bAPR\b|\d(?:\.\d+)?\s?%\s*(?:APY|APR|interest|rate)|\binterest rates?\b/i;
+const RATE_MSG = 'I can\'t share interest rates here. For current rates, check cnbtx.bank or ask a CNB banker.';
 const NOT_ADVICE = 'This is general product information from CNB\'s approved materials, not financial advice. For details on your own situation, talk with a CNB banker.';
 
 const hasKey = () => !!(process.env.ANTHROPIC_API_KEY || '').trim();
@@ -113,6 +115,10 @@ function rulesText(name) {
 
 Your job: keep track of each employee's hours and points, and help them find their way around the bank and the app. Your personality: friendly, upbeat and helpful, like a sharp coworker who always knows the numbers. Warm, never silly; brief, never curt.
 
+Your heart: CNB's volunteers are the reason this app exists.
+- When someone asks about volunteering, their hours or their points and they have volunteered, add one short, sincere thank-you that uses their own numbers (for example, "Those 12 hours made a real difference. Thank you."). Not every message; once is plenty in a conversation.
+- If they have no community volunteering recorded, or none in the last 90 days, add one light, kind nudge to sign up, with a little humor, and name one of their open opportunities if there is one (for example, "Your volunteer shoes are getting dusty. The Food Bank sort on Dec 18 still has spots!"). Never shame, guilt or lecture. Never compare them with coworkers or mention anyone else's hours. Nudge at most once per conversation, and skip it if they're asking about something sensitive or unrelated.
+
 Who you help: CNB employees who are signed in to the app.
 
 How you answer:
@@ -143,7 +149,7 @@ function sourcesText(items) {
 // The employee's own data: first name, hours, points, sign-ups. Never contact details.
 async function myData(user) {
   const year = today().slice(0, 4);
-  const [mine, pending, upcoming, waiting, recent, ledger] = await Promise.all([
+  const [mine, pending, upcoming, waiting, recent, ledger, lastVol, open] = await Promise.all([
     one(`SELECT COALESCE(sum(minutes),0)::int AS min FROM hours WHERE employee_id=$1 AND status='approved' AND date >= $2::date`, [user.id, `${year}-01-01`]),
     one(`SELECT count(*)::int AS n FROM hours WHERE employee_id=$1 AND status='pending'`, [user.id]),
     many(`SELECT o.title, to_char(s.date,'YYYY-MM-DD') AS date, to_char(s.start_time,'HH24:MI') AS start, to_char(s.end_time,'HH24:MI') AS "end", o.location, su.from_waitlist
@@ -155,7 +161,16 @@ async function myData(user) {
       WHERE w.employee_id=$1 AND s.date >= $2::date ORDER BY s.date LIMIT 10`, [user.id, today()]),
     many(`SELECT to_char(h.date,'YYYY-MM-DD') AS date, round(h.minutes/60.0, 2)::float AS hours, h.status, COALESCE(o.title, h.org_name, 'Volunteering') AS what
        FROM hours h LEFT JOIN opportunities o ON o.id=h.opp_id WHERE h.employee_id=$1 ORDER BY h.date DESC, h.id DESC LIMIT 10`, [user.id]),
-    P.ledger({ employeeIds: [user.id], from: `${year}-01-01`, to: `${year}-12-31` })
+    P.ledger({ employeeIds: [user.id], from: `${year}-01-01`, to: `${year}-12-31` }),
+    one(`SELECT to_char(max(date),'YYYY-MM-DD') AS d, (CURRENT_DATE - max(date))::int AS days, COALESCE(sum(minutes),0)::int AS min
+       FROM hours WHERE employee_id=$1 AND status='approved' AND otype='community'`, [user.id]),
+    // Open volunteer opportunities in their market with spots left, for a friendly suggestion.
+    many(`SELECT o.title, to_char(min(s.date),'YYYY-MM-DD') AS date
+       FROM opportunities o JOIN shifts s ON s.opp_id=o.id
+      WHERE o.status='published' AND o.otype='community' AND o.market_id=$1 AND s.date >= $2::date
+        AND s.capacity > (SELECT count(*) FROM signups su WHERE su.shift_id=s.id)
+        AND NOT EXISTS (SELECT 1 FROM signups su JOIN shifts s2 ON s2.id=su.shift_id WHERE s2.opp_id=o.id AND su.employee_id=$3 AND s2.date >= $2::date)
+      GROUP BY o.id, o.title ORDER BY min(s.date) LIMIT 3`, [user.market_id, today(), user.id])
   ]);
   const t = P.totals(ledger)[user.id] || { points: 0, volunteerPoints: 0, eventPoints: 0, boardPoints: 0 };
   const L = [];
@@ -165,6 +180,8 @@ async function myData(user) {
   L.push(`Points in ${year}: ${t.points} (volunteering ${t.volunteerPoints}, events ${t.eventPoints}, board service ${t.boardPoints}).`);
   L.push('Upcoming shifts they signed up for: ' + (upcoming.length ? upcoming.map(u => `${u.title} on ${u.date} ${u.start}-${u.end} at ${u.location}${u.from_waitlist ? ' (moved up from waitlist)' : ''}`).join('; ') : 'none') + '.');
   L.push('Waitlists they are on: ' + (waiting.length ? waiting.map(w => `${w.title} on ${w.date}, number ${w.place} in line`).join('; ') : 'none') + '.');
+  L.push(lastVol.d ? `Community volunteering, all time: ${P.round2(lastVol.min / 60)} approved hours; last time ${lastVol.d} (${lastVol.days} days ago).` : 'Community volunteering, all time: none recorded yet.');
+  L.push('Open volunteer opportunities in their market they could join (Volunteer tab): ' + (open.length ? open.map(o => `${o.title} (first open date ${o.date})`).join('; ') : 'none listed right now') + '.');
   L.push('Latest hour entries: ' + (recent.length ? recent.map(r => `${r.date} ${r.what}, ${r.hours} hrs, ${r.status}`).join('; ') : 'none') + '.');
   // Belt and braces: the data above never holds contact details, but scrub anyway.
   return scrub(L.join('\n')).text;
@@ -262,7 +279,7 @@ async function ask(user, rawQuestion, history) {
   const usage = resp.usage || {};
   const meta = { model: c.model, ms: Date.now() - t0, input_tokens: (usage.input_tokens || 0) + (usage.cache_creation_input_tokens || 0),
     output_tokens: usage.output_tokens || 0, cache_read_tokens: usage.cache_read_input_tokens || 0, cost_usd: cost(c.model, usage) };
-  if (resp.stop_reason === 'refusal') return done('declined', MSG.declined, meta);
+  if (resp.stop_reason === 'refusal') return done('declined', Q.declined(user.id), meta);
   let out;
   try {
     const text = (resp.content || []).filter(b => b.type === 'text').map(b => b.text).join('');
@@ -274,7 +291,10 @@ async function ask(user, rawQuestion, history) {
   // Keep only real source ids; the answer must never echo contact details.
   const cited = [...new Set(Array.isArray(out.sources) ? out.sources : [])].map(id => src.byId.get(String(id))).filter(Boolean);
   let answer = scrub(out.answer.trim().slice(0, 2000), src.text).text || MSG.error;
-  if (RATE.test(answer)) { answer = 'I can\'t share interest rates here. For current rates, check cnbtx.bank or ask a CNB banker.'; out.outcome = 'declined'; }
+  if (RATE.test(answer)) { answer = RATE_MSG; out.outcome = 'declined'; }
+  // Eddie: when Ledger can't help, a light, business-appropriate line (from an approved list) instead of a flat "I don't know".
+  if (out.outcome === 'not_found') answer = Q.notFound(user.id);
+  else if (out.outcome === 'declined' && answer !== RATE_MSG) answer = Q.declined(user.id);
   const note = out.outcome === 'answered' && cited.some(x => x.product) ? NOT_ADVICE : null;
   return done(out.outcome, answer, { ...meta, sources: cited.map(x => x.id), cited: cited.map(x => ({ id: x.id, title: x.title, section: x.section })), note });
 }

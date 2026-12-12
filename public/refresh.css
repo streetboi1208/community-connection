@@ -261,3 +261,16 @@
 .xtk.xmtg.off h3{text-decoration:line-through;color:#6b7280}
 .xmeta.xnotes{display:block;color:#4b5563;font-size:.85rem}
 #cmP .xsec{margin-top:22px}
+/* Ledger in the tab bar, and the microphone */
+.tabbar a.xled .xledic,.nav a.xled .xledic{display:inline-grid;place-items:center;width:30px;height:30px;border-radius:50%;background:var(--navy);color:#fff}
+.tabbar a.xled .xledic svg,.nav a.xled .xledic svg{width:17px;height:17px}
+.nav a.xled .xledic{width:24px;height:24px;background:rgba(255,255,255,.18)}
+.nav a.xled .xledic svg{width:15px;height:15px}
+.tabbar a.xled[aria-current="page"] .xledic{background:var(--red)}
+.tabbar.six a{font-size:.7rem;min-width:0}
+.tabbar.six a span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.chatbar .xmic{color:var(--navy);border:1px solid #cfd1d6;background:#fff}
+.chatbar .xmic.on{background:var(--red);color:#fff;border-color:var(--red);animation:micpulse 1.2s ease-in-out infinite}
+@keyframes micpulse{0%,100%{box-shadow:0 0 0 0 rgba(204,0,0,.45)}50%{box-shadow:0 0 0 7px rgba(204,0,0,0)}}
+@media (prefers-reduced-motion:reduce){.chatbar .xmic.on{animation:none}}
+@media (max-width:380px){.tabbar.six{padding-left:2px;padding-right:2px}.tabbar.six a{font-size:.62rem;letter-spacing:-.01em}.tabbar.six a span{overflow:visible;text-overflow:clip}}
