@@ -180,7 +180,9 @@ r.get('/home', async (req, res) => {
        FROM signups su JOIN shifts s ON s.id=su.shift_id JOIN opportunities o ON o.id=s.opp_id LEFT JOIN nonprofits n ON n.id=o.nonprofit_id
       WHERE su.employee_id=$1 AND s.date >= $2::date AND o.status='published' ORDER BY s.date, s.start_time LIMIT 1`, [req.user.id, today()]);
   const pending = await one(`SELECT count(*)::int AS n FROM hours WHERE employee_id=$1 AND status='pending'`, [req.user.id]);
-  res.json({
+  const P = require('../points');
+  const myPoints = (P.totals(await P.ledger({ employeeIds: [req.user.id], from: `${year}-01-01`, to: `${year}-12-31` }))[req.user.id] || { points: 0 }).points;
+  res.json({ myPoints,
     year, myHours: mine.min / 60, market: req.user.market,
     marketHours: mk.min / 60, marketImpact: Math.round((mk.comm / 60) * rate), impactRate: rate,
     next, pendingHours: pending.n
@@ -324,6 +326,17 @@ r.get('/activity', async (req, res) => {
        FROM waitlist w JOIN shifts s ON s.id=w.shift_id JOIN opportunities o ON o.id=s.opp_id
       WHERE w.employee_id=$1 AND s.date >= $2::date ORDER BY s.date, s.start_time`, [req.user.id, today()]);
   res.json({ upcoming, hours, waiting });
+});
+
+// My points: every tracked hour and event this year, with what it earned.
+const Pts = require('../points');
+r.get('/points', async (req, res) => {
+  const year = req.query.year ? int(req.query.year, 'Year', { min: 2000, max: 2100 }) : Number(today().slice(0, 4));
+  const lines = await Pts.ledger({ employeeIds: [req.user.id], from: `${year}-01-01`, to: `${year}-12-31` });
+  const t = Pts.totals(lines)[req.user.id] || { points: 0, volunteerPoints: 0, eventPoints: 0 };
+  const years = (await many(`SELECT DISTINCT y FROM (SELECT to_char(date,'YYYY') y FROM hours WHERE employee_id=$1 AND status='approved'
+      UNION SELECT to_char(date,'YYYY') FROM event_hours WHERE employee_id=$1) x ORDER BY y DESC`, [req.user.id])).map(x => Number(x.y));
+  res.json({ year, years: years.includes(year) ? years : [year, ...years].sort((a, b) => b - a), rules: await Pts.rules(), ...t, lines });
 });
 
 // Employee logs volunteering done outside the app (goes to approvals).

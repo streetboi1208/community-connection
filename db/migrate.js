@@ -217,6 +217,31 @@ async function migrate() {
   // Daily puzzles: one counted play per person per day.
   await pool.query(`ALTER TABLE game_plays ADD COLUMN IF NOT EXISTS day date`);
   await pool.query(`CREATE INDEX IF NOT EXISTS game_plays_day_idx ON game_plays(day, game) WHERE day IS NOT NULL`);
+  // Points (Dec 2026): start/end times on uploaded hours split work vs after-hours; dinners, luncheons and
+  // off-the-clock events are attendance (event_hours), never volunteer hours.
+  await pool.query(`ALTER TABLE hours ADD COLUMN IF NOT EXISTS start_time time`);
+  await pool.query(`ALTER TABLE hours ADD COLUMN IF NOT EXISTS end_time time`);
+  await pool.query(`ALTER TABLE opportunities ADD COLUMN IF NOT EXISTS points_kind text`);
+  await pool.query(`CREATE TABLE IF NOT EXISTS event_hours (
+    id serial PRIMARY KEY,
+    employee_id int NOT NULL REFERENCES employees(id),
+    opp_id int REFERENCES opportunities(id) ON DELETE SET NULL,
+    shift_id int REFERENCES shifts(id) ON DELETE SET NULL,
+    date date NOT NULL,
+    minutes int NOT NULL CHECK (minutes >= 0 AND minutes <= 24*60),
+    kind text NOT NULL CHECK (kind IN ('evening','luncheon','social')),
+    event_name text,
+    org_name text,
+    start_time time,
+    end_time time,
+    import_key text UNIQUE,
+    import_batch int REFERENCES import_batches(id),
+    created_by int REFERENCES employees(id),
+    created_at timestamptz NOT NULL DEFAULT now())`);
+  await pool.query(`CREATE INDEX IF NOT EXISTS event_hours_emp_idx ON event_hours(employee_id, date)`);
+  await pool.query(`ALTER TABLE import_batches DROP CONSTRAINT IF EXISTS import_batches_kind_check`);
+  await pool.query(`ALTER TABLE import_batches ADD CONSTRAINT import_batches_kind_check CHECK (kind IN ('roster','history','photos','profile_photos','sample_clear','remove_year'))`);
+  await pool.query(`INSERT INTO settings (key, value) VALUES ('points_social', '"event"') ON CONFLICT DO NOTHING`);
   await pool.query(`INSERT INTO settings (key, value) VALUES ('featured_game', '"auto"') ON CONFLICT DO NOTHING`);
   await pool.query(`INSERT INTO settings (key, value) VALUES ('profile_check_months', '12') ON CONFLICT DO NOTHING`);
   await pool.query(`INSERT INTO markets (name) VALUES ('Permian Basin'),('Lubbock'),('Dallas') ON CONFLICT DO NOTHING`);

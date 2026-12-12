@@ -11,6 +11,7 @@
 const crypto = require('crypto');
 const { Bad, parseCsv } = require('./util');
 const { readXlsx } = require('./xlsx');
+const Pts = require('./points');
 
 const EMPLOYEE_DOMAIN = '@cnbtx.com';
 const MAX_ROWS = 20000;
@@ -331,8 +332,20 @@ const HIST_COLS = ['record_id', 'date', 'event', 'organization', 'type', 'hours'
 const TYPE = {
   community: ['volunteer', 'volunteering', 'community', 'nonprofit', 'volunteer event', 'community volunteering'],
   bank: ['bank', 'cnb', 'cnb event', 'cnb volunteer', 'cnb volunteer event', 'bank event'],
-  skip: ['off the clock', 'off-the-clock', 'social', 'ticket', 'ticketed', 'ticketed event', 'sponsorship', 'sponsor', 'other', 'training', 'meeting']
+  // Events earn points but are never volunteer hours (Eddie's rule): kept as attendance in event_hours.
+  luncheon: ['luncheon', 'lunch', 'lunch event'],
+  evening: ['evening', 'evening event', 'dinner', 'dinner event', 'banquet', 'gala', 'ticket', 'ticketed', 'ticketed event'],
+  social: ['off the clock', 'off-the-clock', 'otc', 'social', 'culture', 'culture event'],
+  skip: ['sponsorship', 'sponsor', 'other', 'training', 'meeting']
 };
+// No type column and no "|" in the name: only these words make it an event; anything else isn't counted.
+function eventKindFromName(name) {
+  const t = name.toLowerCase();
+  if (/off[ -]the[ -]clock/.test(t)) return 'social';
+  if (/\blunch(eon)?\b/.test(t)) return 'luncheon';
+  if (/\b(dinner|banquet|gala)\b/.test(t)) return 'evening';
+  return null;
+}
 const CNB_ORG = /^(cnb|community national bank)\b/i;
 
 async function previewHistory(c, body, { addFormer = false } = {}) {
@@ -361,14 +374,19 @@ async function previewHistory(c, body, { addFormer = false } = {}) {
     if (piped && !org) { const [o, ...rest] = event.split('|'); org = o.trim(); event = rest.join('|').trim() || org; }
     else if (piped) event = event.split('|').slice(1).join('|').trim() || event;
     // Which rows count as volunteer hours.
-    const t = g('type').toLowerCase();
-    let otype;
+    const t = g('type').toLowerCase().trim();
+    let otype; let kind = null;
     if (TYPE.community.includes(t)) otype = 'community';
     else if (TYPE.bank.includes(t)) otype = 'bank';
+    else if (TYPE.luncheon.includes(t)) kind = 'luncheon';
+    else if (TYPE.evening.includes(t)) kind = /\blunch/i.test(event) ? 'luncheon' : 'evening';
+    else if (TYPE.social.includes(t)) kind = 'social';
     else if (TYPE.skip.includes(t)) { skipped.notVolunteer++; return; }
-    else if (t) return err(`Type "${g('type')}" isn't one of: volunteer, CNB event, off the clock, ticketed, sponsorship.`);
+    else if (t) return err(`Type "${g('type')}" isn't one of: volunteer, CNB event, evening event, luncheon, off the clock, sponsorship.`);
     else if (piped) otype = CNB_ORG.test(org) ? 'bank' : 'community';
+    else if ((kind = eventKindFromName(event))) { /* event by name */ }
     else { skipped.notVolunteer++; return; } // Eddie's rule: no "|" in the name means it isn't volunteering
+    if (kind) otype = 'social';
     const h = normHours(g('hours'));
     if (h === undefined) return err(`Hours "${g('hours')}" isn't a number.`);
     if (h > 24) return err(`${h} hours in one entry is more than a day. Split it into one row per day.`);
@@ -394,15 +412,16 @@ async function previewHistory(c, body, { addFormer = false } = {}) {
       const fk = no0 || email || nameKey(first, last);
       if (!former.has(fk)) former.set(fk, { key: fk, emp_no: no0 || 'H-' + sha('former', fk).slice(0, 8).toUpperCase(), first_name: first, last_name: last, email: isEmployeeEmail(email) ? email : null });
     }
+    if (kind && guest) { skipped.notVolunteer++; return; } // guests at dinners and luncheons aren't tracked
     if (!(h > 0) && !guest) { skipped.zeroHours++; return; }
     const who = emp ? `e${emp.id}` : guest ? `g:${email || nameKey(first, last)}` : `f:${no0 || email || nameKey(first, last)}`;
     const base = [who, date, org.toLowerCase(), event.toLowerCase(), h.toFixed(2)].join('|');
     const n = (keys.get(base) || 0) + 1; keys.set(base, n);
     const rec = {
-      line, date, event, org: org || null, otype, minutes: Math.round(h * 60), guest, emp_id: emp ? emp.id : null,
+      line, date, event, org: org || null, otype, kind, minutes: Math.round(h * 60), guest, emp_id: emp ? emp.id : null,
       former_key: !emp && !guest ? (no0 || email || nameKey(first, last)) : null, market_id: markets[g('market').toLowerCase()] || (emp ? emp.market_id : null),
       start: normTime(g('start_time')) || null, end: normTime(g('end_time')) || null,
-      import_key: 'h:' + (g('record_id') ? sha('rid', g('record_id')).slice(0, 24) : sha(base, n).slice(0, 24)),
+      import_key: (kind ? 'e:' : 'h:') + (g('record_id') ? sha('rid', g('record_id')).slice(0, 24) : sha(base, n).slice(0, 24)),
       who: emp ? `${emp.first_name} ${emp.last_name}` : guest ? 'Friends and family' : `${first} ${last} (former)`
     };
     if (guest) {
@@ -415,30 +434,43 @@ async function previewHistory(c, body, { addFormer = false } = {}) {
     recs.push(rec);
   });
   // Already in the app? Same import key, or the same person, date and minutes (e.g. the Galaxy history loaded at start-up).
-  const ek = new Set((await c.query(`SELECT import_key FROM hours WHERE import_key = ANY($1::text[]) UNION SELECT import_key FROM guest_hours WHERE import_key = ANY($1::text[])`,
+  const ek = new Set((await c.query(`SELECT import_key FROM hours WHERE import_key = ANY($1::text[]) UNION SELECT import_key FROM guest_hours WHERE import_key = ANY($1::text[])
+      UNION SELECT import_key FROM event_hours WHERE import_key = ANY($1::text[])`,
     [recs.map(r => r.import_key)])).rows.map(x => x.import_key));
   const empIds = [...new Set(recs.filter(r => r.emp_id).map(r => r.emp_id))];
   const same = new Set((await c.query(`SELECT employee_id||'|'||date||'|'||minutes AS k FROM hours WHERE employee_id = ANY($1::int[]) AND status <> 'rejected'`, [empIds])).rows.map(x => x.k));
   for (const r of recs) {
     if (ek.has(r.import_key)) r.status = 'already';
-    else if (r.emp_id && same.has(`${r.emp_id}|${r.date}|${r.minutes}`)) r.status = 'duplicate';
+    else if (r.emp_id && !r.kind && same.has(`${r.emp_id}|${r.date}|${r.minutes}`)) r.status = 'duplicate';
     else r.status = 'new';
   }
   return { rows: rows.length - 1, recs, errors, skipped, former: [...former.values()] };
 }
 
-function historySummary(p) {
+function historySummary(p, socialRate = Pts.RATE.evening) {
   const fresh = p.recs.filter(r => r.status === 'new');
   const events = new Set(fresh.filter(r => !r.guest).map(r => `${r.event.toLowerCase()}|${r.date}`));
   const byYear = {};
-  for (const r of fresh) if (!r.guest) byYear[r.date.slice(0, 4)] = Math.round(((byYear[r.date.slice(0, 4)] || 0) + r.minutes / 60) * 100) / 100;
+  for (const r of fresh) if (!r.guest && !r.kind) byYear[r.date.slice(0, 4)] = Math.round(((byYear[r.date.slice(0, 4)] || 0) + r.minutes / 60) * 100) / 100;
+  // What the new rows will earn, by kind (same math as the Points page).
+  const points = {};
+  for (const r of fresh) {
+    if (r.guest) continue;
+    const k = r.kind || (r.otype === 'bank' ? 'bank' : 'volunteer');
+    const pt = r.kind ? Pts.event(r, socialRate).points : Pts.volunteer(r).points;
+    const x = points[k] || (points[k] = { rows: 0, hours: 0, points: 0, noTime: 0 });
+    x.rows++; x.hours = Pts.round2(x.hours + r.minutes / 60); x.points = Pts.round2(x.points + pt);
+    if (!r.kind && !(r.start && r.end)) x.noTime++;
+  }
   return {
     rows: p.rows, valid: p.recs.length, newRecords: fresh.length,
-    employeeRecords: fresh.filter(r => !r.guest).length, guestRecords: fresh.filter(r => r.guest).length,
+    employeeRecords: fresh.filter(r => !r.guest && !r.kind).length, guestRecords: fresh.filter(r => r.guest).length,
+    eventRecords: fresh.filter(r => r.kind).length, points,
     alreadyImported: p.recs.filter(r => r.status === 'already').length, duplicates: p.recs.filter(r => r.status === 'duplicate').length,
     notVolunteer: p.skipped.notVolunteer, zeroHours: p.skipped.zeroHours, formerEmployees: p.former.length, events: events.size,
     hoursByYear: byYear, errorCount: p.errors.length, errors: p.errors.slice(0, 200),
-    sample: fresh.slice(0, 15).map(r => ({ line: r.line, date: r.date, who: r.who, org: r.org, event: r.event, hours: r.minutes / 60, type: r.otype }))
+    sample: fresh.slice(0, 15).map(r => ({ line: r.line, date: r.date, who: r.who, org: r.org, event: r.event, hours: r.minutes / 60, type: r.kind || r.otype,
+      points: r.guest ? null : r.kind ? Pts.event(r, socialRate).points : Pts.volunteer(r).points }))
   };
 }
 
@@ -473,9 +505,9 @@ async function commitHistory(c, p, { actorId, fileName, createEvents }) {
       const market = Number(Object.keys(mc).sort((a, b2) => mc[b2] - mc[a])[0]) || pb.id;
       let np = null;
       if (r0.otype === 'community' && r0.org) np = (await c.query('INSERT INTO nonprofits (name, market_id) VALUES ($1,$2) ON CONFLICT (name) DO UPDATE SET name=EXCLUDED.name RETURNING id', [r0.org.slice(0, 120), market])).rows[0].id;
-      const o = (await c.query(`INSERT INTO opportunities (otype, title, nonprofit_id, market_id, location, description, status, created_by, import_batch)
-         VALUES ($1,$2,$3,$4,$5,$6,'published',$7,$8) RETURNING id`,
-      [r0.otype, r0.event.slice(0, 120), np, market, (r0.org || 'See event').slice(0, 120), 'Past event loaded from volunteer history.', actorId, b])).rows[0];
+      const o = (await c.query(`INSERT INTO opportunities (otype, title, nonprofit_id, market_id, location, description, status, created_by, import_batch, points_kind)
+         VALUES ($1,$2,$3,$4,$5,$6,'published',$7,$8,$9) RETURNING id`,
+      [r0.otype, r0.event.slice(0, 120), np, market, (r0.org || 'See event').slice(0, 120), r0.kind ? 'Past event loaded from history.' : 'Past event loaded from volunteer history.', actorId, b, r0.kind || null])).rows[0];
       const maxMin = Math.max(...list.map(x => x.minutes));
       const start = list.find(x => x.start)?.start || '09:00';
       let end = list.find(x => x.end)?.end;
@@ -486,7 +518,7 @@ async function commitHistory(c, p, { actorId, fileName, createEvents }) {
       ev[k] = { id: o.id, shift_id: s.id };
     }
   }
-  let hoursAdded = 0, guestsAdded = 0;
+  let hoursAdded = 0, guestsAdded = 0, eventsAdded = 0;
   for (const r of fresh) {
     if (r.guest) {
       const x = await c.query(`INSERT INTO guest_hours (host_ids, guest_code, date, minutes, otype, org_name, details, import_key, import_batch)
@@ -496,12 +528,20 @@ async function commitHistory(c, p, { actorId, fileName, createEvents }) {
       continue;
     }
     const e = ev[`${r.event.toLowerCase()}|${r.date}`] || {};
-    const x = await c.query(`INSERT INTO hours (employee_id, opp_id, shift_id, source, date, minutes, otype, org_name, details, status, decided_by, decided_at, created_by, import_key, import_batch)
-      VALUES ($1,$2,$3,'admin',$4,$5,$6,$7,$8,'approved',$9,now(),$9,$10,$11) ON CONFLICT (import_key) WHERE import_key IS NOT NULL DO NOTHING`,
-    [r.emp_id, e.id || null, e.shift_id || null, r.date, r.minutes, r.otype, r.org, `${r.event} (history import)`, actorId, r.import_key, b]);
+    const timed = r.start && r.end && r.end > r.start;
+    if (r.kind) {
+      const x = await c.query(`INSERT INTO event_hours (employee_id, opp_id, shift_id, date, minutes, kind, event_name, org_name, start_time, end_time, import_key, import_batch, created_by)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) ON CONFLICT (import_key) DO NOTHING`,
+      [r.emp_id, e.id || null, e.shift_id || null, r.date, Math.min(1440, r.minutes), r.kind, r.event, r.org, timed ? r.start : null, timed ? r.end : null, r.import_key, b, actorId]);
+      eventsAdded += x.rowCount;
+      continue;
+    }
+    const x = await c.query(`INSERT INTO hours (employee_id, opp_id, shift_id, source, date, minutes, otype, org_name, details, status, decided_by, decided_at, created_by, import_key, import_batch, start_time, end_time)
+      VALUES ($1,$2,$3,'admin',$4,$5,$6,$7,$8,'approved',$9,now(),$9,$10,$11,$12,$13) ON CONFLICT (import_key) WHERE import_key IS NOT NULL DO NOTHING`,
+    [r.emp_id, e.id || null, e.shift_id || null, r.date, r.minutes, r.otype, r.org, `${r.event} (history import)`, actorId, r.import_key, b, timed ? r.start : null, timed ? r.end : null]);
     hoursAdded += x.rowCount;
   }
-  const summary = { ...historySummary(p), hoursAdded, guestsAdded, eventsCreated: Object.keys(ev).length, errors: undefined, sample: undefined };
+  const summary = { ...historySummary(p, await Pts.socialRate()), hoursAdded, guestsAdded, eventHoursAdded: eventsAdded, eventsCreated: Object.keys(ev).length, errors: undefined, sample: undefined };
   await c.query('UPDATE import_batches SET summary=$2 WHERE id=$1', [b, JSON.stringify(summary)]);
   return { batch: b, ...summary };
 }
@@ -510,13 +550,16 @@ async function undoBatch(c, id, actorId) {
   const b = (await c.query('SELECT * FROM import_batches WHERE id=$1 FOR UPDATE', [id])).rows[0];
   if (!b) throw new Bad('Import not found.', 404);
   if (b.undone_at) throw new Bad('That import was already undone.');
+  if (b.kind === 'remove_year') throw new Bad('Removing a year can\'t be undone. Upload the year\'s file again instead.');
   if (!['history', 'photos'].includes(b.kind)) throw new Bad('Roster imports can\'t be undone. Import a corrected roster instead.');
   const n = {};
   n.hours = (await c.query('DELETE FROM hours WHERE import_batch=$1', [id])).rowCount;
   n.guests = (await c.query('DELETE FROM guest_hours WHERE import_batch=$1', [id])).rowCount;
+  n.eventHours = (await c.query('DELETE FROM event_hours WHERE import_batch=$1', [id])).rowCount;
   // Events this import created, unless someone has since signed up or logged hours against them.
   const opps = (await c.query(`SELECT o.id FROM opportunities o WHERE o.import_batch=$1
       AND NOT EXISTS (SELECT 1 FROM hours h WHERE h.opp_id=o.id)
+      AND NOT EXISTS (SELECT 1 FROM event_hours x WHERE x.opp_id=o.id)
       AND NOT EXISTS (SELECT 1 FROM signups su JOIN shifts s ON s.id=su.shift_id WHERE s.opp_id=o.id)`, [id])).rows.map(x => x.id);
   await c.query('UPDATE photo_albums SET opp_id=NULL WHERE opp_id = ANY($1::int[])', [opps]);
   n.events = (await c.query('DELETE FROM opportunities WHERE id = ANY($1::int[])', [opps])).rowCount;
@@ -542,7 +585,9 @@ const TEMPLATES = {
     rows: [['', '2025-03-14', 'Senior Life Midland | Meals on Wheels', '', '', '2', '10234', 'jane.example@cnbtx.com', 'Jane', 'Example', '', 'Permian Basin', '10:30', '12:30'],
       ['', '2025-03-14', 'Senior Life Midland | Meals on Wheels', '', '', '2', '', 'friend@gmail.com', '', '', '10234', '', '', ''],
       ['', '2025-10-31', 'Trunk or Treat', 'CNB', 'CNB event', '3', '10567', '', '', '', '', 'Lubbock', '17:00', '20:00'],
-      ['', '2025-11-07', 'Off the Clock: Bowling', '', 'off the clock', '2', '10567', '', '', '', '', '', '', '']]
+      ['', '2025-11-07', 'Off the Clock: Bowling', '', 'off the clock', '2', '10567', '', '', '', '', '', '18:00', '20:00'],
+      ['', '2025-12-04', 'Chamber Holiday Luncheon', 'Midland Chamber', 'luncheon', '1.5', '10234', '', '', '', '', '', '11:30', '13:00'],
+      ['', '2025-12-11', 'Chamber Annual Banquet', 'Midland Chamber', 'evening event', '3.5', '10234', '', '', '', '', '', '18:00', '21:30']]
   }
 };
 

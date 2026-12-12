@@ -12,6 +12,7 @@
   const roles = () => (S.me && S.me.roles) || [];
   const hasAdmin = () => roles().length > 0;
   const n1 = x => (Math.round(x * 10) / 10).toLocaleString('en-US');
+  const n2 = x => (Math.round(x * 100) / 100).toLocaleString('en-US', { maximumFractionDigits: 2 });
   const money = x => '$' + Math.round(x).toLocaleString('en-US');
   const d8 = iso => new Date(iso + 'T12:00:00');
   const fmtDate = (iso, o = { weekday: 'short', month: 'short', day: 'numeric' }) => iso ? d8(iso).toLocaleDateString('en-US', o) : '';
@@ -164,11 +165,11 @@
   const routes = [
     [/^#\/login$/, vLogin], [/^#\/password$/, vPassword],
     [/^#\/?$/, vHome], [/^#\/volunteer$/, vVolunteer], [/^#\/opp\/(\d+)$/, vOpp], [/^#\/activity$/, vActivity],
-    [/^#\/log$/, vLog], [/^#\/profile$/, vProfile], [/^#\/resume$/, vResume],
+    [/^#\/log$/, vLog], [/^#\/profile$/, vProfile], [/^#\/resume$/, vResume], [/^#\/points$/, vPoints],
     [/^#\/play$/, vPlay], [/^#\/play\/([a-z]+)$/, vGame], [/^#\/more$/, vMore], [/^#\/admin\/more$/, () => go('#/more')],
     [/^#\/admin$/, vAdminHome], [/^#\/admin\/opps$/, vAdminOpps], [/^#\/admin\/opp\/(new|\d+)$/, vAdminOppEdit],
     [/^#\/admin\/roster\/(\d+)$/, vAdminRoster], [/^#\/admin\/approvals$/, vApprovals], [/^#\/admin\/people$/, vPeople],
-    [/^#\/admin\/person\/(\d+)$/, vPerson], [/^#\/admin\/import(?:\/([a-z]+))?$/, vImport], [/^#\/admin\/album\/(\d+)$/, vAlbum], [/^#\/admin\/reports$/, vReports], [/^#\/admin\/reports\/build$/, vBuilder],
+    [/^#\/admin\/person\/(\d+)$/, vPerson], [/^#\/admin\/import(?:\/([a-z]+))?$/, vImport], [/^#\/admin\/album\/(\d+)$/, vAlbum], [/^#\/admin\/reports$/, vReports], [/^#\/admin\/reports\/build$/, vBuilder], [/^#\/admin\/points$/, vAdminPoints], [/^#\/admin\/points\/(\d+)$/, vAdminPointsPerson],
     [/^#\/admin\/settings$/, vSettings], [/^#\/admin\/content$/, vContent], [/^#\/admin\/content\/import$/, vContentImport], [/^#\/admin\/content\/guide$/, vContentGuide],
     [/^#\/admin\/content\/(new-[a-z_]+|\d+)$/, vContentEdit], [/^#\/admin\/601$/, v601], [/^#\/admin\/601\/(new|\d+)$/, v601Edit]
   ];
@@ -268,6 +269,7 @@
     const nx = h.next;
     main.innerHTML = band(`<p class="xhello">${helloWord()}, ${esc(S.me.first_name)}</p>
         <div class="xtally"><strong>${n1(h.myHours)}</strong><span>hours you've given in ${h.year}</span></div>
+        <a class="xptsln" href="#/points">${I.star}<b>${n2(h.myPoints || 0)}</b> points in ${h.year}${chev()}</a>
         <div class="xhz"></div>
         <div class="xtwin"><div><b>${Math.round(h.marketHours).toLocaleString('en-US')}</b><small>${esc(h.market)} hours this year</small></div>
           <div title="Community hours × $${h.impactRate} per hour"><b>${compact(h.marketImpact)}</b><small>Value to our communities</small></div></div>`)
@@ -644,6 +646,55 @@
     if ($('#t6Chk')) $('#t6Chk').addEventListener('click', async () => { try { await api('POST', `/admin/601/${which}/checked`); toast('Marked as checked today.'); v601Edit(which); } catch (err) { toast(err.message); } });
   }
 
+  // ================= points =================
+  // Same look and words as the preview's Rewards page; the numbers come from real hours and events.
+  const ptsLine = l => `<div><span class="xtx"><b>${esc(l.what)}</b><small>${fmtDate(l.date, { month: 'short', day: 'numeric', year: 'numeric' })} · ${n2(l.hours)} hr${l.counted < l.hours ? ` (${n2(l.counted)} counted)` : ''} · ${esc(l.when)}</small></span><span class="xchip n">${n2(l.points)} pts</span></div>`;
+  const rulesPanel = rules => `<div class="panel"><h2>How you earn</h2><div class="summary">${rules.map(([a, b]) => `<div><span>${esc(a)}</span><b>${esc(b)}</b></div>`).join('')}</div><small class="muted">Points only count for tracked hours: check in and out at the event, or log your time after. No tracked hours, no points. Work hours are Monday to Friday, 8 AM to 5 PM.</small></div>`;
+  async function vPoints() {
+    const year = sessionStorage.getItem('cc_pyear') || S.meta.today.slice(0, 4);
+    const r = await get('/points?year=' + year);
+    const LIMIT = 25;
+    main.innerHTML = band(`<p class="xhello">Your points</p><div class="xtally"><strong>${n2(r.points)}</strong><span>points in ${r.year}</span></div>
+        <div class="xtwin"><div><b>${n2(r.volunteerPoints)}</b><small>from volunteering</small></div><div><b>${n2(r.eventPoints)}</b><small>from events</small></div></div>`)
+      + (r.years.length > 1 ? `<div class="toolbar">${r.years.map(y => `<button class="chip" data-y="${y}" aria-pressed="${y === r.year}">${y}</button>`).join('')}</div>` : '')
+      + `<section class="xsec">${rulesPanel(r.rules)}</section>
+      <section class="xsec"><div class="xsh"><h2>Points history</h2><span class="muted">${r.lines.length} entr${r.lines.length === 1 ? 'y' : 'ies'}</span></div>
+        ${r.lines.length ? `<div class="xlist" id="plist">${r.lines.slice(0, LIMIT).map(ptsLine).join('')}</div>${r.lines.length > LIMIT ? `<button class="btn ghost" id="pall">Show all ${r.lines.length}</button>` : ''}`
+        : `<div class="xlist"><a href="#/volunteer">${ic('heart')}<span class="xtx"><b>No points yet in ${r.year}</b><small>Volunteer or come to a CNB event to start earning</small></span>${chev()}</a></div>`}</section>
+      <p class="xnote">Spending points in the Rewards store is coming soon.</p>`;
+    main.querySelectorAll('[data-y]').forEach(b => b.addEventListener('click', () => { sessionStorage.setItem('cc_pyear', b.dataset.y); vPoints(); }));
+    if ($('#pall')) $('#pall').addEventListener('click', e => { $('#plist').innerHTML = r.lines.map(ptsLine).join(''); e.target.remove(); });
+  }
+  async function vAdminPoints() {
+    const year = sessionStorage.getItem('cc_apyear') || S.meta.today.slice(0, 4);
+    const scoped = roles().includes('mkta') && !roles().includes('admin');
+    const mk = scoped ? '' : (sessionStorage.getItem('cc_apmk') || '');
+    const qs = `year=${year}${mk ? '&market=' + mk : ''}`;
+    const r = await get('/admin/points?' + qs);
+    const show = sessionStorage.getItem('cc_apall') === '1' ? r.rows : r.rows.filter(x => x.points > 0);
+    main.innerHTML = `<a class="back" href="#/admin">${I.left}Your tools</a>` + band(`<h1>Points</h1><p>Worked out from approved hours and event attendance, using the rules below.</p>
+        <div class="xstrip"><div><b>${n2(r.total)}</b><small>points in ${r.year}</small></div><div><b>${r.earners}</b><small>people earned points</small></div><div><b>${r.earners ? n2(r.total / r.earners) : 0}</b><small>average per earner</small></div></div>`)
+      + `<div class="xsel"><label>Year<select class="input" id="apy">${r.years.map(y => `<option ${y === r.year ? 'selected' : ''}>${y}</option>`).join('')}</select></label>
+        ${scoped ? '' : `<label>Market<select class="input" id="apm"><option value="">All markets</option>${S.meta.markets.map(m => `<option value="${m.id}" ${String(m.id) === mk ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}</select></label>`}
+        <button class="btn sm ghost" id="apcsv">${I.download}CSV</button></div>
+      <div class="detail even" style="margin-top:12px">${rulesPanel(r.rules)}
+        <div class="panel"><h2>Where points came from</h2><div class="summary">${Object.keys(PKIND).filter(k => r.byKind[k]).map(k => `<div><span>${PKIND[k]}<br><small class="muted">${r.byKind[k].rows.toLocaleString('en-US')} entries, ${n1(r.byKind[k].hours)} hours</small></span><b>${n2(r.byKind[k].points)} pts</b></div>`).join('') || '<div><span class="muted">No points yet this year.</span></div>'}</div>
+        ${r.noTime ? `<small class="muted">${r.noTime} weekday volunteer entr${r.noTime === 1 ? 'y has' : 'ies have'} no start or end time, so ${r.noTime === 1 ? 'it counts' : 'they count'} at the work-hours rate (0.75). Uploads with start_time and end_time split work and after-hours time.</small>` : ''}</div></div>
+      <section class="xsec"><div class="xsh"><h2>People</h2><label class="toggle" style="margin:0"><input type="checkbox" id="apall" ${sessionStorage.getItem('cc_apall') === '1' ? 'checked' : ''}><span class="sw"></span><small>Show people with 0 points</small></label></div>
+        ${tbl(['#', 'Name', 'Market', 'Branch', 'Volunteer pts', 'Event pts', 'Points'], show.map((x, i) => `<tr><td class="num">${i + 1}</td><td><a href="#/admin/points/${x.id}">${esc(x.first_name + ' ' + x.last_name)}</a>${x.active ? '' : ' <small class="muted">(former)</small>'}</td><td>${esc(x.market)}</td><td>${esc(x.branch || '')}</td><td class="num">${n2(x.volunteerPoints)}</td><td class="num">${n2(x.eventPoints)}</td><td class="num"><b>${n2(x.points)}</b></td></tr>`))}</section>`;
+    $('#apy').addEventListener('change', e => { sessionStorage.setItem('cc_apyear', e.target.value); vAdminPoints(); });
+    if ($('#apm')) $('#apm').addEventListener('change', e => { sessionStorage.setItem('cc_apmk', e.target.value); vAdminPoints(); });
+    $('#apall').addEventListener('change', e => { sessionStorage.setItem('cc_apall', e.target.checked ? '1' : '0'); vAdminPoints(); });
+    $('#apcsv').addEventListener('click', () => download(`/admin/points?${qs}&format=csv`, `points-${r.year}.csv`));
+  }
+  async function vAdminPointsPerson(id) {
+    const year = sessionStorage.getItem('cc_apyear') || S.meta.today.slice(0, 4);
+    const r = await get(`/admin/points/${id}?year=${year}`);
+    main.innerHTML = `<a class="back" href="#/admin/points">${I.left}Points</a>` + band(`<h1>${esc(r.person.first_name + ' ' + r.person.last_name)}</h1><p>${esc(r.person.market)}</p>
+        <div class="xtally"><strong>${n2(r.total)}</strong><span>points in ${r.year}</span></div>`)
+      + `<section class="xsec"><div class="xsh"><h2>Points history</h2></div>${r.lines.length ? `<div class="xlist">${r.lines.map(ptsLine).join('')}</div>` : '<p class="muted">No points this year.</p>'}</section>`;
+  }
+
   // ================= more =================
   // Every module in one place, grouped. Items not yet live open the full preview (sample data).
   function vMore() {
@@ -657,7 +708,7 @@
     ].join('');
     const inst = canInstall() ? `<div class="xlist"><button data-install>${ic('download')}<span class="xtx"><b>Install the app</b><small>Add Community Connection to your home screen</small></span>${chev()}</button></div>` : '';
     const body = group('Volunteer', [['#/volunteer', 'Find opportunities', '', 'heart'], ['#/log', 'Log outside volunteering', '', 'plus'], ['#/activity', 'My activity', '', 'cal'], ['#/resume', 'Volunteer résumé', '', 'doc']])
-      + group('Play and learn', [['#/play', 'Games', '', 'game'], pv('training', 'Training', '', 'book'), pv('rewards', 'Rewards store', '', 'gift'), pv('leaders', 'Leaderboard and badges', '', 'trophy')])
+      + group('Play and learn', [['#/play', 'Games', '', 'game'], ['#/points', 'My points', '', 'star'], pv('training', 'Training', '', 'book'), pv('rewards', 'Rewards store', '', 'gift'), pv('leaders', 'Leaderboard and badges', '', 'trophy')])
       + group('Community', [pv('events', 'Events and tickets', '', 'ticket'), pv('gallery', 'Photo gallery', '', 'camera'),
         pv('inbox', 'Notifications', '', 'bell'), pv('cc', 'Culture Committee hub', '', 'people'), ...(S.me.officer ? [pv('swag', 'Marketing swag', '', 'shirt')] : [])]);
     main.innerHTML = band(`<div class="xprof"><span class="avatar">${av}</span><div><b>${esc(S.me.first_name + ' ' + S.me.last_name)}</b><small>${esc(S.me.market)}${S.me.branch ? ', ' + esc(S.me.branch) : ''}</small></div></div>
@@ -995,6 +1046,7 @@
       ['the601.view', '#/admin/601', 'org', 'The 601'],
       ['reports.hours', '#/admin/reports', 'chart', 'Reports'],
       ['reports.hours', '#/admin/reports/build', 'doc', 'Report builder'],
+      ['reports.hours', '#/admin/points', 'star', 'Points'],
       ['settings.edit', '#/admin/settings', 'gear', 'Settings and audit log']
     ].filter(t => can(t[0]) && !seen.has(t[3]) && seen.add(t[3]));
   }
@@ -1345,13 +1397,46 @@
     });
   }
 
+  const PKIND = { volunteer: 'Volunteer (nonprofit)', bank: 'CNB volunteer event', evening: 'Evening dinner or event', luncheon: 'Luncheon', social: 'Off-the-clock event' };
+  function pointsPreview(pts) {
+    const ks = Object.keys(PKIND).filter(k => pts && pts[k]);
+    if (!ks.length) return '';
+    const tot = ks.reduce((a, k) => a + pts[k].points, 0);
+    const noTime = ks.reduce((a, k) => a + (pts[k].noTime || 0), 0);
+    return `<h3>Points these rows will earn</h3>${tbl(['Kind', 'Rows', 'Hours', 'Points'], ks.map(k => `<tr><td>${PKIND[k]}</td><td class="num">${pts[k].rows}</td><td class="num">${n2(pts[k].hours)}</td><td class="num">${n2(pts[k].points)}</td></tr>`).concat(`<tr><td><b>Total</b></td><td></td><td></td><td class="num"><b>${n2(tot)}</b></td></tr>`))}
+      ${noTime ? `<small class="muted">${noTime} volunteer row${noTime === 1 ? ' has' : 's have'} no start and end time. Weekday rows without times count at the work-hours rate (0.75); add start_time and end_time to split work and after-hours time.</small>` : ''}`;
+  }
+  async function removeYearPanel(box) {
+    const yr = Number(S.meta.today.slice(0, 4));
+    box.innerHTML = `<div class="panel" style="max-width:980px"><h2>Remove a year's hours</h2>
+      <p class="muted" style="margin:0">Use this before uploading a corrected file for a year. It removes that year's hours, friends-and-family hours and event attendance, and past events that came in with an upload. The Galaxy history will not reload the year.</p>
+      <div class="btnrow"><div class="field" style="margin:0"><label for="ryY">Year</label><select class="input" id="ryY">${[yr, yr - 1, yr - 2].map(y => `<option>${y}</option>`).join('')}</select></div>
+        <div class="field" style="margin:0"><label for="ryS">What to remove</label><select class="input" id="ryS"><option value="imported">Uploaded and Galaxy hours only (keep hours logged in the app)</option><option value="all">Everything in that year, including kiosk and self-logged hours</option></select></div></div>
+      <div id="ryOut" aria-live="polite"></div></div>`;
+    const show = async () => {
+      const y = $('#ryY').value, sc = $('#ryS').value;
+      const r = await get(`/admin/import/year/${y}?scope=${sc}`);
+      const c = r.counts;
+      $('#ryOut').innerHTML = `<p style="margin:8px 0">${y}: <b>${c.hours.n.toLocaleString('en-US')} hour records (${n1(c.hours.h)} hours)</b>, ${c.guests} friends-and-family records and ${c.eventHours} event attendance records will be removed.${c.kept && c.kept.n ? ` ${c.kept.n} hour records logged in the app (${n1(c.kept.h)} hours) stay.` : ''} This can't be undone.</p>
+        <div class="btnrow"><input class="input" id="ryC" placeholder="Type DELETE ${y}" style="max-width:220px" aria-label="Type DELETE ${y} to confirm"><button class="btn red" id="ryGo" ${c.hours.n + c.guests + c.eventHours ? '' : 'disabled'}>Remove ${y}</button></div>`;
+      $('#ryGo').addEventListener('click', async () => {
+        try {
+          const x = await api('POST', `/admin/import/year/${y}/remove`, { scope: sc, confirm: $('#ryC').value });
+          toast(`Removed ${x.result.hours} hour records from ${y}.`); S.meta = await get('/meta'); show();
+        } catch (err) { toast(err.message); }
+      });
+    };
+    $('#ryY').addEventListener('change', show); $('#ryS').addEventListener('change', show); show().catch(err => { $('#ryOut').innerHTML = `<p class="err">${esc(err.message)}</p>`; });
+  }
   function impHistory(el) {
     fileImport(el, {
       path: '/admin/import/history', template: 'history',
       intro: `<h2>Past events and volunteer hours</h2>
         <p class="muted" style="margin:0">Load past volunteering from Galaxy or a spreadsheet. Each row is one person at one event.</p>
         <p style="margin:0"><b>Columns:</b> date, event, hours, and who: emp_no, email, or first_name + last_name. Optional: organization, type, brought_by, market, start_time, end_time, record_id.</p>
-        <ul class="muted" style="margin:0;padding-left:18px"><li>Only volunteering counts. An event named "Nonprofit | Event" counts; anything else (Off the Clock, ticketed events, sponsorships) is skipped unless the type column says volunteer or CNB event.</li>
+        <ul class="muted" style="margin:0;padding-left:18px"><li>Volunteer hours: an event named "Nonprofit | Event", or type volunteer or CNB event.</li>
+        <li>Events that earn points but are never volunteer hours: type <b>evening event</b> (or dinner, banquet, ticketed), <b>luncheon</b>, or <b>off the clock</b>. Without a type column, names with "Off the Clock", "luncheon", "dinner", "banquet" or "gala" count as events. Sponsorships and everything else are skipped.</li>
+        <li>Add start_time and end_time so points can split time during work hours (Mon to Fri, 8 to 5) from after hours.</li>
         <li>Only @cnbtx.com emails are employees. Other emails become anonymous Friends and family records (no names saved), credited to the brought_by employee when given.</li>
         <li>Rows already in the app (same person, date and hours) are skipped, so the Galaxy history already loaded won't double.</li></ul>`,
       options: `<label class="toggle"><input type="checkbox" data-opt="createEvents" checked><span class="sw"></span><small>Create past events from the event names and dates (shows them under Events)</small></label>
@@ -1360,15 +1445,17 @@
       render: (r, done) => {
         const s = r.summary; const res = r.result || {};
         const yrs = Object.keys({ ...s.hoursByYear, ...(s.inApp || {}) }).sort();
-        return `<div class="note ${s.errorCount ? '' : 'ok'}"><b>${done ? `Imported: ${res.hoursAdded} hour records, ${res.guestsAdded} friends-and-family records, ${res.eventsCreated} events.` : 'Check complete.'}</b>
-            ${s.rows} rows · ${s.newRecords} new (${s.employeeRecords} employee, ${s.guestRecords} friends and family) · ${s.events} events · ${s.alreadyImported} already imported · ${s.duplicates} already in the app · ${s.notVolunteer} not volunteering (skipped)${s.zeroHours ? ` · ${s.zeroHours} with 0 hours` : ''}${s.formerEmployees ? ` · ${s.formerEmployees} former employees to add` : ''}${s.errorCount ? ` · <b>${s.errorCount} problem(s)</b>` : ''}</div>
+        return `<div class="note ${s.errorCount ? '' : 'ok'}"><b>${done ? `Imported: ${res.hoursAdded} hour records, ${res.eventHoursAdded || 0} event attendance records, ${res.guestsAdded} friends-and-family records, ${res.eventsCreated} events.` : 'Check complete.'}</b>
+            ${s.rows} rows · ${s.newRecords} new (${s.employeeRecords} volunteer, ${s.eventRecords || 0} event attendance, ${s.guestRecords} friends and family) · ${s.events} events · ${s.alreadyImported} already imported · ${s.duplicates} already in the app · ${s.notVolunteer} not counted (skipped)${s.zeroHours ? ` · ${s.zeroHours} with 0 hours` : ''}${s.formerEmployees ? ` · ${s.formerEmployees} former employees to add` : ''}${s.errorCount ? ` · <b>${s.errorCount} problem(s)</b>` : ''}</div>
           ${yrs.length ? `<h3>Employee volunteer hours by year</h3>${tbl(['Year', 'In the app now', 'New from this file', 'Total after import'], yrs.map(y => { const a = (s.inApp || {})[y] || 0, b = done ? 0 : (s.hoursByYear[y] || 0); return `<tr><td>${y}</td><td class="num">${n1(a)}</td><td class="num">${done ? '—' : n1(b)}</td><td class="num">${n1(a + b)}</td></tr>`; }))}
             <small class="muted">2025 should tie to the year-end total of 2,316.25 hours. The Galaxy history loaded at start-up shows 2,327.75; the 11.5-hour difference is branch adjustments not tied to a person.</small>` : ''}
+          ${done ? '' : pointsPreview(s.points)}
           ${s.errorCount ? `<h3>Problems</h3>${problemsTable(s.errors)}<button class="btn sm ghost" id="iprob">Download problems (CSV)</button>` : ''}
-          ${s.sample.length ? `<h3>First new rows</h3>${tbl(['Row', 'Date', 'Who', 'Organization', 'Event', 'Hours', 'Type'], s.sample.map(x => `<tr><td class="num">${x.line}</td><td>${esc(x.date)}</td><td>${esc(x.who)}</td><td>${esc(x.org || '')}</td><td>${esc(x.event)}</td><td class="num">${n1(x.hours)}</td><td>${x.type === 'bank' ? 'CNB event' : 'Volunteer'}</td></tr>`))}` : ''}
+          ${s.sample.length ? `<h3>First new rows</h3>${tbl(['Row', 'Date', 'Who', 'Organization', 'Event', 'Hours', 'Type', 'Points'], s.sample.map(x => `<tr><td class="num">${x.line}</td><td>${esc(x.date)}</td><td>${esc(x.who)}</td><td>${esc(x.org || '')}</td><td>${esc(x.event)}</td><td class="num">${n1(x.hours)}</td><td>${PKIND[x.type === 'community' ? 'volunteer' : x.type] || ''}</td><td class="num">${x.points == null ? '' : n2(x.points)}</td></tr>`))}` : ''}
           ${done ? '<p class="muted">Changed your mind? Undo this import under Import history.</p>' : ''}`;
       }
     });
+    const ry = document.createElement('div'); ry.style.marginTop = '16px'; el.appendChild(ry); removeYearPanel(ry);
   }
 
   // ---------- photos: resize in the browser (also strips camera and GPS data) ----------
@@ -1603,11 +1690,12 @@
 
   async function impLog(el) {
     const { rows } = await get('/admin/import/batches');
-    const K = { roster: 'Employee roster', history: 'Events and hours', photos: 'Event photos', profile_photos: 'Profile photos', sample_clear: 'Sample data cleared' };
+    const K = { roster: 'Employee roster', history: 'Events and hours', photos: 'Event photos', profile_photos: 'Profile photos', sample_clear: 'Sample data cleared', remove_year: 'Year removed' };
     const what = b => {
       const s = b.summary || {};
       if (b.kind === 'roster') return `${s.added || 0} new, ${s.updated || 0} updated, ${s.linked || 0} linked${s.deactivated ? `, ${s.deactivated} marked former` : ''}`;
-      if (b.kind === 'history') return `${s.hoursAdded || 0} hour records, ${s.guestsAdded || 0} friends and family, ${s.eventsCreated || 0} events`;
+      if (b.kind === 'history') return `${s.hoursAdded || 0} hour records, ${s.eventHoursAdded ? s.eventHoursAdded + ' event attendance, ' : ''}${s.guestsAdded || 0} friends and family, ${s.eventsCreated || 0} events`;
+      if (b.kind === 'remove_year') return `Removed ${s.year}: ${s.hours || 0} hour records, ${s.eventHours || 0} event attendance, ${s.guests || 0} friends and family, ${s.events || 0} events`;
       if (b.kind === 'photos') return `${s.photos || 0} photos in ${s.albums || 0} album(s)`;
       if (b.kind === 'sample_clear') return `${s.fictionalPeople || 0} people, ${s.events || 0} events${s.keptDemo ? '' : `, ${s.demoAccountsRemoved || 0} demo sign-ins`}`;
       return '';
@@ -1821,12 +1909,12 @@
 
   async function vSettings() {
     const [s, a] = await Promise.all([get('/admin/settings'), get('/admin/audit')]);
-    main.innerHTML = `<h1>Settings</h1><form class="panel" id="stf" style="max-width:520px"><div class="field"><label for="ir">Impact rate ($ per community volunteer hour)</label><input class="input" id="ir" name="impact_rate" type="number" step="0.01" min="1" value="${s.impact_rate}"><small>Internal standard. Cite a source if the number is shared outside the bank.</small></div><div class="field"><label for="hde">IT help desk email</label><input class="input" id="hde" name="helpdesk_email" type="email" value="${esc(s.helpdesk_email || '')}"><small>Shown on the sign-in page as "Email the IT help desk" for forgotten passwords.</small></div><div class="field"><label for="pcm">Profile check-in</label><select class="input" id="pcm" name="profile_check_months">${[[12, 'Once a year'], [6, 'Twice a year'], [0, 'Off']].map(([v, l]) => `<option value="${v}" ${s.profile_check_months === v ? 'selected' : ''}>${l}</option>`).join('')}</select><small>Employees confirm their branch, department, title and manager. Corrections come to Approvals.</small></div><div class="field"><label for="fg">Game of the Week</label><select class="input" id="fg" name="featured_game"><option value="auto" ${s.featured_game === 'auto' ? 'selected' : ''}>Rotate automatically every Monday</option>${(s.games || []).map(g => `<option value="${g.key}" ${s.featured_game === g.key ? 'selected' : ''}>Always show ${esc(g.title)}</option>`).join('')}</select><small>Home shows one featured game, plus one quick play. Pin a game to promote it, for example during a campaign.</small></div><button class="btn red">Save</button></form>
+    main.innerHTML = `<h1>Settings</h1><form class="panel" id="stf" style="max-width:520px"><div class="field"><label for="ir">Impact rate ($ per community volunteer hour)</label><input class="input" id="ir" name="impact_rate" type="number" step="0.01" min="1" value="${s.impact_rate}"><small>Internal standard. Cite a source if the number is shared outside the bank.</small></div><div class="field"><label for="hde">IT help desk email</label><input class="input" id="hde" name="helpdesk_email" type="email" value="${esc(s.helpdesk_email || '')}"><small>Shown on the sign-in page as "Email the IT help desk" for forgotten passwords.</small></div><div class="field"><label for="pcm">Profile check-in</label><select class="input" id="pcm" name="profile_check_months">${[[12, 'Once a year'], [6, 'Twice a year'], [0, 'Off']].map(([v, l]) => `<option value="${v}" ${s.profile_check_months === v ? 'selected' : ''}>${l}</option>`).join('')}</select><small>Employees confirm their branch, department, title and manager. Corrections come to Approvals.</small></div><div class="field"><label for="fg">Game of the Week</label><select class="input" id="fg" name="featured_game"><option value="auto" ${s.featured_game === 'auto' ? 'selected' : ''}>Rotate automatically every Monday</option>${(s.games || []).map(g => `<option value="${g.key}" ${s.featured_game === g.key ? 'selected' : ''}>Always show ${esc(g.title)}</option>`).join('')}</select><small>Home shows one featured game, plus one quick play. Pin a game to promote it, for example during a campaign.</small></div><div class="field"><label for="psoc">Off-the-clock events earn</label><select class="input" id="psoc" name="points_social"><option value="event" ${s.points_social !== 'none' ? 'selected' : ''}>Event rate: 0.5 point an hour, up to 2 hours</option><option value="none" ${s.points_social === 'none' ? 'selected' : ''}>No points</option></select><small>Dinners and evening events always earn 0.5 an hour (up to 2 hours) and luncheons 0.25. Off-the-clock events are never volunteer hours.</small></div><button class="btn red">Save</button></form>
       <div class="panel"><h2>Audit log (latest 300)</h2><div class="tablewrap"><table class="stbl tight"><thead><tr><th>When</th><th>Who</th><th>What</th><th>Target</th></tr></thead><tbody>
       ${a.rows.map(x => `<tr><td>${new Date(x.at).toLocaleString('en-US', { dateStyle: 'short', timeStyle: 'short' })}</td><td>${esc(x.actor || 'Kiosk / system')}</td><td>${esc(x.action)}</td><td>${esc(x.target || '')}</td></tr>`).join('')}</tbody></table></div></div>`;
     $('#stf').addEventListener('submit', async e => {
       e.preventDefault();
-      try { await api('PUT', '/admin/settings', { impact_rate: Number(e.target.impact_rate.value), helpdesk_email: e.target.helpdesk_email.value, profile_check_months: Number(e.target.profile_check_months.value), featured_game: e.target.featured_game.value }); S.meta = await get('/meta'); toast('Saved.'); } catch (err) { toast(err.message); }
+      try { await api('PUT', '/admin/settings', { impact_rate: Number(e.target.impact_rate.value), helpdesk_email: e.target.helpdesk_email.value, profile_check_months: Number(e.target.profile_check_months.value), featured_game: e.target.featured_game.value, points_social: e.target.points_social.value }); S.meta = await get('/meta'); toast('Saved.'); } catch (err) { toast(err.message); }
     });
   }
 
