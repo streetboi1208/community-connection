@@ -148,6 +148,7 @@ const can = (user, perm) => {
     'the601.view': ['mkt', 'ccm', 'comp'],  // The 601 info library: admin side only (has internal Products guide wording)
     'the601.manage': ['mkt', 'ccm'],        // add, edit, retire, mark checked
     'assistant.review': ['comp'],           // chat helper question log (Administrators can also change its settings)
+    'meetings.manage': ['ccm'],             // Culture Committee standing meeting: change or cancel a date, edit the series
     'roles.assign': [],
     'settings.edit': []
   }[perm] || [];
