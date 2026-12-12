@@ -333,9 +333,9 @@ const Pts = require('../points');
 r.get('/points', async (req, res) => {
   const year = req.query.year ? int(req.query.year, 'Year', { min: 2000, max: 2100 }) : Number(today().slice(0, 4));
   const lines = await Pts.ledger({ employeeIds: [req.user.id], from: `${year}-01-01`, to: `${year}-12-31` });
-  const t = Pts.totals(lines)[req.user.id] || { points: 0, volunteerPoints: 0, eventPoints: 0 };
+  const t = Pts.totals(lines)[req.user.id] || { points: 0, volunteerPoints: 0, eventPoints: 0, boardPoints: 0, boardHours: 0 };
   const years = (await many(`SELECT DISTINCT y FROM (SELECT to_char(date,'YYYY') y FROM hours WHERE employee_id=$1 AND status='approved'
-      UNION SELECT to_char(date,'YYYY') FROM event_hours WHERE employee_id=$1) x ORDER BY y DESC`, [req.user.id])).map(x => Number(x.y));
+      UNION SELECT to_char(date,'YYYY') FROM event_hours WHERE employee_id=$1 UNION SELECT to_char(date,'YYYY') FROM board_hours WHERE employee_id=$1) x ORDER BY y DESC`, [req.user.id])).map(x => Number(x.y));
   res.json({ year, years: years.includes(year) ? years : [year, ...years].sort((a, b) => b - a), rules: await Pts.rules(), ...t, lines });
 });
 

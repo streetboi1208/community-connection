@@ -51,14 +51,14 @@ r.post('/history', admin, async (req, res) => {
   const commit = b.commit === true;
   const out = await tx(async c => {
     const p = await I.previewHistory(c, b, { addFormer: b.addFormer === true });
-    const summary = I.historySummary(p, await Pts.socialRate());
+    const summary = I.historySummary(p, await Pts.socialRate(), await Pts.boardEarns());
     // Approved employee hours already in the app, by year, so the totals can be tied out before importing.
     summary.inApp = Object.fromEntries((await c.query(`SELECT to_char(date,'YYYY') y, round(sum(minutes)/60.0, 2)::float h FROM hours h JOIN employees e ON e.id=h.employee_id
       WHERE h.status='approved' AND e.emp_no NOT LIKE 'D-%' GROUP BY 1 ORDER BY 1`)).rows.map(x => [x.y, x.h]));
     if (!commit) return { ok: !p.errors.length, committed: false, summary };
     if (p.errors.length && b.skipErrors !== true) return { ok: false, committed: false, summary };
     const done = await I.commitHistory(c, p, { actorId: req.user.id, fileName: b.file && b.file.name, createEvents: b.createEvents !== false });
-    await audit(req.user.id, 'import.history', `batch:${done.batch}`, { file: b.file && b.file.name, hoursAdded: done.hoursAdded, guestsAdded: done.guestsAdded, eventHoursAdded: done.eventHoursAdded, eventsCreated: done.eventsCreated }, c);
+    await audit(req.user.id, 'import.history', `batch:${done.batch}`, { file: b.file && b.file.name, hoursAdded: done.hoursAdded, guestsAdded: done.guestsAdded, eventHoursAdded: done.eventHoursAdded, boardHoursAdded: done.boardHoursAdded, eventsCreated: done.eventsCreated }, c);
     return { ok: true, committed: true, summary, result: done };
   });
   res.json(out);
@@ -76,6 +76,7 @@ async function yearScope(c, year, scope) {
   n.kept = scope === 'all' ? { n: 0, h: 0 } : (await c.query(`SELECT count(*)::int n, COALESCE(round(sum(minutes)/60.0,2),0)::float h FROM hours h WHERE date BETWEEN $1 AND $2 AND h.import_key IS NULL AND h.import_batch IS NULL`, [from, to])).rows[0];
   n.guests = (await c.query(`SELECT count(*)::int n FROM guest_hours h WHERE date BETWEEN $1 AND $2 ${scope === 'all' ? '' : 'AND (h.import_key IS NOT NULL OR h.import_batch IS NOT NULL)'}`, [from, to])).rows[0].n;
   n.eventHours = (await c.query(`SELECT count(*)::int n FROM event_hours h WHERE date BETWEEN $1 AND $2 ${scope === 'all' ? '' : 'AND (h.import_key IS NOT NULL OR h.import_batch IS NOT NULL)'}`, [from, to])).rows[0].n;
+  n.boardHours = (await c.query(`SELECT count(*)::int n FROM board_hours h WHERE date BETWEEN $1 AND $2 ${scope === 'all' ? '' : 'AND (h.import_key IS NOT NULL OR h.import_batch IS NOT NULL)'}`, [from, to])).rows[0].n;
   return n;
 }
 r.get('/year/:year', admin, async (req, res) => {
@@ -96,6 +97,7 @@ r.post('/year/:year/remove', admin, async (req, res) => {
     const hours = (await c.query(`DELETE FROM hours WHERE date BETWEEN $1 AND $2 ${imp}`, [from, to])).rowCount;
     const guests = (await c.query(`DELETE FROM guest_hours WHERE date BETWEEN $1 AND $2 ${imp}`, [from, to])).rowCount;
     const eventHours = (await c.query(`DELETE FROM event_hours WHERE date BETWEEN $1 AND $2 ${imp}`, [from, to])).rowCount;
+    const boardHours = (await c.query(`DELETE FROM board_hours WHERE date BETWEEN $1 AND $2 ${imp}`, [from, to])).rowCount;
     // Past events that came in with an upload and now have nothing on them.
     const gone = (await c.query(`SELECT o.id FROM opportunities o WHERE o.id = ANY($1::int[]) AND o.import_batch IS NOT NULL
         AND NOT EXISTS (SELECT 1 FROM hours h WHERE h.opp_id=o.id) AND NOT EXISTS (SELECT 1 FROM event_hours x WHERE x.opp_id=o.id)
@@ -106,7 +108,7 @@ r.post('/year/:year/remove', admin, async (req, res) => {
     const cur = (await c.query(`SELECT value FROM settings WHERE key='removed_years'`)).rows[0];
     const years = [...new Set([...((cur && cur.value) || []), year])].sort();
     await c.query(`INSERT INTO settings (key, value) VALUES ('removed_years', $1) ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value`, [JSON.stringify(years)]);
-    const result = { year, scope, hours, hoursTotal: before.hours.h, guests, eventHours, events };
+    const result = { year, scope, hours, hoursTotal: before.hours.h, guests, eventHours, boardHours, events };
     await c.query(`INSERT INTO import_batches (kind, file_name, summary, created_by) VALUES ('remove_year',$1,$2,$3)`, [`Removed ${year}`, JSON.stringify(result), req.user.id]);
     await audit(req.user.id, 'hours.year_removed', `year:${year}`, result, c);
     return result;
