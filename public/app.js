@@ -169,7 +169,7 @@
     [/^#\/admin$/, vAdminHome], [/^#\/admin\/opps$/, vAdminOpps], [/^#\/admin\/opp\/(new|\d+)$/, vAdminOppEdit],
     [/^#\/admin\/roster\/(\d+)$/, vAdminRoster], [/^#\/admin\/approvals$/, vApprovals], [/^#\/admin\/people$/, vPeople],
     [/^#\/admin\/person\/(\d+)$/, vPerson], [/^#\/admin\/import(?:\/([a-z]+))?$/, vImport], [/^#\/admin\/album\/(\d+)$/, vAlbum], [/^#\/admin\/reports$/, vReports], [/^#\/admin\/reports\/build$/, vBuilder],
-    [/^#\/admin\/settings$/, vSettings]
+    [/^#\/admin\/settings$/, vSettings], [/^#\/admin\/texting$/, vTexting]
   ];
   async function route() {
     const hash = location.hash || '#/';
@@ -529,7 +529,7 @@
         <div class="btnrow"><a class="btn ghost" href="#/resume">Volunteer résumé</a><a class="btn ghost" href="#/password">Change password</a><button class="btn ghost" id="so">Sign out</button></div></div>
       <form class="panel" id="prf"><h2>Contact and preferences</h2>
         <div class="field"><label for="pp">Mobile number (optional)</label><input class="input" id="pp" name="phone" type="tel" value="${esc(p.phone || '')}" autocomplete="tel"><small>Only admins see it. Never shown to coworkers.</small></div>
-        <label class="toggle" style="align-items:flex-start"><input type="checkbox" name="text_consent" ${p.text_consent_at ? 'checked' : ''}><span class="sw"></span><small>Text me reminders about my shifts. Message and data rates may apply. Reply STOP to end. (Texting turns on in a later phase.)</small></label>
+        <label class="toggle" style="align-items:flex-start"><input type="checkbox" name="text_consent" ${p.text_consent_at ? 'checked' : ''}><span class="sw"></span><small>Text me reminders about my shifts from CNB Community Connection. Up to 1 text a day, never late at night. Message and data rates may apply. Reply HELP for help or STOP to end at any time. Agreeing is not required to volunteer.</small></label>
         <div class="field"><label for="pe2">Personal email (optional)</label><input class="input" id="pe2" name="personal_email" type="email" value="${esc(p.personal_email || '')}" autocomplete="email"></div>
         <div class="field"><label for="ps">Shirt size</label><select class="input" id="ps" name="shirt_size"><option value="">Not set</option>${S.meta.sizes.map(z => `<option ${p.shirt_size === z ? 'selected' : ''}>${z}</option>`).join('')}</select></div>
         <label class="toggle"><input type="checkbox" name="show_name" ${p.show_name ? 'checked' : ''}><span class="sw"></span><small>Show my name on "Who's going" lists</small></label>
@@ -679,6 +679,7 @@
       ['photos.manage', '#/admin/import/photos', 'camera', 'Event photos'],
       ['reports.hours', '#/admin/reports', 'chart', 'Reports'],
       ['reports.hours', '#/admin/reports/build', 'doc', 'Report builder'],
+      ['settings.edit', '#/admin/texting', 'bell', 'Text messages'],
       ['settings.edit', '#/admin/settings', 'gear', 'Settings and audit log']
     ].filter(t => can(t[0]) && !seen.has(t[3]) && seen.add(t[3]));
   }
@@ -1508,6 +1509,48 @@
     $('#stf').addEventListener('submit', async e => {
       e.preventDefault();
       try { await api('PUT', '/admin/settings', { impact_rate: Number(e.target.impact_rate.value), helpdesk_email: e.target.helpdesk_email.value, profile_check_months: Number(e.target.profile_check_months.value), featured_game: e.target.featured_game.value }); S.meta = await get('/meta'); toast('Saved.'); } catch (err) { toast(err.message); }
+    });
+  }
+
+  // ================= text messages (Twilio) =================
+  async function vTexting() {
+    const d = await get('/admin/sms');
+    const st = d.status, s = d.settings, c = d.counts;
+    const MODE = {
+      off: ['<span class="pill">Not set up</span>', 'Twilio keys are not saved in Render yet. Texts are written to the log below and nothing is sent.'],
+      ready: ['<span class="pill warn">Waiting for approval</span>', 'Twilio keys are saved. Texts are logged, not sent, until carriers approve the campaign and SMS_LIVE is set to true in Render. The test button below does try a real text.'],
+      live: ['<span class="pill ok">Live</span>', 'Texts are sending.']
+    }[st.mode];
+    const STS = { logged: 'Logged only', queued: 'Held (quiet hours)', sending: 'Sending', sent: 'Sent', delivered: 'Delivered', undelivered: 'Not delivered', failed: 'Failed', skipped: 'Skipped' };
+    const WHY = { no_consent: 'No text consent', no_phone: 'No mobile number', opted_out: 'Replied STOP', daily_cap: 'Daily limit reached', not_active: 'Inactive' };
+    const KIND = { shift_reminder: 'Shift reminder', test: 'Test', general: 'Message' };
+    const when = t => t ? new Date(t).toLocaleString('en-US', { dateStyle: 'short', timeStyle: 'short' }) : '';
+    main.innerHTML = `<a class="back" href="#/admin">${I.left}Your tools</a><h1>Text messages</h1>
+      <div class="panel"><h2>Status ${MODE[0]}</h2><p>${MODE[1]}</p>
+        <dl class="facts"><dt>${I.bell}Sends from</dt><dd>${esc(st.sender || 'Not set')}</dd><dt>${I.key}Twilio account</dt><dd>${esc(st.account || 'Not set')}${st.account && !st.has_token ? ' (auth token missing)' : ''}</dd></dl>
+        <div class="kpis"><div class="kpi"><b>${c.consented}</b><span>Agreed to texts</span><small>of ${c.with_phone} with a mobile number</small></div><div class="kpi"><b>${c.opted_out}</b><span>Replied STOP</span></div><div class="kpi"><b>${c.sent30}</b><span>Sent in 30 days</span>${c.logged30 ? `<small>${c.logged30} logged only</small>` : ''}</div><div class="kpi"><b>${c.held}</b><span>Held for quiet hours</span></div></div>
+        <div class="btnrow"><button class="btn ghost" id="smsTest" type="button">Text me a test</button><small>${d.me.phone ? `Goes to your number ${esc(d.me.phone)}.` : 'Add your mobile number in your profile first.'}${d.me.phone && !d.me.consent ? ' Turn on "Text me" in your profile first.' : ''}</small></div></div>
+      <form class="panel" id="smsf" style="max-width:520px"><h2>Rules</h2>
+        <div class="formgrid"><div class="field"><label for="qs">Quiet hours start</label><input class="input" id="qs" name="sms_quiet_start" type="time" value="${esc(s.sms_quiet_start)}"></div>
+        <div class="field"><label for="qe">Quiet hours end</label><input class="input" id="qe" name="sms_quiet_end" type="time" value="${esc(s.sms_quiet_end)}"></div></div>
+        <small>Central time. Texts that come up during quiet hours wait until they end.</small>
+        <div class="field"><label for="cap">Texts per person per day</label><input class="input" id="cap" name="sms_daily_cap" type="number" min="1" max="5" value="${s.sms_daily_cap}"><small>Test texts don't count.</small></div>
+        <label class="toggle"><input type="checkbox" name="sms_shift_reminders" ${s.sms_shift_reminders ? 'checked' : ''}><span class="sw"></span><small>Text a reminder the day before each shift</small></label>
+        <div class="field"><label for="rt">Send reminders at</label><input class="input" id="rt" name="sms_reminder_time" type="time" value="${esc(s.sms_reminder_time)}"></div>
+        <button class="btn red">Save</button></form>
+      <div class="panel"><div class="btnrow" style="justify-content:space-between"><h2>Message log (latest 100)</h2><button class="btn ghost sm" id="smsCsv" type="button">${I.download}CSV</button></div>
+        ${d.rows.length ? `<div class="tablewrap"><table class="stbl tight"><thead><tr><th>When</th><th>To</th><th>Type</th><th>Status</th><th>Message</th></tr></thead><tbody>
+        ${d.rows.map(x => `<tr><td>${when(x.sent_at || x.created_at)}</td><td>${esc(x.name || '')} ${esc(x.to_phone || '')}</td><td>${KIND[x.kind] || esc(x.kind)}</td><td>${STS[x.status] || esc(x.status)}${x.reason ? `<br><small>${esc(WHY[x.reason] || x.reason)}${x.error_code ? ` (error ${esc(x.error_code)})` : ''}</small>` : ''}</td><td><small>${esc(x.body)}</small></td></tr>`).join('')}</tbody></table></div>` : '<p class="muted">No texts yet.</p>'}</div>
+      <div class="panel"><h2>Replies (latest 50)</h2>
+        ${d.inbound.length ? `<div class="tablewrap"><table class="stbl tight"><thead><tr><th>When</th><th>From</th><th>Keyword</th></tr></thead><tbody>
+        ${d.inbound.map(x => `<tr><td>${when(x.received_at)}</td><td>${esc(x.name || 'Unknown number')} ${esc(x.from_phone)}</td><td>${esc((x.keyword || 'other').toUpperCase())}</td></tr>`).join('')}</tbody></table></div>` : '<p class="muted">No replies yet. STOP, START and HELP replies show here.</p>'}</div>`;
+    $('#smsTest').addEventListener('click', async () => {
+      try { const r = await api('POST', '/admin/sms/test'); toast(r.status === 'sent' ? 'Test text sent.' : r.status === 'logged' ? 'Logged only. Twilio is not set up yet.' : `Twilio refused it${r.code ? ` (error ${r.code})` : ''}: ${r.message || ''}`); vTexting(); } catch (err) { toast(err.message); }
+    });
+    $('#smsCsv').addEventListener('click', () => download('/admin/sms/log.csv', 'text-message-log.csv'));
+    $('#smsf').addEventListener('submit', async e => {
+      e.preventDefault(); const f = e.target;
+      try { await api('PUT', '/admin/sms/settings', { sms_quiet_start: f.sms_quiet_start.value, sms_quiet_end: f.sms_quiet_end.value, sms_daily_cap: Number(f.sms_daily_cap.value), sms_shift_reminders: f.sms_shift_reminders.checked, sms_reminder_time: f.sms_reminder_time.value }); toast('Saved.'); } catch (err) { toast(err.message); }
     });
   }
 
