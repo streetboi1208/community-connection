@@ -30,10 +30,12 @@ r.get('/me', async (req, res) => {
        LEFT JOIN branches b ON b.id=e.branch_id LEFT JOIN departments d ON d.id=e.department_id
       WHERE e.id=$1`, [req.user.id]);
   const perms = ['opps.create', 'opps.createVolunteer', 'rosters.view', 'kiosk.run', 'people.view', 'people.edit',
-    'hours.approve', 'reports.hours', 'reports.cra', 'roster.import', 'roles.assign', 'settings.edit', 'accounts.reset', 'data.import', 'photos.manage', 'content.manage', 'content.review', 'the601.view', 'the601.manage'].filter(x => A.can(req.user, x));
+    'hours.approve', 'reports.hours', 'reports.cra', 'roster.import', 'roles.assign', 'settings.edit', 'accounts.reset', 'data.import', 'photos.manage', 'content.manage', 'content.review', 'the601.view', 'the601.manage', 'assistant.review'].filter(x => A.can(req.user, x));
   // Same account, same database: Team Hub access is just a permission row on this employee.
   const hub = !!(await one(`SELECT 1 FROM hub_members WHERE employee_id=$1 AND active AND (expires_on IS NULL OR expires_on >= CURRENT_DATE)`, [req.user.id]));
-  res.json({ user: p, perms, hub, checkin: await checkinState(req.user.id) });
+  // Chat helper: null (hidden) until the API key is set and an admin has it switched on.
+  const assistant = p.must_change ? null : await require('../assistant').publicStatus();
+  res.json({ user: p, perms, hub, checkin: await checkinState(req.user.id), assistant });
 });
 
 // Once or twice a year, employees confirm their work details or ask for a change.

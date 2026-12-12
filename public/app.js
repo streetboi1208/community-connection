@@ -145,7 +145,7 @@
     const tabs = items.filter(i => i[0] !== '#/admin'); // phones keep five tabs
     const cur = (h, phone) => (h === '#/' ? hash === '#/' || hash === ''
       : h === '#/admin' ? hash.startsWith('#/admin')
-      : h === '#/more' ? ['#/more', '#/profile', '#/resume', '#/password'].some(x => hash.startsWith(x)) || (phone && hash.startsWith('#/admin'))
+      : h === '#/more' ? ['#/more', '#/profile', '#/resume', '#/password', '#/ask'].some(x => hash.startsWith(x)) || (phone && hash.startsWith('#/admin'))
       : hash.startsWith(h));
     const waiting = waitingTotal();
     const badge = waiting ? `<span class="xbdg" aria-label="${waiting} waiting on you">${waiting}</span>` : '';
@@ -171,7 +171,8 @@
     [/^#\/admin\/roster\/(\d+)$/, vAdminRoster], [/^#\/admin\/approvals$/, vApprovals], [/^#\/admin\/people$/, vPeople],
     [/^#\/admin\/person\/(\d+)$/, vPerson], [/^#\/admin\/import(?:\/([a-z]+))?$/, vImport], [/^#\/admin\/album\/(\d+)$/, vAlbum], [/^#\/admin\/reports$/, vReports], [/^#\/admin\/reports\/build$/, vBuilder], [/^#\/admin\/points$/, vAdminPoints], [/^#\/admin\/points\/(\d+)$/, vAdminPointsPerson],
     [/^#\/admin\/settings$/, vSettings], [/^#\/admin\/content$/, vContent], [/^#\/admin\/content\/import$/, vContentImport], [/^#\/admin\/content\/guide$/, vContentGuide],
-    [/^#\/admin\/content\/(new-[a-z_]+|\d+)$/, vContentEdit], [/^#\/admin\/601$/, v601], [/^#\/admin\/601\/(new|\d+)$/, v601Edit]
+    [/^#\/admin\/content\/(new-[a-z_]+|\d+)$/, vContentEdit], [/^#\/admin\/601$/, v601], [/^#\/admin\/601\/(new|\d+)$/, v601Edit],
+    [/^#\/ask$/, vAsk], [/^#\/admin\/assistant$/, vAdminAssistant]
   ];
   async function route() {
     const hash = location.hash || '#/';
@@ -179,7 +180,7 @@
       if (!S.me && hash !== '#/login') {
         const r = await get('/me');
         if (!r.user) return go('#/login');
-        S.me = r.user; S.perms = r.perms; S.checkin = r.checkin || null; S.hub = !!r.hub;
+        S.me = r.user; S.perms = r.perms; S.checkin = r.checkin || null; S.hub = !!r.hub; S.asst = r.assistant || null;
       }
       if (S.me && S.me.must_change && hash !== '#/password') return go('#/password');
       if (S.me && !S.meta && !S.me.must_change) S.meta = await get('/meta');
@@ -275,6 +276,7 @@
           <div title="Community hours × $${h.impactRate} per hour"><b>${compact(h.marketImpact)}</b><small>Value to our communities</small></div></div>`)
       + `<div class="xacts"><a class="btn red" href="#/volunteer">${I.heart}Find a way to help</a><a class="btn xout" href="#/log">${I.plus}Log hours</a></div>
       <div id="instSlot">${installCard()}</div>
+      ${askCard()}
       ${h.pendingHours ? `<a class="mrow" href="#/activity"><span class="pill warn">Pending</span><span class="grow">${h.pendingHours} hour entr${h.pendingHours > 1 ? 'ies are' : 'y is'} waiting for approval</span>${I.right}</a>` : ''}
       ${sum ? homeTools(sum) : ''}
       ${nx ? `<section class="xsec"><div class="xsh"><h2>Your next shift</h2><a href="#/activity">My activity</a></div>
@@ -709,6 +711,7 @@
     const inst = canInstall() ? `<div class="xlist"><button data-install>${ic('download')}<span class="xtx"><b>Install the app</b><small>Add Community Connection to your home screen</small></span>${chev()}</button></div>` : '';
     const body = group('Volunteer', [['#/volunteer', 'Find opportunities', '', 'heart'], ['#/log', 'Log outside volunteering', '', 'plus'], ['#/activity', 'My activity', '', 'cal'], ['#/resume', 'Volunteer résumé', '', 'doc']])
       + group('Play and learn', [['#/play', 'Games', '', 'game'], ['#/points', 'My points', '', 'star'], pv('training', 'Training', '', 'book'), pv('rewards', 'Rewards store', '', 'gift'), pv('leaders', 'Leaderboard and badges', '', 'trophy')])
+      + (S.asst ? group('Help', [['#/ask', `Ask ${S.asst.name}`, '', 'chat', 'AI assistant']]) : '')
       + group('Community', [pv('events', 'Events and tickets', '', 'ticket'), pv('gallery', 'Photo gallery', '', 'camera'),
         pv('inbox', 'Notifications', '', 'bell'), pv('cc', 'Culture Committee hub', '', 'people'), ...(S.me.officer ? [pv('swag', 'Marketing swag', '', 'shirt')] : [])]);
     main.innerHTML = band(`<div class="xprof"><span class="avatar">${av}</span><div><b>${esc(S.me.first_name + ' ' + S.me.last_name)}</b><small>${esc(S.me.market)}${S.me.branch ? ', ' + esc(S.me.branch) : ''}</small></div></div>
@@ -719,7 +722,7 @@
       <p class="xnote">"Preview" items open the full preview: sample data, nothing is saved.</p>`;
     $('#mOut').addEventListener('click', signOut);
   }
-  async function signOut() { await api('POST', '/logout').catch(() => {}); S.me = null; S.meta = null; S.sum = null; S.checkinShown = false; go('#/login'); }
+  async function signOut() { await api('POST', '/logout').catch(() => {}); S.me = null; S.meta = null; S.sum = null; S.checkinShown = false; S.asst = null; S.chat = null; go('#/login'); }
 
   function oppCard(o) {
     const left = o.cap - o.filled;
@@ -1047,6 +1050,7 @@
       ['reports.hours', '#/admin/reports', 'chart', 'Reports'],
       ['reports.hours', '#/admin/reports/build', 'doc', 'Report builder'],
       ['reports.hours', '#/admin/points', 'star', 'Points'],
+      ['assistant.review', '#/admin/assistant', 'chat', 'AI assistant'],
       ['settings.edit', '#/admin/settings', 'gear', 'Settings and audit log']
     ].filter(t => can(t[0]) && !seen.has(t[3]) && seen.add(t[3]));
   }
@@ -1916,6 +1920,125 @@
     $('#stf').addEventListener('submit', async e => {
       e.preventDefault();
       try { await api('PUT', '/admin/settings', { impact_rate: Number(e.target.impact_rate.value), helpdesk_email: e.target.helpdesk_email.value, profile_check_months: Number(e.target.profile_check_months.value), featured_game: e.target.featured_game.value, points_social: e.target.points_social.value, points_board: e.target.points_board.value }); S.meta = await get('/meta'); toast('Saved.'); } catch (err) { toast(err.message); }
+    });
+  }
+
+
+  // ================= chat helper =================
+  // Signed-in employees only, and only once an admin has it set up (S.asst is null otherwise).
+  const AI_TAG = '<span class="aitag">AI assistant</span>';
+  function askCard() {
+    if (!S.asst) return '';
+    return `<a class="mrow xask" href="#/ask"><span class="xaskic">${I.chat}</span><span class="grow"><b>Ask ${esc(S.asst.name)}${AI_TAG}</b><small>Keeps track of your hours and points and helps you find your way around the bank</small></span>${I.right}</a>`;
+  }
+  const SUGGEST = ['How many points do I have?', 'How many hours have I given this year?', 'When is my next shift?', 'How do I log hours I did on my own?', 'How do I earn points?', 'What is the customer service number?'];
+  async function vAsk() {
+    if (!S.asst) { const r = await get('/assistant'); S.asst = r.assistant; }
+    if (!S.asst) { main.innerHTML = `<div class="panel"><h1>Not available</h1><p class="muted">The chat helper isn't turned on right now. For help, ask the Culture Committee.</p><a class="btn ghost" href="#/">Go home</a></div>`; return; }
+    const name = esc(S.asst.name);
+    S.chat = S.chat || [];
+    main.innerHTML = band(`<h1>Ask ${name}${AI_TAG}</h1><p>${name} keeps track of your hours and points and helps you find your way around the bank. It's an AI assistant that answers only from CNB's approved information, the app guide, and your own hours, points and sign-ups. If it doesn't know, it will say so.</p>`)
+      + `<div class="chat" id="chat" aria-live="polite"></div>
+      <div id="sugg"></div>
+      <form class="chatbar" id="chatf"><label class="sr-only" for="chatq">Your question</label>
+        <textarea id="chatq" rows="1" maxlength="500" placeholder="Ask a question" ${S.asst.open ? '' : 'disabled'}></textarea>
+        <button class="btn red" type="submit" aria-label="Send" ${S.asst.open ? '' : 'disabled'}>${I.send}</button></form>
+      <p class="chatfine">${name} can make mistakes, so double-check anything important. Questions are saved so admins can improve answers. Never enter customer, account or personal contact details.${S.chat.length ? ' <button class="linkbtn" id="chatClear" type="button">Start over</button>' : ''}</p>`;
+    const box = $('#chat');
+    const paint = () => {
+      box.innerHTML = (S.chat.length ? '' : `<div class="msg bot"><span class="who">${name}</span>Hi ${esc(S.me.first_name)}! ${S.asst.open ? 'What can I help you with?' : `I've reached this month's limit and will be back on the 1st. Until then, the Culture Committee can help.`}</div>`)
+        + S.chat.map((m, i) => m.role === 'user' ? `<div class="msg me">${esc(m.content)}</div>`
+          : `<div class="msg bot ${m.outcome === 'not_found' ? 'unknown' : ''}"><span class="who">${name} · AI</span>${esc(m.content)}
+            ${m.note ? `<span class="note">${esc(m.note)}</span>` : ''}
+            ${m.sources && m.sources.length ? `<span class="src">From: ${m.sources.map(x => esc(x.id.startsWith('G') ? 'App guide, ' + x.section : 'The 601, ' + x.section)).filter((v, j, a) => a.indexOf(v) === j).join('; ')}</span>` : ''}
+            ${m.id ? `<span class="fb"><button type="button" data-fb="${i}" data-v="1" aria-pressed="${m.helpful === true}">${I.thumb}Helpful</button><button type="button" class="down" data-fb="${i}" data-v="0" aria-pressed="${m.helpful === false}">${I.thumb}Not helpful</button></span>` : ''}</div>`).join('');
+      $('#sugg').innerHTML = !S.chat.length && S.asst.open ? `<div class="chatsugg">${SUGGEST.map(x => `<button type="button" data-s="${esc(x)}">${esc(x)}</button>`).join('')}</div>` : '';
+    };
+    paint();
+    const send = async text => {
+      const qn = text.trim(); if (!qn) return;
+      const history = S.chat.filter(m => m.role === 'user' || m.outcome === 'answered' || m.outcome === 'not_found').map(m => ({ role: m.role, content: m.content })).slice(-12);
+      S.chat.push({ role: 'user', content: qn }); paint();
+      box.insertAdjacentHTML('beforeend', `<div class="typing">${name} is thinking…</div>`);
+      $('#chatq').value = ''; $('#chatq').disabled = true;
+      try {
+        const r = await api('POST', '/assistant/ask', { question: qn, history });
+        S.chat.push({ role: 'assistant', content: r.answer, outcome: r.outcome, sources: r.sources, note: r.note, id: r.id });
+        if (r.outcome === 'capped') S.asst.open = false;
+      } catch (e) { S.chat.push({ role: 'assistant', content: e.message, outcome: 'error' }); }
+      paint();
+      const q = $('#chatq'); q.disabled = !S.asst.open; if (S.asst.open) q.focus();
+      box.lastElementChild && box.lastElementChild.scrollIntoView({ block: 'nearest' });
+    };
+    $('#chatf').addEventListener('submit', e => { e.preventDefault(); send($('#chatq').value); });
+    $('#chatq').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(e.target.value); } });
+    main.addEventListener('click', async e => {
+      const sg = e.target.closest('[data-s]'); if (sg) return send(sg.dataset.s);
+      if (e.target.closest('#chatClear')) { S.chat = []; return vAsk(); }
+      const fb = e.target.closest('[data-fb]');
+      if (fb) {
+        const m = S.chat[Number(fb.dataset.fb)]; const v = fb.dataset.v === '1';
+        const next = m.helpful === v ? null : v;
+        try { await api('POST', '/assistant/feedback/' + m.id, { helpful: next }); m.helpful = next; paint(); if (next === false) toast('Thanks. An admin will look at this answer.'); } catch (err) { toast(err.message); }
+      }
+    });
+  }
+
+  const OUTCOME = { answered: ['Answered', 'ok'], not_found: ["Didn't know", 'warn'], declined: ['Declined', ''], blocked: ['Stopped: personal details', 'warn'], error: ['Error', ''], capped: ['Over the cap', ''], busy: ['Too many questions', ''] };
+  async function vAdminAssistant() {
+    const f = S.alogF || (S.alogF = { outcome: '', flagged: false, q: '', page: 0 });
+    const qs = new URLSearchParams({ ...(f.outcome ? { outcome: f.outcome } : {}), ...(f.flagged ? { flagged: '1' } : {}), ...(f.q ? { q: f.q } : {}), page: f.page });
+    const d = await get('/admin/assistant?' + qs);
+    const st = d.settings; const pct = st.cap > 0 ? Math.min(100, Math.round(d.spend.usd / st.cap * 100)) : 0;
+    const usd = x => '$' + Number(x).toFixed(x < 1 ? 4 : 2);
+    const status = !st.keySet ? '<span class="pill warn">Waiting for the API key</span>' : !st.enabled ? '<span class="pill">Turned off</span>' : st.cap > 0 && d.spend.usd >= st.cap ? '<span class="pill warn">Paused: monthly cap reached</span>' : '<span class="pill ok">On for employees</span>';
+    const chip = (v, l, n) => `<button class="chip" data-o="${v}" aria-pressed="${f.outcome === v && !f.flagged}">${l}${n != null ? ` (${n})` : ''}</button>`;
+    main.innerHTML = `<a class="back" href="#/admin">${I.left}Your tools</a><h1>AI assistant ${status}</h1>
+      <div class="formgrid">
+      <div class="panel"><h2>This month</h2><p style="margin:0"><b>${usd(d.spend.usd)}</b> of ${st.cap > 0 ? usd(st.cap) + ' cap' : 'no cap'} · ${d.spend.questions} question${d.spend.questions === 1 ? '' : 's'}</p>
+        ${st.cap > 0 ? `<div class="meter ${pct >= 80 ? 'hot' : ''}"><i style="width:${pct}%"></i></div>` : ''}
+        <p class="muted" style="margin:6px 0 0">Last 30 days: ${d.counts.all} questions from ${d.counts.people} people · ${d.counts.not_found} it didn't know · ${d.counts.declined} declined or stopped · ${d.counts.unhelpful} marked not helpful.</p>
+        ${!st.keySet ? `<p class="muted">Employees can't see the assistant until an administrator adds <code>ANTHROPIC_API_KEY</code> in the Render environment settings. The key is never shown here.</p>` : ''}</div>
+      ${d.canManage ? `<form class="panel" id="asf"><h2>Settings</h2>
+        <label class="toggle"><input type="checkbox" name="enabled" ${st.enabled ? 'checked' : ''}><span class="sw"></span>Turned on for employees</label>
+        <div class="field"><label for="asn">Name</label><input class="input" id="asn" name="name" value="${esc(st.name)}" maxlength="24" required><small>Shown everywhere with an "AI assistant" label.</small></div>
+        <div class="field"><label for="asc">Monthly spending cap (US dollars)</label><input class="input" id="asc" name="cap" type="number" min="0" max="1000" step="1" value="${st.cap}"><small>When the month's cost reaches this, the assistant pauses until the 1st. 0 means no cap.</small></div>
+        <div class="field"><label for="asm">Model</label><select class="input" id="asm" name="model">${d.models.map(m => `<option value="${m.id}" ${m.id === st.model ? 'selected' : ''}>${esc(m.id)} ($${m.in} in / $${m.out} out per million tokens)</option>`).join('')}</select><small>The small, fast model is plenty for short answers.</small></div>
+        <div class="btnrow"><button class="btn red">Save</button>${st.keySet ? '<button class="btn ghost" type="button" id="astest">Test connection</button>' : ''}</div><p class="muted" id="astres" hidden></p></form>` : ''}
+      </div>
+      <div class="panel"><h2>Questions</h2>
+        <div class="toolbar">${chip('', 'All')}${chip('not_found', "Didn't know", d.counts.not_found)}${chip('declined', 'Declined')}${chip('blocked', 'Stopped')}<button class="chip" data-flag aria-pressed="${f.flagged}">Flagged (${d.counts.flagged})</button>
+          <input class="input" id="alq" placeholder="Search questions and answers" value="${esc(f.q)}" style="max-width:260px"></div>
+        <p class="muted" style="margin:4px 0 10px">"Didn't know" questions show what to add to The 601 or the app guide. Flag one to follow up.</p>
+        <div class="tablewrap"><table class="stbl tight alog"><thead><tr><th>When</th><th>Who</th><th>Question and answer</th><th>Result</th><th></th></tr></thead><tbody>
+        ${d.rows.map(x => `<tr><td>${new Date(x.created_at).toLocaleString('en-US', { dateStyle: 'short', timeStyle: 'short' })}</td><td>${esc(x.who)}<br><small class="muted">${esc(x.market)}</small></td>
+          <td><div class="q">${esc(x.question)}</div><div class="a">${esc(x.answer)}</div>${x.sources.length ? `<small class="muted">Sources: ${x.sources.map(esc).join(', ')}</small>` : ''}${x.review_note ? `<br><small><b>Note:</b> ${esc(x.review_note)}</small>` : ''}</td>
+          <td><span class="pill ${OUTCOME[x.outcome][1]}">${OUTCOME[x.outcome][0]}</span>${x.helpful === false ? '<br><small>Marked not helpful</small>' : x.helpful ? '<br><small>Marked helpful</small>' : ''}</td>
+          <td><button class="btn sm ghost" data-flagrow="${x.id}" data-on="${x.flagged ? 0 : 1}">${x.flagged ? 'Unflag' : 'Flag'}</button></td></tr>`).join('') || '<tr><td colspan="5" class="muted">No questions yet.</td></tr>'}
+        </tbody></table></div>
+        <div class="btnrow">${f.page ? '<button class="btn sm ghost" data-pg="-1">Newer</button>' : ''}${d.more ? '<button class="btn sm ghost" data-pg="1">Older</button>' : ''}</div></div>`;
+    main.querySelectorAll('[data-o]').forEach(b => b.addEventListener('click', () => { f.outcome = b.dataset.o; f.flagged = false; f.page = 0; vAdminAssistant(); }));
+    main.querySelector('[data-flag]').addEventListener('click', () => { f.flagged = !f.flagged; f.outcome = ''; f.page = 0; vAdminAssistant(); });
+    main.querySelectorAll('[data-pg]').forEach(b => b.addEventListener('click', () => { f.page = Math.max(0, f.page + Number(b.dataset.pg)); vAdminAssistant(); }));
+    $('#alq').addEventListener('change', e => { f.q = e.target.value.trim(); f.page = 0; vAdminAssistant(); });
+    main.querySelectorAll('[data-flagrow]').forEach(b => b.addEventListener('click', async () => {
+      const on = b.dataset.on === '1';
+      try { await api('PUT', '/admin/assistant/log/' + b.dataset.flagrow, { flagged: on }); vAdminAssistant(); } catch (err) { toast(err.message); }
+    }));
+    const tb = $('#astest');
+    if (tb) tb.addEventListener('click', async () => {
+      tb.disabled = true; const out = $('#astres'); out.hidden = false; out.textContent = 'Testing…';
+      try { const r = await api('POST', '/admin/assistant/test'); out.innerHTML = (r.ok ? '<span class="pill ok">Working</span> ' : '<span class="pill warn">Not working</span> ') + esc(r.message); } catch (err) { out.textContent = err.message; }
+      tb.disabled = false;
+    });
+    const form = $('#asf');
+    if (form) form.addEventListener('submit', async e => {
+      e.preventDefault();
+      const t = e.target;
+      try {
+        await api('PUT', '/admin/assistant/settings', { enabled: t.enabled.checked, name: t.name.value, cap: Number(t.cap.value), model: t.model.value });
+        const r = await get('/assistant'); S.asst = r.assistant; toast('Saved.'); vAdminAssistant();
+      } catch (err) { toast(err.message); }
     });
   }
 
