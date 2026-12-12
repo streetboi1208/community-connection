@@ -239,6 +239,22 @@ async function migrate() {
     created_by int REFERENCES employees(id),
     created_at timestamptz NOT NULL DEFAULT now())`);
   await pool.query(`CREATE INDEX IF NOT EXISTS event_hours_emp_idx ON event_hours(employee_id, date)`);
+  // Board service hours (Eddie, Dec 12 2026): kept apart from volunteer hours, with their own report line.
+  await pool.query(`CREATE TABLE IF NOT EXISTS board_hours (
+    id serial PRIMARY KEY,
+    employee_id int NOT NULL REFERENCES employees(id),
+    date date NOT NULL,
+    minutes int NOT NULL CHECK (minutes > 0 AND minutes <= 24*60),
+    org_name text,
+    details text,
+    start_time time,
+    end_time time,
+    import_key text UNIQUE,
+    import_batch int REFERENCES import_batches(id),
+    created_by int REFERENCES employees(id),
+    created_at timestamptz NOT NULL DEFAULT now())`);
+  await pool.query(`CREATE INDEX IF NOT EXISTS board_hours_emp_idx ON board_hours(employee_id, date)`);
+  await pool.query(`INSERT INTO settings (key, value) VALUES ('points_board', '"volunteer"') ON CONFLICT DO NOTHING`);
   await pool.query(`ALTER TABLE import_batches DROP CONSTRAINT IF EXISTS import_batches_kind_check`);
   await pool.query(`ALTER TABLE import_batches ADD CONSTRAINT import_batches_kind_check CHECK (kind IN ('roster','history','photos','profile_photos','sample_clear','remove_year'))`);
   await pool.query(`INSERT INTO settings (key, value) VALUES ('points_social', '"event"') ON CONFLICT DO NOTHING`);

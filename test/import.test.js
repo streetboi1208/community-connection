@@ -377,3 +377,23 @@ test('history: a name shared with an old inactive record goes to the current emp
   await q(`UPDATE employees SET active=true WHERE emp_no='G-OLD1'`);
   assert.equal((await a.post('/api/admin/import/history', { file })).data.summary.errorCount, 1, 'two current people with one name still need an id');
 });
+
+test('board service: own hours, never volunteer hours, earns volunteer points unless turned off', async () => {
+  const a = await new Client().login('ana.admin');
+  const file = csvFile('b.csv', 'date,event,type,hours,first_name,last_name,start_time,end_time\n2025-06-05,Greenwood ISD Education Foundation- Flexible,board,2,eli,Tester,18:00,20:00\n');
+  const pre = await a.post('/api/admin/import/history', { file });
+  assert.equal(pre.data.summary.boardRecords, 1); assert.equal(pre.data.summary.employeeRecords, 0); assert.equal(pre.data.summary.points.board.points, 2);
+  assert.equal(pre.data.summary.events, 0);
+  const done = await a.post('/api/admin/import/history', { file, commit: true });
+  assert.equal(done.data.result.boardHoursAdded, 1); assert.equal(done.data.result.hoursAdded, 0); assert.equal(done.data.result.eventsCreated, 0);
+  const eli = await one(`SELECT id FROM employees WHERE username='eli.emp'`);
+  assert.equal((await one(`SELECT count(*)::int n FROM hours WHERE employee_id=$1 AND date='2025-06-05'`, [eli.id])).n, 0);
+  const e = await new Client().login('eli.emp');
+  const mine = await e.get('/api/points?year=2025');
+  assert.equal(mine.data.boardPoints, 2); assert.equal(mine.data.boardHours, 2);
+  await q(`UPDATE settings SET value='"none"' WHERE key='points_board'`);
+  assert.equal((await e.get('/api/points?year=2025')).data.boardPoints, 0);
+  await q(`UPDATE settings SET value='"volunteer"' WHERE key='points_board'`);
+  const u = await a.post(`/api/admin/import/batches/${done.data.result.batch}/undo`);
+  assert.equal(u.data.removed.boardHours, 1);
+});
