@@ -263,6 +263,29 @@ async function migrate() {
   await pool.query(`INSERT INTO markets (name) VALUES ('Permian Basin'),('Lubbock'),('Dallas') ON CONFLICT DO NOTHING`);
   await pool.query(`INSERT INTO settings (key, value) VALUES ('impact_rate', '34.99') ON CONFLICT DO NOTHING`);
   await pool.query(`INSERT INTO settings (key, value) VALUES ('helpdesk_email', '"ticket@cnbtx.com"') ON CONFLICT DO NOTHING`);
+  // Chat helper (Eddie, Dec 12 2026): every question is logged for admin review. See src/assistant.js.
+  await pool.query(`CREATE TABLE IF NOT EXISTS assistant_log (
+    id serial PRIMARY KEY,
+    employee_id int NOT NULL REFERENCES employees(id) ON DELETE CASCADE,
+    question text NOT NULL,
+    answer text NOT NULL,
+    outcome text NOT NULL CHECK (outcome IN ('answered','not_found','declined','blocked','error','capped','busy')),
+    sources jsonb NOT NULL DEFAULT '[]',
+    model text,
+    input_tokens int NOT NULL DEFAULT 0,
+    output_tokens int NOT NULL DEFAULT 0,
+    cache_read_tokens int NOT NULL DEFAULT 0,
+    cost_usd numeric(12,6) NOT NULL DEFAULT 0,
+    ms int,
+    helpful boolean,
+    flagged boolean NOT NULL DEFAULT false,
+    review_note text,
+    reviewed_by int REFERENCES employees(id),
+    reviewed_at timestamptz,
+    created_at timestamptz NOT NULL DEFAULT now())`);
+  await pool.query(`CREATE INDEX IF NOT EXISTS assistant_log_emp_idx ON assistant_log(employee_id, created_at)`);
+  await pool.query(`CREATE INDEX IF NOT EXISTS assistant_log_created_idx ON assistant_log(created_at)`);
+  await pool.query(`INSERT INTO settings (key, value) VALUES ('assistant_enabled', 'true'), ('assistant_name', '"Ledger"'), ('assistant_cap', '20'), ('assistant_model', '"claude-haiku-5-5"') ON CONFLICT DO NOTHING`);
 }
 
 if (require.main === module) {
