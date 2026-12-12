@@ -211,6 +211,9 @@ async function migrate() {
     updated_by int REFERENCES employees(id),
     updated_at timestamptz NOT NULL DEFAULT now(),
     UNIQUE (section, title))`);
+  // Knowledge games (Dec 12 2026): Who to Call scenarios, match sets (Name That Branch, Product Match), timelines.
+  await pool.query(`ALTER TABLE content_items DROP CONSTRAINT IF EXISTS content_items_kind_check`);
+  await pool.query(`ALTER TABLE content_items ADD CONSTRAINT content_items_kind_check CHECK (kind IN ('question','word','category_set','fact','photo_set','scenario','match_set','timeline'))`);
   await pool.query(`ALTER TABLE content_items ADD COLUMN IF NOT EXISTS the601_id int REFERENCES the601_items(id) ON DELETE SET NULL`);
   await require('../src/the601').seed(pool);
   await require('../src/the601-games').seed(pool);
