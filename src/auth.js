@@ -143,6 +143,8 @@ const can = (user, perm) => {
     'roster.import': [],
     'data.import': [],          // real-data import tools and clearing sample data: Administrators only
     'photos.manage': ['mkt'],   // event photo albums: Marketing and Administrators
+    'content.manage': ['mkt', 'ccm'],  // Content library for games: Marketing and the Culture Committee
+    'content.review': ['comp'],        // Compliance marks product and money items reviewed
     'roles.assign': [],
     'settings.edit': []
   }[perm] || [];

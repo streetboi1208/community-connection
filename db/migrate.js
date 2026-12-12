@@ -149,6 +149,35 @@ async function migrate() {
     jpg bytea NOT NULL,
     updated_by int REFERENCES employees(id),
     updated_at timestamptz NOT NULL DEFAULT now())`);
+  // Content library (Dec 12 2026): what games draw from. See src/content.js for the rules.
+  await pool.query(`CREATE TABLE IF NOT EXISTS content_items (
+    id serial PRIMARY KEY,
+    kind text NOT NULL CHECK (kind IN ('question','word','category_set','fact','photo_set')),
+    key text NOT NULL,
+    title text NOT NULL,
+    data jsonb NOT NULL DEFAULT '{}',
+    topic text NOT NULL,
+    market_id int REFERENCES markets(id),
+    source text,
+    owner text,
+    needs_compliance boolean NOT NULL DEFAULT false,
+    reviewed_by int REFERENCES employees(id),
+    reviewed_at timestamptz,
+    review_note text,
+    review_date date,
+    expires_on date,
+    status text NOT NULL DEFAULT 'active' CHECK (status IN ('draft','active','retired')),
+    consent_by int REFERENCES employees(id),
+    consent_at timestamptz,
+    created_by int REFERENCES employees(id),
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_by int REFERENCES employees(id),
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    UNIQUE (kind, key))`);
+  await pool.query(`CREATE INDEX IF NOT EXISTS content_items_kind_idx ON content_items(kind, status)`);
+  // Daily puzzles: one counted play per person per day.
+  await pool.query(`ALTER TABLE game_plays ADD COLUMN IF NOT EXISTS day date`);
+  await pool.query(`CREATE INDEX IF NOT EXISTS game_plays_day_idx ON game_plays(day, game) WHERE day IS NOT NULL`);
   await pool.query(`INSERT INTO settings (key, value) VALUES ('featured_game', '"auto"') ON CONFLICT DO NOTHING`);
   await pool.query(`INSERT INTO settings (key, value) VALUES ('profile_check_months', '12') ON CONFLICT DO NOTHING`);
   await pool.query(`INSERT INTO markets (name) VALUES ('Permian Basin'),('Lubbock'),('Dallas') ON CONFLICT DO NOTHING`);

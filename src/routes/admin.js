@@ -396,6 +396,10 @@ r.get('/summary', async (req, res) => {
   if (A.can(req.user, 'people.edit')) {
     out.profiles = (await one(`SELECT count(*)::int AS n FROM profile_requests r JOIN employees e ON e.id=r.employee_id WHERE r.status='pending' AND ($1::int IS NULL OR e.market_id=$1)`, [m])).n;
   }
+  // Compliance: Content library items waiting for review before games can use them.
+  if (A.can(req.user, 'content.review') && !req.user.roles.includes('admin')) {
+    out.content = (await one(`SELECT count(*)::int AS n FROM content_items WHERE needs_compliance AND reviewed_at IS NULL AND review_note IS NULL AND status <> 'retired'`)).n;
+  }
   if (A.can(req.user, 'reports.hours')) {
     const t = today(), month = t.slice(0, 7) + '-01', year = t.slice(0, 4) + '-01-01';
     const mo = await one(`SELECT COALESCE(sum(h.minutes),0)::int AS min, count(DISTINCT h.employee_id)::int AS people

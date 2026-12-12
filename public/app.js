@@ -169,7 +169,8 @@
     [/^#\/admin$/, vAdminHome], [/^#\/admin\/opps$/, vAdminOpps], [/^#\/admin\/opp\/(new|\d+)$/, vAdminOppEdit],
     [/^#\/admin\/roster\/(\d+)$/, vAdminRoster], [/^#\/admin\/approvals$/, vApprovals], [/^#\/admin\/people$/, vPeople],
     [/^#\/admin\/person\/(\d+)$/, vPerson], [/^#\/admin\/import(?:\/([a-z]+))?$/, vImport], [/^#\/admin\/album\/(\d+)$/, vAlbum], [/^#\/admin\/reports$/, vReports], [/^#\/admin\/reports\/build$/, vBuilder],
-    [/^#\/admin\/settings$/, vSettings]
+    [/^#\/admin\/settings$/, vSettings], [/^#\/admin\/content$/, vContent], [/^#\/admin\/content\/import$/, vContentImport], [/^#\/admin\/content\/guide$/, vContentGuide],
+    [/^#\/admin\/content\/(new-[a-z_]+|\d+)$/, vContentEdit]
   ];
   async function route() {
     const hash = location.hash || '#/';
@@ -278,10 +279,17 @@
         <a class="xtk" href="#/opp/${nx.id}">${stub(nx.date)}<div class="xbd"><span class="xorg">${esc(nx.nonprofit || 'Community National Bank')}</span><h3>${esc(nx.title)}</h3>
           <span class="xmeta">${I.clock}${fmtT(nx.start_time)}${nx.end_time ? ' to ' + fmtT(nx.end_time) : ''}</span><span class="xmeta">${I.pin}${esc(nx.location)}</span>
           <span class="xtags"><span class="xchip n">${I.check}You're signed up</span></span></div></a></section>` : ''}
-      ${g ? `<section class="xsec"><div class="xsh"><h2>Game of the week</h2><a href="#/play">All games</a></div>${gameStrip(g)}</section>` : ''}
+      ${g ? `<section class="xsec"><div class="xsh"><h2>Game of the week</h2><a href="#/play">All games</a></div>${gameStrip(g)}${dailyLine(g)}</section>` : ''}
       <section class="xsec"><div class="xsh"><h2>Explore</h2><a href="#/more">See everything</a></div>
         <div class="xgrid4">${EXPLORE.map(([v, l, icn]) => `<a href="/preview?view=${v}">${I[icn]}<span>${l}</span></a>`).join('')}</div>
         <p class="xnote">Explore opens the full preview: sample data, nothing is saved.</p></section>`;
+  }
+  // One line on Home for the daily puzzles, so Home still shows only one featured game.
+  function dailyLine(g) {
+    if (!g.daily || !g.daily.length) return '';
+    const doneN = g.daily.filter(d => d.today != null).length;
+    const next = g.daily.find(d => d.today == null);
+    return `<a class="mrow xdaily" href="${next ? '#/play/' + next.key : '#/play'}">${gameArt(next ? next.key : g.daily[0].key)}<span class="grow"><b>Today's puzzles</b><small>${doneN === g.daily.length ? 'All done for today. New puzzles tomorrow.' : `${doneN} of ${g.daily.length} done${next ? `. Up next: ${esc(next.title)}` : ''}`}</small></span>${I.right}</a>`;
   }
   const EXPLORE = [['events', 'Events', 'ticket'], ['training', 'Training', 'book'], ['rewards', 'Rewards', 'gift'], ['gallery', 'Photos', 'camera']];
   function gameStrip(g) {
@@ -293,7 +301,9 @@
 
   // ================= games =================
   const GART = { quiz: '?', scramble: '<span>A</span><span>B</span><span>C</span>', match: '<i></i><i></i>',
-    sunrush: '<b class="gsun"></b>', stack: '<i></i><i></i><i></i>', scam: '<span class="gx">✕</span><span class="gok">✓</span>', wordhunt: '<span>W</span><span class="hl">O</span><span>R</span><span>D</span>' };
+    sunrush: '<b class="gsun"></b>', stack: '<i></i><i></i><i></i>', scam: '<span class="gx">✕</span><span class="gok">✓</span>', wordhunt: '<span>W</span><span class="hl">O</span><span>R</span><span>D</span>',
+    sunword: '<span class="n">S</span><span class="s">U</span><span>N</span>', huddle: '<i></i><i></i><i></i><i></i>', spokes: '<b class="gsun"></b><em>A</em>',
+    crosstown: '<span>C</span><span class="x"></span><span>R</span><span>O</span>', sixsquare: '<span>3</span><span>6</span><span>1</span><span>4</span>', trail: '<svg viewBox="0 0 40 40"><path d="M4 20H20V36M20 20V4H36"/></svg>' };
   const gameArt = key => `<div class="gart gart-${key}" aria-hidden="true">${GART[key] || ''}</div>`;
   const weekLabel = ([a, b]) => `${fmtDate(a, { month: 'short', day: 'numeric' })} – ${fmtDate(b, { month: 'short', day: 'numeric' })}`;
   function featuredCard(g) {
@@ -307,8 +317,12 @@
   }
   async function vPlay() {
     const g = await get('/games');
-    main.innerHTML = band(`<h1>Play</h1><p>A new game every Monday. Scores are just for bragging rights.</p>`)
-      + featuredCard(g)
+    const dn = g.daily.filter(d => d.today != null).length;
+    main.innerHTML = band(`<h1>Play</h1><p>New puzzles every morning and a new featured game every Monday. Scores are just for bragging rights.</p>`)
+      + `<section class="xsec"><div class="xsh"><h2>Today's puzzles</h2><span class="muted">${dn} of ${g.daily.length} done</span></div>
+        <div class="xdgrid">${g.daily.map(d => `<a href="#/play/${d.key}" class="${d.today != null ? 'done' : ''}">${gameArt(d.key)}<span class="xtx"><b>${esc(d.title)}</b><small>${d.today != null ? `${I.check}Done: ${d.today} points` : `About ${d.minutes} min`}</small>${d.players ? `<small>${d.players} teammate${d.players > 1 ? 's' : ''} played today</small>` : ''}</span></a>`).join('')}</div>
+        <p class="xnote">Everyone gets the same puzzles each day. Your first finish counts.</p></section>`
+      + `<section class="xsec"><div class="xsh"><h2>Game of the week</h2></div>${featuredCard(g)}</section>`
       + (g.board.length ? `<section class="xsec"><div class="xsh"><h2>This week's top ${g.board.length === 1 ? 'score' : g.board.length}</h2></div><div class="xlist xboard"><ol>${g.board.map((b, i) => `<li ${b.me ? 'class="me"' : ''}><span class="xrk">${i + 1}</span>${b.me ? 'You' : esc(b.name)}<span class="xsc">${b.score}</span></li>`).join('')}</ol></div></section>` : '')
       + `<section class="xsec"><div class="xsh"><h2>Game library</h2></div><div class="xlist">${g.games.map(x => `<a href="#/play/${x.key}">${gameArt(x.key)}<span class="xtx"><b>${esc(x.title)}${x.key === g.featured ? ' <span class="xchip ro" style="margin-left:4px">This week</span>' : ''}</b><small>${esc(x.blurb)}</small>${g.mine[x.key] ? `<small>Your best this week: ${g.mine[x.key].best}</small>` : ''}</span>${chev()}</a>`).join('')}</div></section>`
       + (g.preview.length ? `<section class="xsec"><div class="xlist"><details><summary><span class="xtx"><b>${g.preview.length} more game${g.preview.length > 1 ? 's' : ''} on the way</b><small>${g.preview.map(x => esc(x.title)).join(', ')}</small></span><span class="xtag">Preview</span>${chev()}</summary>
@@ -316,19 +330,217 @@
         <p class="xnote">Preview games use sample data and don't save scores yet.</p></section>` : '');
   }
   async function vGame(key) {
-    const g = await get('/games');
-    const meta = g.games.find(x => x.key === key);
+    const [g, ctx] = await Promise.all([get('/games'), get(`/games/${key}/today`).catch(() => ({}))]);
+    const meta = g.games.concat(g.daily || []).find(x => x.key === key);
     if (!meta || !window.CC_GAMES[key]) return go('#/play');
-    main.innerHTML = `<a class="back" href="#/play">${I.left}All games</a><section class="panel gpanel"><div class="ghead">${gameArt(key)}<div><h1>${esc(meta.title)}</h1><p class="muted">${esc(meta.blurb)}</p></div></div><div id="groot" class="groot"></div></section>`;
+    const daily = (g.daily || []).some(x => x.key === key);
+    main.innerHTML = `<a class="back" href="#/play">${I.left}All games</a><section class="panel gpanel"><div class="ghead">${gameArt(key)}<div><h1>${esc(meta.title)}</h1><p class="muted">${esc(daily ? `${fmtDate(ctx.day, { weekday: 'long', month: 'long', day: 'numeric' })}. ${meta.blurb}` : meta.blurb)}</p></div></div><div id="groot" class="groot"></div></section>`;
     const root = $('#groot');
+    const fact = () => (ctx.fact ? `<aside class="gfact"><b>Did you know?</b> ${esc(ctx.fact.text)}${ctx.fact.link ? ` <a href="${esc(ctx.fact.link)}" target="_blank" rel="noopener">Learn more</a>` : ''}</aside>` : '');
+    const nextDaily = () => { const n = (g.daily || []).find(x => x.key !== key && x.today == null); return n ? `<a class="btn red" href="#/play/${n.key}">Next: ${esc(n.title)}</a>` : ''; };
+    // Daily puzzles count once: after your first finish, show today's result.
+    if (daily && ctx.played != null) {
+      root.innerHTML = `<div class="gdone" tabindex="-1"><div class="gscore"><b>${ctx.played}</b><span>points today</span></div><p><b>You've finished today's ${esc(meta.title)}.</b><br><span class="muted">A new puzzle is ready tomorrow morning.</span></p>${fact()}
+        <div class="btnrow">${nextDaily()}<a class="btn ghost" href="#/play">All games</a></div></div>`;
+      return;
+    }
     window.CC_GAMES[key](root, async (score, detail) => {
-      let best = score;
-      try { best = (await api('POST', `/games/${key}/play`, { score })).best; } catch (err) { toast(err.message); }
-      root.innerHTML = `<div class="gdone" tabindex="-1"><div class="gscore"><b>${score}</b><span>points</span></div><p><b>${esc(detail)}</b><br><span class="muted">Your best this week: ${best}</span></p>
-        <div class="btnrow"><button class="btn red" id="gAgain">Play again</button><a class="btn ghost" href="#/play">All games</a></div></div>`;
+      let r = { best: score };
+      try { r = await api('POST', `/games/${key}/play`, { score }); } catch (err) { toast(err.message); }
+      if (daily) { const d = g.daily.find(x => x.key === key); if (d) d.today = r.best; }
+      root.innerHTML = `<div class="gdone" tabindex="-1"><div class="gscore"><b>${score}</b><span>points</span></div><p><b>${esc(detail)}</b><br><span class="muted">${daily ? (r.players > 1 ? `${r.players} teammates have played today.` : 'You\'re one of the first to play today.') : `Your best this week: ${r.best}`}</span></p>${daily ? fact() : ''}
+        <div class="btnrow">${daily ? nextDaily() : '<button class="btn red" id="gAgain">Play again</button>'}<a class="btn ghost" href="#/play">All games</a></div></div>`;
       root.querySelector('.gdone').focus();
-      $('#gAgain').addEventListener('click', () => vGame(key));
+      if ($('#gAgain')) $('#gAgain').addEventListener('click', () => vGame(key));
+    }, ctx);
+  }
+
+  // ================= content library (games) =================
+  // What the games draw from. Marketing, the Culture Committee and Administrators add; Compliance reviews.
+  const CK_ICON = { question: 'book', word: 'list', category_set: 'grid', fact: 'star', photo_set: 'camera' };
+  let CMETA = null;
+  const cmeta = async () => (CMETA ||= await get('/admin/content/meta'));
+  const S_CF = { kind: '', status: '', topic: '', attention: false, q: '' };
+  function contentPills(c) {
+    const live = c.live ? '<span class="pill ok">In games</span>' : c.status === 'draft' ? '<span class="pill">Draft</span>' : c.status === 'retired' ? '<span class="pill">Retired</span>' : '<span class="pill warn">Not in games</span>';
+    return live + (c.needs_compliance ? (c.reviewed_at ? '<span class="pill ok">Compliance reviewed</span>' : `<span class="pill warn">${c.review_note ? 'Compliance asked for changes' : 'Waiting on Compliance'}</span>`) : '')
+      + c.attention.filter(a => a !== 'Waiting on Compliance').map(a => `<span class="pill ${/Expired|overdue|release/.test(a) ? 'bad' : 'warn'}">${esc(a)}</span>`).join('');
+  }
+  async function vContent() {
+    const m = await cmeta();
+    const qs = new URLSearchParams(Object.entries({ kind: S_CF.kind, status: S_CF.status, topic: S_CF.topic, attention: S_CF.attention ? '1' : '', q: S_CF.q }).filter(([, v]) => v)).toString();
+    const { rows, counts } = await get('/admin/content' + (qs ? '?' + qs : ''));
+    const chip = (k, l, n) => `<button class="chip" data-kind="${k}" aria-pressed="${S_CF.kind === k}">${esc(l)}${n != null ? ` <span class="muted">${n}</span>` : ''}</button>`;
+    main.innerHTML = `<a class="back" href="#/admin">${I.left}Your tools</a>`
+      + band(`<h1>Content library</h1><p>The questions, words, category sets, facts and photos our games use. A game only uses an item that is active, has a source, isn't expired, and has Compliance's OK when it talks about products, rates, fees or deposit insurance.</p>
+        <div class="xstrip"><div><b>${counts.live}</b><small>in games now</small></div><div><b>${counts.attention}</b><small>need attention</small></div><div><b>${counts.compliance}</b><small>waiting on Compliance</small></div></div>`)
+      + `<div class="btnrow cl-actions">${m.canManage ? `<label class="sr" for="clAdd">Add an item</label><select class="input" id="clAdd" style="width:auto"><option value="">+ Add an item…</option>${Object.entries(m.kinds).map(([k, v]) => `<option value="${k}">${esc(v.label)}</option>`).join('')}</select>
+          <a class="btn ghost" href="#/admin/content/import">Import a spreadsheet</a>` : ''}<a class="btn ghost" href="#/admin/content/guide">${I.book}Who gathers what</a></div>
+        <div class="toolbar" role="group" aria-label="Filter by type">${chip('', 'All', counts.all)}${Object.entries(m.kinds).map(([k, v]) => chip(k, v.plural, counts[k])).join('')}</div>
+        <div class="toolbar cl-filters"><button class="chip ${counts.attention ? 'warnchip' : ''}" id="clAtt" aria-pressed="${S_CF.attention}">Needs attention <span class="muted">${counts.attention}</span></button>
+          <label class="sr" for="clSt">Status</label><select class="input" id="clSt"><option value="">Any status</option>${m.statuses.map(x => `<option ${S_CF.status === x ? 'selected' : ''} value="${x}">${x[0].toUpperCase() + x.slice(1)}</option>`).join('')}</select>
+          <label class="sr" for="clTp">Topic</label><select class="input" id="clTp"><option value="">Any topic</option>${Object.entries(m.topics).map(([k, v]) => `<option ${S_CF.topic === k ? 'selected' : ''} value="${k}">${esc(v.label)}</option>`).join('')}</select>
+          <form id="clQf" role="search" style="flex:1;min-width:180px"><label class="sr" for="clQ">Search</label><input class="input" id="clQ" type="search" placeholder="Search text, source or owner" value="${esc(S_CF.q)}"></form></div>
+        <div class="xlist cl-list">${rows.map(c => `<a href="#/admin/content/${c.id}">${ic(CK_ICON[c.kind])}<span class="xtx"><b>${esc(c.title)}</b><small>${esc(m.kinds[c.kind].label)} · ${esc((m.topics[c.topic] || {}).label || c.topic)}${c.market ? ' · ' + esc(c.market) : ''} · Owner: ${esc(c.owner || 'none')} · Review by ${fmtDate(c.review_date, { month: 'short', day: 'numeric', year: 'numeric' })}</small><span class="cl-pills">${contentPills(c)}</span></span>${chev()}</a>`).join('')
+          || `<div class="cl-empty"><span class="xtx"><b>${counts.all ? 'Nothing matches these filters.' : 'The library is empty.'}</b><small>${counts.all ? 'Try another filter.' : 'Start with a spreadsheet: download a template under "Import a spreadsheet", fill it in, and import it. Until then, games use their built-in puzzles.'}</small></span></div>`}</div>`;
+    main.querySelectorAll('[data-kind]').forEach(b => b.addEventListener('click', () => { S_CF.kind = b.dataset.kind; vContent(); }));
+    $('#clAtt').addEventListener('click', () => { S_CF.attention = !S_CF.attention; vContent(); });
+    $('#clSt').addEventListener('change', e => { S_CF.status = e.target.value; vContent(); });
+    $('#clTp').addEventListener('change', e => { S_CF.topic = e.target.value; vContent(); });
+    $('#clQf').addEventListener('submit', e => { e.preventDefault(); S_CF.q = $('#clQ').value.trim(); vContent(); });
+    if ($('#clAdd')) $('#clAdd').addEventListener('change', e => { if (e.target.value) go('#/admin/content/new-' + e.target.value); });
+  }
+
+  async function vContentEdit(which) {
+    const m = await cmeta();
+    const isNew = which.startsWith('new-');
+    const c = isNew ? { kind: which.slice(4), data: {}, topic: '', status: 'active', attention: [] } : (await get('/admin/content/' + which)).item;
+    if (!m.kinds[c.kind]) return go('#/admin/content');
+    const K = m.kinds[c.kind], d = c.data || {}, ro = !m.canManage ? 'disabled' : '';
+    const f = (id, label, val, o = {}) => `<div class="field ${o.wide ? 'span2' : ''}"><label for="${id}">${label}</label>${o.area ? `<textarea class="input" id="${id}" name="${id}" rows="${o.rows || 2}" maxlength="${o.max || 300}" ${o.req ? 'required' : ''} ${ro}>${esc(val || '')}</textarea>` : `<input class="input" id="${id}" name="${id}" value="${esc(val || '')}" maxlength="${o.max || 200}" ${o.req ? 'required' : ''} ${o.type ? `type="${o.type}"` : ''} ${o.ph ? `placeholder="${esc(o.ph)}"` : ''} ${ro}>`}${o.help ? `<small>${o.help}</small>` : ''}</div>`;
+    let body = '';
+    if (c.kind === 'question') body = f('question', 'Question', d.question, { area: 1, req: 1, wide: 1 }) + f('answer', 'Correct answer', d.answer, { req: 1, max: 150 })
+      + [0, 1, 2].map(i => f('wrong' + (i + 1), `Wrong answer ${i + 1}`, (d.wrong || [])[i], { req: 1, max: 150 })).join('') + f('explanation', 'Why it\'s right (shown after answering)', d.explanation, { area: 1, wide: 1 });
+    if (c.kind === 'word') body = f('word', 'Word', d.word, { req: 1, max: 12, help: 'Letters only, 3 to 12. Five-letter words can be a Sunword answer.' }) + f('clue', 'Clue', d.clue, { max: 120, help: 'Needed for Crosstown and Word Scramble. Keep it short and fair.' });
+    if (c.kind === 'category_set') body = f('title', 'Name for this set (optional)', c.title !== (d.groups || []).map(g => g.name).join(' · ') ? c.title : '', { max: 80, wide: 1 })
+      + [1, 2, 3, 4].map(n => { const g = (d.groups || [])[n - 1] || {}; return f(`g${n}_name`, `Group ${n}: what they share`, g.name, { req: 1, max: 40 }) + f(`g${n}_words`, `Group ${n}: four words, separated by commas`, (g.words || []).join(', '), { req: 1, max: 80 }); }).join('')
+      + '<p class="muted span2" style="margin:0">Group 1 should be the easiest and group 4 the trickiest. A word that seems to fit two groups makes it fun, but each word must belong to only one.</p>';
+    if (c.kind === 'fact') body = f('fact', 'Fact', d.fact, { area: 1, req: 1, wide: 1, help: 'One or two sentences, true today. Add an expiry date if it will go stale (a count, a year, a person\'s title).' }) + f('link', 'Link to learn more (optional)', d.link, { type: 'url', ph: 'https://', wide: 1 });
+    if (c.kind === 'photo_set') body = f('title', 'Name', c.title, { req: 1, max: 80, help: 'Shown to players, for example "Holiday Meal Delivery 2026".' })
+      + `<div class="field"><label for="album_id">Event photo album</label><select class="input" id="album_id" name="album_id" ${ro}><option value="">Loading…</option></select><small>Only published albums are listed. To add new photos, use <a href="#/admin/import/photos">Event photos</a> first.</small></div>
+        <div class="span2" id="psPhotos"></div>
+        <label class="toggle span2"><input type="checkbox" id="faces" ${d.faces === false ? '' : 'checked'} ${ro}><span class="sw"></span><small>People's faces can be recognized in these photos</small></label>
+        <label class="toggle span2"><input type="checkbox" id="consent" ${c.consent_at ? 'checked' : ''} ${ro}><span class="sw"></span><small>I confirm everyone recognizable agreed to their photo being used: employees through their photo release, and guests, children or other non-employees through a signed release. No customers, screens or documents appear.</small></label>
+        ${c.consent_at ? `<small class="muted span2">Release confirmed by ${esc(c.consent_by_name || 'an admin')} on ${fmtDate(String(c.consent_at).slice(0, 10), { month: 'short', day: 'numeric', year: 'numeric' })}.</small>` : ''}`;
+    const topicSel = `<div class="field"><label for="topic">Topic</label><select class="input" id="topic" name="topic" required ${ro}><option value="">Choose…</option>${Object.entries(m.topics).map(([k, v]) => `<option value="${k}" ${c.topic === k ? 'selected' : ''}>${esc(v.label)}</option>`).join('')}</select><small id="topicHelp"></small></div>`;
+    const comp = c.needs_compliance ? (c.reviewed_at ? `<div class="note ok"><b>Compliance reviewed</b> by ${esc(c.reviewed_by_name || 'Compliance')} on ${fmtDate(String(c.reviewed_at).slice(0, 10), { month: 'short', day: 'numeric', year: 'numeric' })}.${c.review_note ? ' Note: ' + esc(c.review_note) : ''} Changing the wording sends it back for review.</div>`
+      : `<div class="note warn"><b>${c.review_note ? 'Compliance asked for changes.' : 'Waiting on Compliance.'}</b> ${c.review_note ? esc(c.review_note) : 'This item mentions products, rates, fees, credit or deposit insurance, so it stays out of games until Compliance reviews it.'}</div>`)
+      : (isNew ? '<p class="muted" style="margin:0">Items about products, money, rates, fees, credit or deposit insurance go to Compliance automatically when you save.</p>' : '');
+    main.innerHTML = `<a class="back" href="#/admin/content">${I.left}Content library</a><h1>${isNew ? 'New ' + esc(K.label.toLowerCase()) : esc(K.label)}</h1>
+      <p class="muted" style="margin:0">Used by: ${esc(K.usedBy)}.</p>
+      ${!isNew ? `<div class="cl-pills">${contentPills(c)}</div>` : ''}
+      <form class="panel formgrid cl-form" id="clf" style="max-width:980px" novalidate>
+        <h2 class="span2">Content</h2>${body}
+        <h2 class="span2">Where it came from and who keeps it current</h2>
+        ${topicSel}
+        <div class="field"><label for="market_id">Market</label><select class="input" id="market_id" name="market_id" ${ro}><option value="">All markets</option>${m.markets.map(x => `<option value="${x.id}" ${c.market_id === x.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></div>
+        ${f('source', 'Source', c.source, { req: 1, max: 300, wide: 1, help: 'Where this came from, so someone can check it later. For example: "HR new-hire packet, 2026" or "Lubbock market president, Dec 2026".' })}
+        ${f('owner', 'Owner', c.owner, { max: 120, help: 'The team or person who keeps it accurate.' })}
+        <div class="field"><label for="status">Status</label><select class="input" id="status" name="status" ${ro}>${m.statuses.map(x => `<option value="${x}" ${c.status === x ? 'selected' : ''}>${({ draft: 'Draft (not in games)', active: 'Active', retired: 'Retired (kept for the record)' })[x]}</option>`).join('')}</select></div>
+        ${f('review_date', 'Review by', c.review_date ? String(c.review_date).slice(0, 10) : '', { type: 'date', help: 'Leave blank for the default: 6 months for products and money, 12 months for everything else.' })}
+        ${f('expires_on', 'Expires on (optional)', c.expires_on ? String(c.expires_on).slice(0, 10) : '', { type: 'date', help: 'After this date, games stop using it automatically.' })}
+        <h2 class="span2">Compliance</h2><div class="span2">${comp}</div>
+        ${m.canManage ? `<label class="toggle span2"><input type="checkbox" id="stc"><span class="sw"></span><small>Send to Compliance for review even if it isn't flagged</small></label>` : ''}
+        <p class="err span2" id="clErr" hidden></p>
+        ${m.canManage ? `<div class="btnrow span2"><button class="btn red" type="submit">Save</button><a class="btn ghost" href="#/admin/content">Cancel</a>${!isNew ? `<button class="btn ghost" type="button" id="clDel">Delete</button>` : ''}</div>` : ''}
+      </form>
+      ${!isNew && m.canReview && c.needs_compliance ? `<div class="panel" style="max-width:980px"><h2>Compliance review</h2><div class="field"><label for="rvNote">Note (required to ask for changes)</label><textarea class="input" id="rvNote" rows="2" maxlength="500"></textarea></div>
+        <div class="btnrow"><button class="btn red" id="rvOk">Approve for games</button><button class="btn ghost" id="rvNo">Ask for changes</button></div></div>` : ''}
+      ${!isNew && !m.canReview && !c.needs_compliance ? '' : ''}`;
+    const tp = () => { const t = m.topics[$('#topic').value]; $('#topicHelp').textContent = t ? `Usually owned by ${t.owner}.` : ''; if (t && !$('#owner').value && m.canManage) $('#owner').value = t.owner; };
+    $('#topic').addEventListener('change', tp); tp();
+    if (c.kind === 'photo_set') {
+      const sel = new Set(d.photo_ids || []);
+      const albums = m.canManage ? (await get('/admin/content/albums')).rows : [];
+      $('#album_id').innerHTML = `<option value="">Choose an album…</option>${albums.map(a => `<option value="${a.id}" ${d.album_id === a.id ? 'selected' : ''}>${esc(a.title)}${a.event_date ? ' (' + fmtDate(a.event_date, { month: 'short', year: 'numeric' }) + ')' : ''}, ${a.photos} photos</option>`).join('')}`;
+      const showPhotos = async () => {
+        const id = $('#album_id').value; const el = $('#psPhotos');
+        if (!id) { el.innerHTML = albums.length ? '' : '<div class="note warn">No published albums yet. Import and publish event photos first.</div>'; return; }
+        const { rows } = await get(`/admin/content/albums/${id}/photos`);
+        const count = () => { $('#psCount').textContent = `${sel.size} picked${sel.size < 8 ? ` (pick at least 8)` : ''}`; };
+        el.innerHTML = `<div class="btnrow" style="justify-content:space-between"><b id="psCount"></b><span><button class="btn sm ghost" type="button" id="psAll">Pick all</button> <button class="btn sm ghost" type="button" id="psNone">Clear</button></span></div>
+          <p class="muted" style="margin:4px 0 8px">Pick clear, cheerful photos that look different from each other. Skip anything with customers, children without a release, or screens and paperwork.</p>
+          <div class="thumbs pick">${rows.map(p => `<label><input type="checkbox" value="${p.id}" ${sel.has(p.id) ? 'checked' : ''}><img alt="Photo ${p.id}" src="/api/photos/${p.id}?size=t" loading="lazy"></label>`).join('')}</div>`;
+        el.querySelectorAll('.thumbs input').forEach(i => i.addEventListener('change', () => { i.checked ? sel.add(Number(i.value)) : sel.delete(Number(i.value)); count(); }));
+        $('#psAll').addEventListener('click', () => { el.querySelectorAll('.thumbs input').forEach(i => { i.checked = true; sel.add(Number(i.value)); }); count(); });
+        $('#psNone').addEventListener('click', () => { el.querySelectorAll('.thumbs input').forEach(i => { i.checked = false; }); sel.clear(); count(); });
+        count();
+      };
+      $('#album_id').addEventListener('change', () => { sel.clear(); showPhotos(); });
+      showPhotos();
+      $('#clf').photoSel = sel;
+    }
+    if (m.canManage) $('#clf').addEventListener('submit', async e => {
+      e.preventDefault();
+      const body = { ...formData(e.target), kind: c.kind, send_to_compliance: $('#stc') && $('#stc').checked };
+      if (c.kind === 'photo_set') { body.photo_ids = [...e.target.photoSel]; body.faces = $('#faces').checked; body.consent = $('#consent').checked; if (!body.source) body.source = 'Event photo album: ' + ($('#album_id').selectedOptions[0] || {}).textContent; }
+      try {
+        const r = await api(isNew ? 'POST' : 'PUT', isNew ? '/admin/content' : '/admin/content/' + which, body);
+        toast(r.reviewCleared ? 'Saved. The wording changed, so it went back to Compliance.' : 'Saved.');
+        go('#/admin/content');
+      } catch (err) { showErr($('#clErr'), err); $('#clErr').scrollIntoView({ block: 'center' }); }
     });
+    if ($('#clDel')) $('#clDel').addEventListener('click', async () => {
+      if (!await ask('Delete this item? To keep a record instead, set its status to Retired.', { yes: 'Delete' })) return;
+      await api('DELETE', '/admin/content/' + which); toast('Deleted.'); go('#/admin/content');
+    });
+    const review = async decision => { try { await api('POST', `/admin/content/${which}/review`, { decision, note: $('#rvNote').value }); toast(decision === 'ok' ? 'Approved for games.' : 'Sent back with your note.'); vContentEdit(which); } catch (err) { toast(err.message); } };
+    if ($('#rvOk')) { $('#rvOk').addEventListener('click', () => review('ok')); $('#rvNo').addEventListener('click', () => review('changes')); }
+  }
+
+  async function vContentImport() {
+    const m = await cmeta();
+    if (!m.canManage) return go('#/admin/content');
+    const kinds = Object.entries(m.kinds).filter(([k]) => k !== 'photo_set');
+    main.innerHTML = `<a class="back" href="#/admin/content">${I.left}Content library</a><h1>Import a spreadsheet</h1>
+      <div class="panel" style="max-width:980px">
+        <p style="margin:0">One type of content per file. Download the template, replace the example rows with real content, and save it as CSV or Excel. Every row needs a topic and a source.</p>
+        <div class="field"><label for="ik">What's in the file?</label><select class="input" id="ik">${kinds.map(([k, v]) => `<option value="${k}">${esc(v.plural)}</option>`).join('')}</select></div>
+        <div class="btnrow">${kinds.map(([k, v]) => `<button class="btn sm ghost" data-tpl="${k}">${I.download}${esc(v.plural)} template</button>`).join('')}</div>
+        <div class="field"><label for="impf">Excel (.xlsx) or CSV file</label><input class="input" type="file" id="impf" accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"></div>
+        <label class="toggle"><input type="checkbox" id="idr"><span class="sw"></span><small>Import as drafts, so someone can look them over before games use them</small></label>
+        <div class="btnrow"><button class="btn ghost" id="ichk" disabled>Check file</button><button class="btn red" id="igo" disabled>Import</button></div>
+        <div id="iout" aria-live="polite"></div>
+        <small class="muted">Topics: ${Object.entries(m.topics).map(([k, v]) => `<code>${k}</code> (${esc(v.label)})`).join(', ')}. Dates as YYYY-MM-DD. Rows already in the library are skipped.</small></div>`;
+    let file = null;
+    main.querySelectorAll('[data-tpl]').forEach(b => b.addEventListener('click', () => download(`/admin/content/templates/${b.dataset.tpl}`, `content-${b.dataset.tpl.replace('_', '-')}-template.csv`)));
+    const reset = () => { $('#igo').disabled = true; $('#iout').innerHTML = ''; };
+    $('#ik').addEventListener('change', reset); $('#idr').addEventListener('change', reset);
+    $('#impf').addEventListener('change', async e => {
+      const fl = e.target.files[0]; reset(); if (!fl) return;
+      if (fl.size > 8 * 1024 * 1024) { file = null; return toast('That file is over 8 MB. Split it into smaller files.'); }
+      file = { name: fl.name, data: await fileB64(fl) }; $('#ichk').disabled = false;
+    });
+    const run = async commit => {
+      const btn = commit ? $('#igo') : $('#ichk'); btn.disabled = true;
+      try {
+        const r = await api('POST', '/admin/content/import', { kind: $('#ik').value, file, commit, drafts: $('#idr').checked });
+        const s = r.summary;
+        $('#iout').innerHTML = `<div class="note ${s.errorCount ? 'warn' : 'ok'}"><b>${commit && r.committed ? `Imported ${s.valid} item${s.valid === 1 ? '' : 's'}.` : `${s.valid} of ${s.rows} rows are ready to import.`}</b>
+          ${s.duplicates ? ` ${s.duplicates} already in the library (skipped).` : ''}${s.compliance ? ` ${s.compliance} will wait for Compliance review before games use them.` : ''}${s.errorCount ? ` ${s.errorCount} row${s.errorCount > 1 ? 's have' : ' has'} a problem and won't be imported:` : ''}</div>
+          ${s.errors.length ? `<table class="table"><thead><tr><th>Row</th><th>Problem</th></tr></thead><tbody>${s.errors.map(x => `<tr><td>${x.row}</td><td>${esc(x.problem)}</td></tr>`).join('')}</tbody></table>` : ''}`;
+        $('#igo').disabled = commit || !s.valid;
+        if (commit && r.committed) toast('Imported.');
+      } catch (err) { $('#iout').innerHTML = `<p class="err">${esc(err.message)}</p>`; }
+      if (!commit) btn.disabled = false;
+    };
+    $('#ichk').addEventListener('click', () => run(false));
+    $('#igo').addEventListener('click', async () => { if (await ask('Import these rows now?', { yes: 'Import', danger: false })) run(true); });
+  }
+
+  // Who gathers what: the standing assignments for keeping the library fresh.
+  async function vContentGuide() {
+    const m = await cmeta();
+    const ROWS = [
+      ['About CNB, history and milestones', 'HR / Employee Engagement', 'Founding story, milestones, values, leadership facts that rarely change, employee counts (with an expiry date).', 'HR records, CNB website, annual report', 'Yearly'],
+      ['Products and services', 'Marketing', 'Product of the Month questions and words, what a product does and who it helps. Never rates, fees or APYs.', 'Product sheets, training decks', 'Every 6 months, and Compliance reviews each item first'],
+      ['Money smarts and fraud awareness', 'Marketing with Compliance', 'Budgeting, saving, scam warning signs, deposit insurance basics.', 'FDIC, CFPB and FTC consumer pages, fraud training', 'Every 6 months, Compliance reviews'],
+      ['Our markets and branches', 'Each market leader', 'Branch facts, local landmarks, community partners in that market. Tag the market.', 'Market president, branch managers', 'Yearly'],
+      ['Nonprofit partners and volunteering', 'Culture Committee', 'Who our partners serve, volunteer stats (with an expiry date), event photo sets.', 'Partner websites, Community Connection reports, event albums', 'Quarterly'],
+      ['Just for fun, Texas and local', 'Culture Committee', 'Category sets for Huddle, words and clues for Crosstown, fun trivia. Keep it inclusive and work-appropriate.', 'Written by the committee; cite any outside source', 'Add a few each month'],
+      ['Photo sets', 'Marketing (event photos)', 'Pick 8 to 40 clear photos from a published album and confirm photo releases.', 'Published event albums', 'One new set a month']
+    ];
+    main.innerHTML = `<a class="back" href="#/admin/content">${I.left}Content library</a><h1>Who gathers what</h1>
+      <div class="panel" style="max-width:1080px"><p style="margin:0">Each topic has an owner who adds content and keeps it current. The Content library shows every item's source, owner and review date, and flags anything expired, overdue or waiting on Compliance under <b>Needs attention</b>. These owners are a starting point. Change them to fit your teams.</p>
+        <div class="tablewrap"><table class="table cl-guide"><thead><tr><th>Topic</th><th>Owner</th><th>What to gather</th><th>Good sources</th><th>Review</th></tr></thead><tbody>${ROWS.map(r => `<tr>${r.map((x, i) => `<td>${i === 0 ? `<b>${esc(x)}</b>` : esc(x)}</td>`).join('')}</tr>`).join('')}</tbody></table></div></div>
+      <div class="panel" style="max-width:1080px"><h2>Rules for every item</h2><ul class="cl-rules">
+        <li><b>Name a source</b> for every item, so anyone can check it later.</li>
+        <li><b>No rates, fees, APYs or promises</b> in games. Product and money items wait for Compliance before any game uses them, and an edit sends them back for review.</li>
+        <li><b>Give it a shelf life.</b> Anything with a number, a year, or a person's title gets an expiry date. Games stop using expired items on their own.</li>
+        <li><b>Photos need releases.</b> Only published albums can be used, and someone confirms that releases cover everyone recognizable before a photo set goes into Photo Match.</li>
+        <li><b>Keep it kind.</b> No customer names or account details, no inside jokes at someone's expense, nothing political or religious.</li></ul></div>
+      <div class="panel" style="max-width:1080px"><h2>How the games use it</h2><ul class="cl-rules">${Object.values(m.kinds).map(k => `<li><b>${esc(k.plural)}:</b> ${esc(k.usedBy)}.</li>`).join('')}
+        <li>Daily puzzles alternate: one day from the library, the next from the built-in sets, so there's always a mix of CNB content and just-for-fun puzzles.</li></ul></div>`;
   }
 
   // ================= more =================
@@ -677,14 +889,16 @@
       ['accounts.reset', '#/admin/people', 'key', 'Reset a password'],
       ['data.import', '#/admin/import', 'up', 'Data imports'],
       ['photos.manage', '#/admin/import/photos', 'camera', 'Event photos'],
+      ['content.manage', '#/admin/content', 'book', 'Content library'],
+      ['content.review', '#/admin/content', 'book', 'Content library'],
       ['reports.hours', '#/admin/reports', 'chart', 'Reports'],
       ['reports.hours', '#/admin/reports/build', 'doc', 'Report builder'],
       ['settings.edit', '#/admin/settings', 'gear', 'Settings and audit log']
     ].filter(t => can(t[0]) && !seen.has(t[3]) && seen.add(t[3]));
   }
-  const NEED = [['hours', 'Hours to approve'], ['profiles', 'Profile changes'], ['seats', 'Board seats']];
+  const NEED = [['hours', 'Hours to approve'], ['profiles', 'Profile changes'], ['seats', 'Board seats'], ['content', 'Content to review', '#/admin/content']];
   const waitingTotal = () => (S.sum ? NEED.reduce((a, [k]) => a + (S.sum[k] || 0), 0) : 0);
-  const needTiles = sum => { const n = NEED.filter(([k]) => sum[k] != null); return n.length ? `<div class="xneed">${n.map(([k, l]) => `<a href="#/admin/approvals" class="${sum[k] ? '' : 'zero'}"><b>${sum[k]}</b><small>${l}</small></a>`).join('')}</div>` : ''; };
+  const needTiles = sum => { const n = NEED.filter(([k]) => sum[k] != null); return n.length ? `<div class="xneed">${n.map(([k, l, href]) => `<a href="${href || '#/admin/approvals'}" class="${sum[k] ? '' : 'zero'}"><b>${sum[k]}</b><small>${l}</small></a>`).join('')}</div>` : ''; };
   // Home section for people with a role: what's waiting, then their first few tools.
   function homeTools(sum) {
     if (!hasAdmin()) return '';

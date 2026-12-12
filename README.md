@@ -41,6 +41,10 @@ npm start              # http://localhost:3000
 
 On a phone, open the site and choose **Add to Home Screen** to install it like an app.
 
+## Games and the Content library
+
+Six daily puzzles (Sunword, Huddle, Sun Spokes, Crosstown, Six Square, Trailblazer) plus the weekly game library. Games draw CNB content from the admin Content library, with source, owner, Compliance review and expiry on every item. See [docs/content-library/README.md](docs/content-library/README.md).
+
 ## Tests
 
 ```bash

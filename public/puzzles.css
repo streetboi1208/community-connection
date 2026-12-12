@@ -1,0 +1,181 @@
+/* Daily puzzles and the Content library (Dec 2026). Brand: navy, Texas Tech red, sun gold accents,
+   white and gray backgrounds. Keeps 44px targets and 16px inputs. */
+
+/* ---------- game art for the new games ---------- */
+.gart-sunword,.gart-crosstown,.gart-sixsquare{gap:4px}
+.gart-sunword{display:flex;justify-content:center;align-items:center}
+.gart-sunword span,.gart-crosstown span,.gart-sixsquare span{width:1.15em;height:1.15em;border-radius:.16em;display:grid;place-items:center;font-size:.5em;line-height:1;padding-top:.06em;box-sizing:border-box;background:#fff;color:var(--navy)}
+.gart-sunword span:first-child{background:var(--navy);color:#fff;box-shadow:inset 0 0 0 .07em #fff}
+.gart-sunword span.s{background:var(--sun);color:#1f1f1f}
+.gart-huddle{background:url(img/swoosh-soft2.png) no-repeat right -20px bottom -20px/90% auto,var(--red);display:grid;grid-template-columns:repeat(2,.9em);grid-auto-rows:.42em;gap:.12em;align-content:center;justify-content:center}
+.gart-huddle i{display:block;width:.9em;height:.42em;border-radius:.08em;background:#fff}
+.gart-huddle i:nth-child(2){background:var(--sun)}
+.gart-huddle i:nth-child(3){background:var(--navy);box-shadow:inset 0 0 0 2px #fff}
+.gart-spokes .gsun{position:absolute;width:1.3em;height:1.3em;border-radius:50%;background:var(--sun);box-shadow:0 0 0 .12em rgba(247,162,27,.35),0 0 0 .26em rgba(247,162,27,.15)}
+.gart-spokes em{position:relative;font-style:normal;color:var(--red);font-size:.7em;line-height:1}
+.gart-crosstown,.gart-sixsquare{display:grid;grid-template-columns:repeat(2,auto);justify-content:center;align-content:center}
+.gart-crosstown{background:url(img/swoosh-soft2.png) no-repeat right -20px bottom -20px/90% auto,var(--red)}
+.gart-crosstown span{color:var(--red)}
+.gart-crosstown span.x{background:var(--navy);box-shadow:inset 0 0 0 2px #fff}
+.gart-sixsquare span:nth-child(4){background:var(--sun);color:#1f1f1f}
+.gart-trail svg{width:1.2em;height:1.2em;fill:none;stroke:var(--sun);stroke-width:6;stroke-linecap:round;stroke-linejoin:round}
+
+/* ---------- Play page: today's puzzles ---------- */
+.xdgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+.xdgrid a{display:flex;flex-direction:column;background:#fff;border:1px solid var(--xline,#e2e3e5);border-radius:14px;overflow:hidden;text-decoration:none;color:var(--fg);min-height:44px}
+.xdgrid .gart{aspect-ratio:auto;height:84px;border-radius:0;font-size:2.2rem}
+.xdgrid .xtx{padding:10px 12px 12px;display:flex;flex-direction:column;gap:2px}
+.xdgrid .xtx b{font-weight:600}
+.xdgrid .xtx small{color:var(--xmut,#5c6069);font-size:.8rem;line-height:1.3;display:flex;align-items:center;gap:4px}
+.xdgrid .xtx small svg{width:14px;height:14px;color:var(--ok)}
+.xdgrid a.done{background:#fafafa}
+.xdgrid a.done .gart{filter:saturate(.75);opacity:.85}
+.xdgrid a.done small:first-of-type{color:var(--ok);font-weight:700}
+.xdaily{margin-top:10px}
+.xdaily .gart{width:48px;height:48px;aspect-ratio:auto;border-radius:12px;font-size:1.3rem}
+@container (max-width:380px){.xdgrid{grid-template-columns:1fr 1fr}}
+
+/* ---------- shared puzzle bits ---------- */
+.groot{position:relative}
+.pz-msg{position:absolute;left:50%;top:-6px;transform:translateX(-50%);background:var(--navy);color:#fff;font-weight:700;font-size:.92rem;padding:8px 14px;border-radius:10px;z-index:5;opacity:0;pointer-events:none;white-space:nowrap}
+.pz-msg.show{animation:pzmsg 1.8s ease forwards}
+@keyframes pzmsg{0%{opacity:0;transform:translate(-50%,6px)}10%,75%{opacity:1;transform:translate(-50%,0)}100%{opacity:0}}
+.pz-small{font-size:.84rem;margin:0;text-align:center}
+.shake{animation:pzshake .35s}
+@keyframes pzshake{20%,60%{transform:translateX(-5px)}40%,80%{transform:translateX(5px)}}
+.c-navy{color:var(--navy)}.c-sun{color:#b86e00}.c-red{color:var(--red)}
+.gfact{background:#fff7e8;border:1px solid #f6d9a3;border-radius:12px;padding:12px 14px;text-align:left;max-width:460px;font-size:.92rem;line-height:1.45}
+.gfact b{color:var(--red)}
+.gstart ul li b{font-weight:700}
+
+/* ---------- Sunword ---------- */
+.sw-hint{text-align:center;font-size:.95rem}
+.sw-grid{display:flex;flex-direction:column;gap:6px;align-items:center;margin-top:6px}
+.sw-row{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;width:min(300px,100%)}
+.sw-t{aspect-ratio:1;display:grid;place-items:center;font-family:var(--display);font-size:1.7rem;font-weight:600;border:2px solid #d6d7da;border-radius:10px;background:#fff;color:var(--fg);text-transform:uppercase}
+.sw-t.sw-typed{border-color:#8d9099;animation:pzpop .12s}
+.sw-row .sw-hit,.sw-row .sw-near,.sw-row .sw-miss{animation:pzflip .45s both}
+.sw-t.sw-hit,.sw-k.sw-hit{background:var(--navy);border-color:var(--navy);color:#fff}
+.sw-t.sw-near,.sw-k.sw-near{background:var(--sun);border-color:var(--sun);color:#1f1f1f}
+.sw-t.sw-miss,.sw-k.sw-miss{background:#8d9099;border-color:#8d9099;color:#fff}
+@keyframes pzpop{50%{transform:scale(1.08)}}
+@keyframes pzflip{0%{transform:rotateX(90deg)}100%{transform:rotateX(0)}}
+.sw-kb{display:flex;flex-direction:column;gap:6px;align-items:center;margin-top:4px;user-select:none}
+.sw-kb > div{display:flex;gap:5px;width:100%;max-width:480px;justify-content:center}
+.sw-k{flex:1;min-width:0;max-width:44px;height:52px;border:0;border-radius:8px;background:#e6e7ea;color:var(--fg);font-weight:700;font-size:1rem;cursor:pointer;padding:0}
+.sw-k.wide{max-width:68px;flex:1.5;font-size:.8rem}
+.pz-legend{display:flex;gap:6px;align-items:center;justify-content:center;flex-wrap:wrap;font-size:.8rem;color:var(--xmut,#5c6069);margin:0}
+.pz-legend .sw-t{width:22px;height:22px;font-size:.75rem;border-radius:5px;border-width:0;animation:none;margin-left:6px}
+
+/* ---------- Huddle ---------- */
+.hd-found{display:flex;flex-direction:column;gap:8px}
+.hd-group{border-radius:12px;padding:12px;text-align:center;display:flex;flex-direction:column;gap:2px;animation:pzpop .3s}
+.hd-group b{text-transform:uppercase;letter-spacing:.04em;font-size:.95rem}
+.hd-group span{font-size:.9rem}
+.hd-a{background:#e6e8f4;color:var(--navy)}
+.hd-b{background:#fde3e3;color:#9b0000}
+.hd-c{background:#fff0d4;color:#7a4a00}
+.hd-d{background:var(--navy);color:#fff}
+.hd-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.hd-tile{min-height:64px;min-width:0;border:0;border-radius:12px;background:#ececee;color:var(--fg);font-weight:700;font-size:.92rem;padding:4px 2px;cursor:pointer;line-height:1.1;overflow-wrap:normal;word-break:normal;hyphens:none;transition:transform .1s,background .1s}
+.hd-tile.long{font-size:.74rem}
+.hd-tile.xl{font-size:.62rem;letter-spacing:-.01em}
+.hd-tile.on{background:var(--navy);color:#fff;transform:scale(.97)}
+.hd-left{display:flex;gap:6px;align-items:center;justify-content:center;margin:0;font-size:.9rem;color:var(--xmut,#5c6069)}
+.hd-left i{width:12px;height:12px;border-radius:50%;background:#d6d7da}
+.hd-left i.on{background:var(--red)}
+.hd-btns{justify-content:center}
+@media (max-width:360px){.hd-tile{font-size:.8rem;min-height:56px}.hd-tile.long{font-size:.66rem}.hd-tile.xl{font-size:.56rem}}
+
+/* ---------- Sun Spokes ---------- */
+.sp-rank{display:flex;align-items:center;gap:10px}
+.sp-rank b{font-family:var(--display);font-weight:500;font-size:1.1rem;min-width:100px}
+.sp-rank small{color:var(--xmut,#5c6069);font-weight:700}
+.sp-bar{flex:1;height:10px;border-radius:99px;background:#ececee;overflow:hidden}
+.sp-bar i{display:block;height:100%;background:linear-gradient(90deg,var(--sun),var(--red));border-radius:99px;transition:width .3s}
+.sp-word{min-height:48px;display:flex;justify-content:center;align-items:center;font-family:var(--display);font-size:2rem;letter-spacing:.06em;font-weight:600;color:var(--fg)}
+.sp-word .cen{color:var(--red)}
+.sp-word .ph{font-family:var(--body);font-size:.95rem;color:#9a9ea6;letter-spacing:0;font-weight:500}
+.sp-wheel{position:relative;width:260px;height:260px;margin:4px auto}
+.sp-l{position:absolute;left:50%;top:50%;width:70px;height:70px;margin:-35px 0 0 -35px;border-radius:50%;border:0;background:#ececee;color:var(--fg);font-family:var(--display);font-size:1.6rem;font-weight:600;cursor:pointer;
+  transform:rotate(var(--a)) translateY(-90px) rotate(calc(-1 * var(--a)));transition:transform .2s}
+.sp-l:active{background:#dcdde0}
+.sp-c{transform:none;background:var(--sun);color:#1f1f1f;width:84px;height:84px;margin:-42px 0 0 -42px;box-shadow:0 0 0 8px rgba(247,162,27,.22),0 0 0 16px rgba(247,162,27,.1)}
+.sp-btns{justify-content:center}
+.sp-found{background:#fff;border:1px solid var(--xline,#e2e3e5);border-radius:12px;padding:10px 14px}
+.sp-found summary{cursor:pointer;font-weight:700;min-height:28px}
+.sp-found p{display:flex;flex-wrap:wrap;gap:6px 10px;margin:8px 0 0}
+.sp-found span{text-transform:capitalize}
+.sp-found span.pg{color:var(--red);font-weight:700}
+.sp-miss{text-transform:lowercase;line-height:1.6}
+@media (max-width:360px){.sp-wheel{width:230px;height:230px}.sp-l{transform:rotate(var(--a)) translateY(-78px) rotate(calc(-1 * var(--a)));width:62px;height:62px;margin:-31px 0 0 -31px}.sp-c{transform:none}}
+
+/* ---------- Crosstown ---------- */
+.cw-clue{background:#e6e8f4;color:var(--navy);border-radius:10px;padding:10px 12px;min-height:44px;font-size:.95rem}
+.cw-grid{display:grid;gap:0;margin:0 auto;width:100%;border:2px solid var(--navy);border-radius:6px;overflow:hidden;background:var(--navy)}
+.cw-x{background:var(--navy);aspect-ratio:1}
+.cw-c{position:relative;aspect-ratio:1;background:#fff;border:1px solid #c9cbd0;display:block;margin:0;min-width:0;overflow:hidden}
+.cw-c small{position:absolute;left:3px;top:1px;font-size:.62rem;font-weight:700;color:var(--fg);pointer-events:none;line-height:1}
+.cw-c input{min-width:0;display:block;width:100%;height:100%;border:0;background:transparent;text-align:center;font-family:var(--display);font-size:1.4rem;font-weight:600;text-transform:uppercase;padding:6px 0 0;color:var(--fg);caret-color:transparent;border-radius:0}
+.cw-c input:focus{outline:none;background:var(--sun)}
+.cw-c.word{background:#fbe5e5}
+.cw-c.bad input{color:var(--red);text-decoration:line-through}
+.cw-c.ok{background:#e3f4ec}
+.cw-lists{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.cw-lists h3{font-size:1rem;margin:0 0 6px}
+.cw-lists ol{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:2px}
+.cw-lists button{all:unset;cursor:pointer;display:block;padding:8px;border-radius:8px;font-size:.92rem;line-height:1.3;min-height:28px}
+.cw-lists button b{margin-right:4px}
+.cw-lists button.on{background:#e6e8f4}
+@media (max-width:480px){.cw-lists{grid-template-columns:1fr}}
+
+/* ---------- Six Square ---------- */
+.ss-grid{display:grid;grid-template-columns:repeat(6,1fr);width:min(360px,100%);margin:0 auto;border:3px solid var(--navy);border-radius:8px;overflow:hidden}
+.ss-c{aspect-ratio:1;border:0;border-right:1px solid #d6d7da;border-bottom:1px solid #d6d7da;background:#fff;font-family:var(--display);font-size:1.6rem;font-weight:500;color:var(--red);cursor:pointer;padding:0;min-height:44px}
+.ss-c.given{color:var(--fg);font-weight:600;background:#f4f4f5}
+.ss-c.rb{border-right:3px solid var(--navy)}
+.ss-c.bb{border-bottom:3px solid var(--navy)}
+.ss-c.peer{background:#f0f1f7}
+.ss-c.given.peer{background:#e6e8f0}
+.ss-c.sel{background:var(--sun);color:#1f1f1f}
+.ss-c.bad{background:#fde3e3;color:#9b0000}
+.ss-pad{display:grid;grid-template-columns:repeat(7,1fr);gap:6px;width:min(360px,100%);margin:0 auto}
+.ss-n{height:52px;border:0;border-radius:10px;background:var(--navy);color:#fff;font-family:var(--display);font-size:1.4rem;cursor:pointer}
+.ss-n:last-child{background:#e6e7ea;color:var(--fg)}
+
+/* ---------- Trailblazer ---------- */
+.tb-grid{display:grid;gap:4px;width:min(340px,100%);margin:0 auto;background:#ececee;padding:6px;border-radius:14px}
+.tb-t{aspect-ratio:1;border:0;border-radius:8px;background:#fff;padding:0;cursor:pointer;display:grid;place-items:center;min-height:44px}
+.tb-t svg{width:100%;height:100%;fill:none;stroke:#b5b8bf;stroke-width:7;stroke-linecap:round}
+.tb-t svg circle{fill:#b5b8bf;stroke:none}
+.tb-t.on svg{stroke:var(--navy)}
+.tb-t.on svg circle{fill:var(--navy)}
+.tb-t.sun{background:#fff7e8}
+.tb-t svg circle.tb-sun{fill:var(--sun);stroke:#fff;stroke-width:2}
+.tb-t:disabled{cursor:default}
+
+/* ---------- Photo Match ---------- */
+.gmatch.photo .gcard.up,.gmatch.photo .gcard.got{padding:0;overflow:hidden;border:2px solid var(--navy)}
+.gmatch.photo .gcard.got{border-color:var(--ok)}
+.gmatch.photo .gcard img{width:100%;height:100%;object-fit:cover;display:block;pointer-events:none}
+
+/* ---------- Content library ---------- */
+.span2{grid-column:1/-1}
+.cl-form h2{font-size:1.1rem;margin:6px 0 -4px}
+.cl-actions{flex-wrap:wrap}
+.cl-filters{align-items:center;flex-wrap:wrap}
+.cl-filters select.input{width:auto}
+.warnchip{border-color:#e7b35c}
+.cl-pills{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}
+.cl-pills .pill{font-size:.72rem}
+.cl-list .xtx b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cl-empty{padding:18px 14px}
+.note.warn{background:var(--warn-bg);color:var(--warn)}
+.thumbs.pick label{position:relative;display:block;cursor:pointer}
+.thumbs.pick input{position:absolute;top:6px;left:6px;width:22px;height:22px;accent-color:var(--red)}
+.thumbs.pick input:checked + img{outline:3px solid var(--red);outline-offset:-3px}
+.cl-guide td{vertical-align:top;font-size:.9rem}
+.cl-rules{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:6px}
+
+@media (prefers-reduced-motion: reduce){.sw-row .sw-hit,.sw-row .sw-near,.sw-row .sw-miss,.sw-t.sw-typed,.hd-group,.pz-msg.show,.shake{animation:none}.pz-msg.show{opacity:1}}
+.chip[aria-pressed="true"] .muted{color:inherit;opacity:.85}
