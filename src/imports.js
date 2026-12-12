@@ -336,6 +336,8 @@ const TYPE = {
   luncheon: ['luncheon', 'lunch', 'lunch event'],
   evening: ['evening', 'evening event', 'dinner', 'dinner event', 'banquet', 'gala', 'ticket', 'ticketed', 'ticketed event'],
   social: ['off the clock', 'off-the-clock', 'otc', 'social', 'culture', 'culture event'],
+  // Board service: its own hours, never volunteer hours.
+  board: ['board', 'board service', 'board hours', 'board meeting', 'board member'],
   skip: ['sponsorship', 'sponsor', 'other', 'training', 'meeting']
 };
 // No type column and no "|" in the name: only these words make it an event; anything else isn't counted.
@@ -354,12 +356,15 @@ async function previewHistory(c, body, { addFormer = false } = {}) {
   const missing = ['date', 'event', 'hours'].filter(k => at[k] === undefined);
   if (at.emp_no === undefined && at.work_email === undefined && at.name === undefined && at.first_name === undefined) missing.push('emp_no, email or name');
   if (missing.length) throw new Bad(`Missing column(s): ${missing.join(', ')}. Download the template to see the expected columns.`);
-  const emps = (await c.query(`SELECT id, emp_no, first_name, last_name, lower(work_email) AS email, market_id FROM employees WHERE emp_no NOT LIKE 'D-%'`)).rows;
+  const emps = (await c.query(`SELECT id, emp_no, first_name, last_name, lower(work_email) AS email, market_id, active FROM employees WHERE emp_no NOT LIKE 'D-%'`)).rows;
   const byNo = new Map(emps.map(e => [e.emp_no, e]));
   for (const a of (await c.query('SELECT alias, employee_id FROM emp_aliases')).rows) { const e = emps.find(x => x.id === a.employee_id); if (e) byNo.set(a.alias, e); }
   const byEmail = new Map(emps.filter(e => e.email).map(e => [e.email, e]));
+  // Same name twice: the one current employee wins over old inactive records (e.g. a leftover Galaxy placeholder).
+  const named = new Map();
+  for (const e of emps) { const k = nameKey(e.first_name, e.last_name); if (!named.has(k)) named.set(k, []); named.get(k).push(e); }
   const byName = new Map();
-  for (const e of emps) { const k = nameKey(e.first_name, e.last_name); byName.set(k, byName.has(k) ? null : e); }
+  for (const [k, list] of named) { const act = list.filter(e => e.active); byName.set(k, list.length === 1 ? list[0] : act.length === 1 ? act[0] : null); }
   const markets = Object.fromEntries((await c.query('SELECT id, name FROM markets')).rows.map(m => [m.name.toLowerCase(), m.id]));
   const keys = new Map(); // duplicate-in-file counter
   const errors = []; const recs = []; const skipped = { notVolunteer: 0, zeroHours: 0 }; const former = new Map();
@@ -381,12 +386,13 @@ async function previewHistory(c, body, { addFormer = false } = {}) {
     else if (TYPE.luncheon.includes(t)) kind = 'luncheon';
     else if (TYPE.evening.includes(t)) kind = /\blunch/i.test(event) ? 'luncheon' : 'evening';
     else if (TYPE.social.includes(t)) kind = 'social';
+    else if (TYPE.board.includes(t)) kind = 'board';
     else if (TYPE.skip.includes(t)) { skipped.notVolunteer++; return; }
     else if (t) return err(`Type "${g('type')}" isn't one of: volunteer, CNB event, evening event, luncheon, off the clock, sponsorship.`);
     else if (piped) otype = CNB_ORG.test(org) ? 'bank' : 'community';
     else if ((kind = eventKindFromName(event))) { /* event by name */ }
     else { skipped.notVolunteer++; return; } // Eddie's rule: no "|" in the name means it isn't volunteering
-    if (kind) otype = 'social';
+    if (kind) otype = kind === 'board' ? 'board' : 'social';
     const h = normHours(g('hours'));
     if (h === undefined) return err(`Hours "${g('hours')}" isn't a number.`);
     if (h > 24) return err(`${h} hours in one entry is more than a day. Split it into one row per day.`);
@@ -421,7 +427,7 @@ async function previewHistory(c, body, { addFormer = false } = {}) {
       line, date, event, org: org || null, otype, kind, minutes: Math.round(h * 60), guest, emp_id: emp ? emp.id : null,
       former_key: !emp && !guest ? (no0 || email || nameKey(first, last)) : null, market_id: markets[g('market').toLowerCase()] || (emp ? emp.market_id : null),
       start: normTime(g('start_time')) || null, end: normTime(g('end_time')) || null,
-      import_key: (kind ? 'e:' : 'h:') + (g('record_id') ? sha('rid', g('record_id')).slice(0, 24) : sha(base, n).slice(0, 24)),
+      import_key: (kind === 'board' ? 'b:' : kind ? 'e:' : 'h:') + (g('record_id') ? sha('rid', g('record_id')).slice(0, 24) : sha(base, n).slice(0, 24)),
       who: emp ? `${emp.first_name} ${emp.last_name}` : guest ? 'Friends and family' : `${first} ${last} (former)`
     };
     if (guest) {
@@ -435,7 +441,7 @@ async function previewHistory(c, body, { addFormer = false } = {}) {
   });
   // Already in the app? Same import key, or the same person, date and minutes (e.g. the Galaxy history loaded at start-up).
   const ek = new Set((await c.query(`SELECT import_key FROM hours WHERE import_key = ANY($1::text[]) UNION SELECT import_key FROM guest_hours WHERE import_key = ANY($1::text[])
-      UNION SELECT import_key FROM event_hours WHERE import_key = ANY($1::text[])`,
+      UNION SELECT import_key FROM event_hours WHERE import_key = ANY($1::text[]) UNION SELECT import_key FROM board_hours WHERE import_key = ANY($1::text[])`,
     [recs.map(r => r.import_key)])).rows.map(x => x.import_key));
   const empIds = [...new Set(recs.filter(r => r.emp_id).map(r => r.emp_id))];
   const same = new Set((await c.query(`SELECT employee_id||'|'||date||'|'||minutes AS k FROM hours WHERE employee_id = ANY($1::int[]) AND status <> 'rejected'`, [empIds])).rows.map(x => x.k));
@@ -447,9 +453,9 @@ async function previewHistory(c, body, { addFormer = false } = {}) {
   return { rows: rows.length - 1, recs, errors, skipped, former: [...former.values()] };
 }
 
-function historySummary(p, socialRate = Pts.RATE.evening) {
+function historySummary(p, socialRate = Pts.RATE.evening, boardEarns = true) {
   const fresh = p.recs.filter(r => r.status === 'new');
-  const events = new Set(fresh.filter(r => !r.guest).map(r => `${r.event.toLowerCase()}|${r.date}`));
+  const events = new Set(fresh.filter(r => !r.guest && r.kind !== 'board').map(r => `${r.event.toLowerCase()}|${r.date}`));
   const byYear = {};
   for (const r of fresh) if (!r.guest && !r.kind) byYear[r.date.slice(0, 4)] = Math.round(((byYear[r.date.slice(0, 4)] || 0) + r.minutes / 60) * 100) / 100;
   // What the new rows will earn, by kind (same math as the Points page).
@@ -457,20 +463,20 @@ function historySummary(p, socialRate = Pts.RATE.evening) {
   for (const r of fresh) {
     if (r.guest) continue;
     const k = r.kind || (r.otype === 'bank' ? 'bank' : 'volunteer');
-    const pt = r.kind ? Pts.event(r, socialRate).points : Pts.volunteer(r).points;
+    const pt = r.kind === 'board' ? Pts.board(r, boardEarns).points : r.kind ? Pts.event(r, socialRate).points : Pts.volunteer(r).points;
     const x = points[k] || (points[k] = { rows: 0, hours: 0, points: 0, noTime: 0 });
     x.rows++; x.hours = Pts.round2(x.hours + r.minutes / 60); x.points = Pts.round2(x.points + pt);
-    if (!r.kind && !(r.start && r.end)) x.noTime++;
+    if ((!r.kind || r.kind === 'board') && !(r.start && r.end)) x.noTime++;
   }
   return {
     rows: p.rows, valid: p.recs.length, newRecords: fresh.length,
     employeeRecords: fresh.filter(r => !r.guest && !r.kind).length, guestRecords: fresh.filter(r => r.guest).length,
-    eventRecords: fresh.filter(r => r.kind).length, points,
+    eventRecords: fresh.filter(r => r.kind && r.kind !== 'board').length, boardRecords: fresh.filter(r => r.kind === 'board').length, points,
     alreadyImported: p.recs.filter(r => r.status === 'already').length, duplicates: p.recs.filter(r => r.status === 'duplicate').length,
     notVolunteer: p.skipped.notVolunteer, zeroHours: p.skipped.zeroHours, formerEmployees: p.former.length, events: events.size,
     hoursByYear: byYear, errorCount: p.errors.length, errors: p.errors.slice(0, 200),
     sample: fresh.slice(0, 15).map(r => ({ line: r.line, date: r.date, who: r.who, org: r.org, event: r.event, hours: r.minutes / 60, type: r.kind || r.otype,
-      points: r.guest ? null : r.kind ? Pts.event(r, socialRate).points : Pts.volunteer(r).points }))
+      points: r.guest ? null : r.kind === 'board' ? Pts.board(r, boardEarns).points : r.kind ? Pts.event(r, socialRate).points : Pts.volunteer(r).points }))
   };
 }
 
@@ -491,7 +497,7 @@ async function commitHistory(c, p, { actorId, fileName, createEvents }) {
   if (createEvents) {
     const groups = new Map();
     for (const r of fresh) {
-      if (r.guest) continue;
+      if (r.guest || r.kind === 'board') continue; // board service isn't an event
       const k = `${r.event.toLowerCase()}|${r.date}`;
       if (!groups.has(k)) groups.set(k, []);
       groups.get(k).push(r);
@@ -518,7 +524,7 @@ async function commitHistory(c, p, { actorId, fileName, createEvents }) {
       ev[k] = { id: o.id, shift_id: s.id };
     }
   }
-  let hoursAdded = 0, guestsAdded = 0, eventsAdded = 0;
+  let hoursAdded = 0, guestsAdded = 0, eventsAdded = 0, boardAdded = 0;
   for (const r of fresh) {
     if (r.guest) {
       const x = await c.query(`INSERT INTO guest_hours (host_ids, guest_code, date, minutes, otype, org_name, details, import_key, import_batch)
@@ -529,6 +535,13 @@ async function commitHistory(c, p, { actorId, fileName, createEvents }) {
     }
     const e = ev[`${r.event.toLowerCase()}|${r.date}`] || {};
     const timed = r.start && r.end && r.end > r.start;
+    if (r.kind === 'board') {
+      const x = await c.query(`INSERT INTO board_hours (employee_id, date, minutes, org_name, details, start_time, end_time, import_key, import_batch, created_by)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) ON CONFLICT (import_key) DO NOTHING`,
+      [r.emp_id, r.date, Math.min(1440, r.minutes), r.org || r.event, r.event, timed ? r.start : null, timed ? r.end : null, r.import_key, b, actorId]);
+      boardAdded += x.rowCount;
+      continue;
+    }
     if (r.kind) {
       const x = await c.query(`INSERT INTO event_hours (employee_id, opp_id, shift_id, date, minutes, kind, event_name, org_name, start_time, end_time, import_key, import_batch, created_by)
         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) ON CONFLICT (import_key) DO NOTHING`,
@@ -541,7 +554,7 @@ async function commitHistory(c, p, { actorId, fileName, createEvents }) {
     [r.emp_id, e.id || null, e.shift_id || null, r.date, r.minutes, r.otype, r.org, `${r.event} (history import)`, actorId, r.import_key, b, timed ? r.start : null, timed ? r.end : null]);
     hoursAdded += x.rowCount;
   }
-  const summary = { ...historySummary(p, await Pts.socialRate()), hoursAdded, guestsAdded, eventHoursAdded: eventsAdded, eventsCreated: Object.keys(ev).length, errors: undefined, sample: undefined };
+  const summary = { ...historySummary(p, await Pts.socialRate(), await Pts.boardEarns()), hoursAdded, guestsAdded, eventHoursAdded: eventsAdded, boardHoursAdded: boardAdded, eventsCreated: Object.keys(ev).length, errors: undefined, sample: undefined };
   await c.query('UPDATE import_batches SET summary=$2 WHERE id=$1', [b, JSON.stringify(summary)]);
   return { batch: b, ...summary };
 }
@@ -556,6 +569,7 @@ async function undoBatch(c, id, actorId) {
   n.hours = (await c.query('DELETE FROM hours WHERE import_batch=$1', [id])).rowCount;
   n.guests = (await c.query('DELETE FROM guest_hours WHERE import_batch=$1', [id])).rowCount;
   n.eventHours = (await c.query('DELETE FROM event_hours WHERE import_batch=$1', [id])).rowCount;
+  n.boardHours = (await c.query('DELETE FROM board_hours WHERE import_batch=$1', [id])).rowCount;
   // Events this import created, unless someone has since signed up or logged hours against them.
   const opps = (await c.query(`SELECT o.id FROM opportunities o WHERE o.import_batch=$1
       AND NOT EXISTS (SELECT 1 FROM hours h WHERE h.opp_id=o.id)

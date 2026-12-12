@@ -12,7 +12,7 @@ const { many, setting } = require('./db');
 const RATE = { after: 1, work: 0.75, evening: 0.5, luncheon: 0.25 };
 const EVENT_CAP_MIN = 120;
 const WORK_START = 8 * 60, WORK_END = 17 * 60;
-const KIND_LABEL = { evening: 'Evening dinner or event', luncheon: 'Luncheon', social: 'Off-the-clock event' };
+const KIND_LABEL = { evening: 'Evening dinner or event', luncheon: 'Luncheon', social: 'Off-the-clock event', board: 'Board service' };
 
 const round2 = n => Math.round(n * 100) / 100;
 const toMin = t => { if (!t) return null; const [h, m] = String(t).split(':').map(Number); return Number.isFinite(h) ? h * 60 + (m || 0) : null; };
@@ -47,6 +47,9 @@ function event({ minutes, kind }, socialRate) {
 }
 
 async function socialRate() { return (await setting('points_social', 'event')) === 'none' ? 0 : RATE.evening; }
+// Board service earns volunteer points (work/after split) unless an admin turns it off.
+async function boardEarns() { return (await setting('points_board', 'volunteer')) !== 'none'; }
+function board(h, earns) { const p = volunteer(h); return earns ? p : { ...p, points: 0 }; }
 
 // Every points line for the given people (or everyone) in a date range. Newest first.
 async function ledger({ employeeIds = null, from = '1900-01-01', to = '2999-12-31' } = {}) {
@@ -63,10 +66,16 @@ async function ledger({ employeeIds = null, from = '1900-01-01', to = '2999-12-3
             COALESCE(o.title, x.event_name, 'Event') AS what, x.org_name AS org
        FROM event_hours x LEFT JOIN opportunities o ON o.id=x.opp_id
       WHERE x.date BETWEEN $1 AND $2 AND ($3::int[] IS NULL OR x.employee_id = ANY($3::int[]))`, [from, to, ids]);
+  const bh = await many(
+    `SELECT b.id, b.employee_id, to_char(b.date,'YYYY-MM-DD') AS date, b.minutes, COALESCE(b.org_name, 'Board service') AS what,
+            to_char(b.start_time,'HH24:MI') AS start, to_char(b.end_time,'HH24:MI') AS "end"
+       FROM board_hours b WHERE b.date BETWEEN $1 AND $2 AND ($3::int[] IS NULL OR b.employee_id = ANY($3::int[]))`, [from, to, ids]);
   const sr = await socialRate();
+  const be = await boardEarns();
   const SRC = { kiosk: 'Kiosk check-in', self: 'Self-reported, approved', admin: 'Added by admin' };
   const lines = [
     ...vol.map(h => { const p = volunteer(h); return { key: 'h' + h.id, employee_id: h.employee_id, date: h.date, what: h.what, org: h.org, kind: h.otype === 'bank' ? 'bank' : 'volunteer', hours: round2(h.minutes / 60), counted: round2(h.minutes / 60), when: p.when, points: p.points, src: SRC[h.source] || '' }; }),
+    ...bh.map(b => { const p = board(b, be); return { key: 'b' + b.id, employee_id: b.employee_id, date: b.date, what: b.what, org: null, kind: 'board', hours: round2(b.minutes / 60), counted: round2(b.minutes / 60), when: 'Board service, ' + p.when.charAt(0).toLowerCase() + p.when.slice(1), points: p.points, src: 'Board service' }; }),
     ...ev.map(x => { const p = event(x, sr); return { key: 'e' + x.id, employee_id: x.employee_id, date: x.date, what: x.what, org: x.org, kind: x.kind, hours: round2(x.minutes / 60), counted: round2(p.counted / 60), when: p.when, points: p.points, src: 'Event attendance' }; })
   ];
   lines.sort((a, b) => b.date.localeCompare(a.date) || a.key.localeCompare(b.key));
@@ -77,23 +86,25 @@ async function ledger({ employeeIds = null, from = '1900-01-01', to = '2999-12-3
 function totals(lines) {
   const out = {};
   for (const l of lines) {
-    const t = out[l.employee_id] || (out[l.employee_id] = { points: 0, volunteerPoints: 0, eventPoints: 0, volunteerHours: 0, eventHours: 0, lines: 0 });
+    const t = out[l.employee_id] || (out[l.employee_id] = { points: 0, volunteerPoints: 0, eventPoints: 0, boardPoints: 0, volunteerHours: 0, eventHours: 0, boardHours: 0, lines: 0 });
     t.points += l.points; t.lines++;
-    if (l.kind === 'volunteer' || l.kind === 'bank') { t.volunteerPoints += l.points; t.volunteerHours += l.hours; } else { t.eventPoints += l.points; t.eventHours += l.hours; }
+    if (l.kind === 'volunteer' || l.kind === 'bank') { t.volunteerPoints += l.points; t.volunteerHours += l.hours; } else if (l.kind === 'board') { t.boardPoints += l.points; t.boardHours += l.hours; } else { t.eventPoints += l.points; t.eventHours += l.hours; }
   }
-  for (const t of Object.values(out)) for (const k of ['points', 'volunteerPoints', 'eventPoints', 'volunteerHours', 'eventHours']) t[k] = round2(t[k]);
+  for (const t of Object.values(out)) for (const k of ['points', 'volunteerPoints', 'eventPoints', 'boardPoints', 'volunteerHours', 'eventHours', 'boardHours']) t[k] = round2(t[k]);
   return out;
 }
 
 async function rules() {
   const sr = await socialRate();
+  const be = await boardEarns();
   return [
     ['Volunteer hour, after work hours', '1 pt / hour'],
     ['Volunteer hour, during work hours', '0.75 pt / hour'],
     ['Evening dinner or event (up to 2 hrs counted)', '0.5 pt / hour'],
     ['Luncheon (up to 2 hrs counted)', '0.25 pt / hour'],
-    ['Off-the-clock event' + (sr ? ' (up to 2 hrs counted)' : ''), sr ? '0.5 pt / hour' : 'No points']
+    ['Off-the-clock event' + (sr ? ' (up to 2 hrs counted)' : ''), sr ? '0.5 pt / hour' : 'No points'],
+    ['Board service', be ? 'Same as volunteering' : 'No points']
   ];
 }
 
-module.exports = { RATE, EVENT_CAP_MIN, volunteer, event, ledger, totals, rules, socialRate, round2, KIND_LABEL };
+module.exports = { RATE, EVENT_CAP_MIN, volunteer, event, board, ledger, totals, rules, socialRate, boardEarns, round2, KIND_LABEL };
