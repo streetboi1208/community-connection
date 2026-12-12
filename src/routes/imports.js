@@ -68,13 +68,14 @@ r.post('/history', admin, async (req, res) => {
 // What would go: hours, friends-and-family hours and event attendance dated in the year, plus past events
 // that came in with an upload and have nothing left on them. "imported" keeps hours logged in the app
 // (kiosk, self-reported, added by hand); "all" removes those too.
-async function yearScope(c, year, scope) {
+async function yearScope(c, year, scope, keepGuests = false) {
   const from = `${year}-01-01`, to = `${year}-12-31`;
   const mine = scope === 'all' ? '' : `AND (h.import_key IS NOT NULL OR h.import_batch IS NOT NULL)`;
   const n = {};
   n.hours = (await c.query(`SELECT count(*)::int n, COALESCE(round(sum(minutes)/60.0,2),0)::float h FROM hours h WHERE date BETWEEN $1 AND $2 ${mine}`, [from, to])).rows[0];
   n.kept = scope === 'all' ? { n: 0, h: 0 } : (await c.query(`SELECT count(*)::int n, COALESCE(round(sum(minutes)/60.0,2),0)::float h FROM hours h WHERE date BETWEEN $1 AND $2 AND h.import_key IS NULL AND h.import_batch IS NULL`, [from, to])).rows[0];
-  n.guests = (await c.query(`SELECT count(*)::int n FROM guest_hours h WHERE date BETWEEN $1 AND $2 ${scope === 'all' ? '' : 'AND (h.import_key IS NOT NULL OR h.import_batch IS NOT NULL)'}`, [from, to])).rows[0].n;
+  n.guests = keepGuests ? 0 : (await c.query(`SELECT count(*)::int n FROM guest_hours h WHERE date BETWEEN $1 AND $2 ${scope === 'all' ? '' : 'AND (h.import_key IS NOT NULL OR h.import_batch IS NOT NULL)'}`, [from, to])).rows[0].n;
+  n.guestsKept = keepGuests ? (await c.query(`SELECT count(*)::int n FROM guest_hours h WHERE date BETWEEN $1 AND $2`, [from, to])).rows[0].n : 0;
   n.eventHours = (await c.query(`SELECT count(*)::int n FROM event_hours h WHERE date BETWEEN $1 AND $2 ${scope === 'all' ? '' : 'AND (h.import_key IS NOT NULL OR h.import_batch IS NOT NULL)'}`, [from, to])).rows[0].n;
   n.boardHours = (await c.query(`SELECT count(*)::int n FROM board_hours h WHERE date BETWEEN $1 AND $2 ${scope === 'all' ? '' : 'AND (h.import_key IS NOT NULL OR h.import_batch IS NOT NULL)'}`, [from, to])).rows[0].n;
   return n;
@@ -82,20 +83,22 @@ async function yearScope(c, year, scope) {
 r.get('/year/:year', admin, async (req, res) => {
   const year = int(req.params.year, 'Year', { min: 2000, max: 2100 });
   const scope = req.query.scope === 'all' ? 'all' : 'imported';
-  res.json({ year, scope, counts: await tx(c => yearScope(c, year, scope)) });
+  res.json({ year, scope, counts: await tx(c => yearScope(c, year, scope, req.query.keepGuests === '1')) });
 });
 r.post('/year/:year/remove', admin, async (req, res) => {
   const year = int(req.params.year, 'Year', { min: 2000, max: 2100 });
   const b = req.body || {};
   const scope = b.scope === 'all' ? 'all' : 'imported';
+  // Friends and family can be kept: newer exports often have no guest list to replace them.
+  const keepGuests = b.keepGuests === true;
   if (String(b.confirm || '').trim().toUpperCase() !== `DELETE ${year}`) throw new Bad(`Type DELETE ${year} to confirm.`);
   const out = await tx(async c => {
-    const before = await yearScope(c, year, scope);
+    const before = await yearScope(c, year, scope, keepGuests);
     const from = `${year}-01-01`, to = `${year}-12-31`;
     const imp = scope === 'all' ? '' : 'AND (import_key IS NOT NULL OR import_batch IS NOT NULL)';
     const opps = (await c.query(`SELECT DISTINCT opp_id FROM (SELECT opp_id FROM hours WHERE date BETWEEN $1 AND $2 ${imp} UNION SELECT opp_id FROM event_hours WHERE date BETWEEN $1 AND $2 ${imp}) x WHERE opp_id IS NOT NULL`, [from, to])).rows.map(x => x.opp_id);
     const hours = (await c.query(`DELETE FROM hours WHERE date BETWEEN $1 AND $2 ${imp}`, [from, to])).rowCount;
-    const guests = (await c.query(`DELETE FROM guest_hours WHERE date BETWEEN $1 AND $2 ${imp}`, [from, to])).rowCount;
+    const guests = keepGuests ? 0 : (await c.query(`DELETE FROM guest_hours WHERE date BETWEEN $1 AND $2 ${imp}`, [from, to])).rowCount;
     const eventHours = (await c.query(`DELETE FROM event_hours WHERE date BETWEEN $1 AND $2 ${imp}`, [from, to])).rowCount;
     const boardHours = (await c.query(`DELETE FROM board_hours WHERE date BETWEEN $1 AND $2 ${imp}`, [from, to])).rowCount;
     // Past events that came in with an upload and now have nothing on them.
@@ -108,7 +111,13 @@ r.post('/year/:year/remove', admin, async (req, res) => {
     const cur = (await c.query(`SELECT value FROM settings WHERE key='removed_years'`)).rows[0];
     const years = [...new Set([...((cur && cur.value) || []), year])].sort();
     await c.query(`INSERT INTO settings (key, value) VALUES ('removed_years', $1) ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value`, [JSON.stringify(years)]);
-    const result = { year, scope, hours, hoursTotal: before.hours.h, guests, eventHours, boardHours, events };
+    // The Galaxy loader re-creates its friends-and-family rows on a re-sync; remember which years keep them.
+    if (keepGuests) {
+      const kg = (await c.query(`SELECT value FROM settings WHERE key='kept_guest_years'`)).rows[0];
+      const ky = [...new Set([...((kg && kg.value) || []), year])].sort();
+      await c.query(`INSERT INTO settings (key, value) VALUES ('kept_guest_years', $1) ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value`, [JSON.stringify(ky)]);
+    }
+    const result = { year, scope, hours, hoursTotal: before.hours.h, guests, guestsKept: before.guestsKept, eventHours, boardHours, events };
     await c.query(`INSERT INTO import_batches (kind, file_name, summary, created_by) VALUES ('remove_year',$1,$2,$3)`, [`Removed ${year}`, JSON.stringify(result), req.user.id]);
     await audit(req.user.id, 'hours.year_removed', `year:${year}`, result, c);
     return result;

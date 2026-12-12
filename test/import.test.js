@@ -357,7 +357,12 @@ test('points: work vs after hours, event caps, and the off-the-clock setting', a
   assert.equal(look.data.counts.hours.n >= 2, true); assert.equal(look.data.counts.kept.n >= 1, true); assert.equal(look.data.counts.eventHours, 3);
   assert.equal((await a.post('/api/admin/import/year/2026/remove', { confirm: 'delete 2025' })).status, 400);
   assert.equal((await e.post('/api/admin/import/year/2026/remove', { confirm: 'DELETE 2026' })).status, 403);
-  const rm = await a.post('/api/admin/import/year/2026/remove', { confirm: 'DELETE 2026' });
+  await q(`INSERT INTO guest_hours (host_ids, guest_code, date, minutes, otype, import_key) VALUES ('{}','F-TEST','2026-05-01',60,'community','gg-test')`);
+  assert.equal((await a.get('/api/admin/import/year/2026?keepGuests=1')).data.counts.guestsKept, 1);
+  const rm = await a.post('/api/admin/import/year/2026/remove', { confirm: 'DELETE 2026', keepGuests: true });
+  assert.equal(rm.data.result.guests, 0); assert.equal((await one(`SELECT count(*)::int n FROM guest_hours WHERE import_key='gg-test'`)).n, 1);
+  assert.deepEqual((await one(`SELECT value FROM settings WHERE key='kept_guest_years'`)).value, [2026]);
+  await q(`DELETE FROM settings WHERE key='kept_guest_years'`);
   assert.equal(rm.status, 200, JSON.stringify(rm.data)); assert.equal(rm.data.result.eventHours, 3); assert.ok(rm.data.result.events >= 3);
   assert.equal((await one(`SELECT count(*)::int n FROM hours WHERE date >= '2026-01-01' AND date < '2027-01-01' AND (import_key IS NOT NULL OR import_batch IS NOT NULL)`)).n, 0);
   assert.equal((await one(`SELECT count(*)::int n FROM hours WHERE employee_id=$1 AND source='kiosk'`, [eli.id])).n, 1);

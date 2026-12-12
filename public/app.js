@@ -1412,21 +1412,23 @@
       <p class="muted" style="margin:0">Use this before uploading a corrected file for a year. It removes that year's hours, friends-and-family hours and event attendance, and past events that came in with an upload. The Galaxy history will not reload the year.</p>
       <div class="btnrow"><div class="field" style="margin:0"><label for="ryY">Year</label><select class="input" id="ryY">${[yr, yr - 1, yr - 2].map(y => `<option>${y}</option>`).join('')}</select></div>
         <div class="field" style="margin:0"><label for="ryS">What to remove</label><select class="input" id="ryS"><option value="imported">Uploaded and Galaxy hours only (keep hours logged in the app)</option><option value="all">Everything in that year, including kiosk and self-logged hours</option></select></div></div>
+      <label class="toggle"><input type="checkbox" id="ryG" checked><span class="sw"></span><small>Keep friends-and-family records (guests employees brought). Turn off only if your new file has its own guest list.</small></label>
       <div id="ryOut" aria-live="polite"></div></div>`;
     const show = async () => {
       const y = $('#ryY').value, sc = $('#ryS').value;
-      const r = await get(`/admin/import/year/${y}?scope=${sc}`);
+      const kg = $('#ryG').checked;
+      const r = await get(`/admin/import/year/${y}?scope=${sc}${kg ? '&keepGuests=1' : ''}`);
       const c = r.counts;
-      $('#ryOut').innerHTML = `<p style="margin:8px 0">${y}: <b>${c.hours.n.toLocaleString('en-US')} hour records (${n1(c.hours.h)} hours)</b>, ${c.guests} friends-and-family records, ${c.boardHours || 0} board service records and ${c.eventHours} event attendance records will be removed.${c.kept && c.kept.n ? ` ${c.kept.n} hour records logged in the app (${n1(c.kept.h)} hours) stay.` : ''} This can't be undone.</p>
+      $('#ryOut').innerHTML = `<p style="margin:8px 0">${y}: <b>${c.hours.n.toLocaleString('en-US')} hour records (${n1(c.hours.h)} hours)</b>, ${c.guests} friends-and-family records, ${c.boardHours || 0} board service records and ${c.eventHours} event attendance records will be removed.${c.guestsKept ? ` ${c.guestsKept} friends-and-family records stay.` : ''}${c.kept && c.kept.n ? ` ${c.kept.n} hour records logged in the app (${n1(c.kept.h)} hours) stay.` : ''} This can't be undone.</p>
         <div class="btnrow"><input class="input" id="ryC" placeholder="Type DELETE ${y}" style="max-width:220px" aria-label="Type DELETE ${y} to confirm"><button class="btn red" id="ryGo" ${c.hours.n + c.guests + c.eventHours + (c.boardHours || 0) ? '' : 'disabled'}>Remove ${y}</button></div>`;
       $('#ryGo').addEventListener('click', async () => {
         try {
-          const x = await api('POST', `/admin/import/year/${y}/remove`, { scope: sc, confirm: $('#ryC').value });
+          const x = await api('POST', `/admin/import/year/${y}/remove`, { scope: sc, keepGuests: kg, confirm: $('#ryC').value });
           toast(`Removed ${x.result.hours} hour records from ${y}.`); S.meta = await get('/meta'); show();
         } catch (err) { toast(err.message); }
       });
     };
-    $('#ryY').addEventListener('change', show); $('#ryS').addEventListener('change', show); show().catch(err => { $('#ryOut').innerHTML = `<p class="err">${esc(err.message)}</p>`; });
+    $('#ryY').addEventListener('change', show); $('#ryS').addEventListener('change', show); $('#ryG').addEventListener('change', show); show().catch(err => { $('#ryOut').innerHTML = `<p class="err">${esc(err.message)}</p>`; });
   }
   function impHistory(el) {
     fileImport(el, {

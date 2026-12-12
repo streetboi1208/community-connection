@@ -62,6 +62,8 @@ async function importGalaxy({ log = console.log } = {}) {
     // Years an admin removed (Data imports > History) stay removed.
     const removed = new Set((((await c.query(`SELECT value FROM settings WHERE key='removed_years'`)).rows[0] || {}).value || []).map(String));
     const keep = x => !removed.has(String(x.date).slice(0, 4));
+    const keptGuests = new Set((((await c.query(`SELECT value FROM settings WHERE key='kept_guest_years'`)).rows[0] || {}).value || []).map(String));
+    const keepGuest = x => keep(x) || keptGuests.has(String(x.date).slice(0, 4));
     for (const x of roster) {
       if (aliased[x.emp_no]) { ids[x.emp_no] = aliased[x.emp_no]; continue; }
       if (hrRoster) {
@@ -97,7 +99,7 @@ async function importGalaxy({ log = console.log } = {}) {
     }
     // Friends and family: guests credited to the employee(s) who brought them. No guest names are stored.
     await c.query(`DELETE FROM guest_hours WHERE import_key LIKE 'gg-%'`);
-    for (const g of guests.filter(keep)) {
+    for (const g of guests.filter(keepGuest)) {
       const minutes = Math.min(1440, Math.max(0, Math.round(Number(g.hours || 0) * 60)));
       await c.query(`INSERT INTO guest_hours (host_ids, guest_code, date, minutes, otype, org_name, details, import_key) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
         [(g.host_emp_nos ? g.host_emp_nos.split('|') : []).map(x => ids[x]).filter(Boolean), g.guest_code, g.date, minutes,
