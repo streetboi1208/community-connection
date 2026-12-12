@@ -74,7 +74,7 @@ test.before(async () => {
   await migrate();
   // Start from a fresh 601 and a fresh load of its games, exactly as a new install would.
   await q('TRUNCATE content_items, content_seen, puzzle_assign, game_plays, the601_items, sessions, audit_log, employees RESTART IDENTITY CASCADE');
-  await q(`DELETE FROM settings WHERE key=$1`, [G.VERSION]);
+  await q(`DELETE FROM settings WHERE key = ANY($1)`, [[G.VERSION, G.VERSION2]]);
   await migrate();
   const m = await one(`SELECT id FROM markets WHERE name='Permian Basin'`);
   const add = (no, u, roles) => q(`INSERT INTO employees (emp_no, first_name, last_name, market_id, username, pass_hash, must_change, roles, info_confirmed_at) VALUES ($1,$2,'Tester',$3,$4,$5,false,$6,now())`, [no, u.split('.')[0], m.id, u, hashPassword(PW), roles]);
@@ -159,4 +159,35 @@ test('the answer book downloads as a PDF for content roles only', async () => {
   assert.equal(r.status, 200); assert.match(r.headers.get('content-type'), /pdf/);
   assert.equal((await r.arrayBuffer()).byteLength > 20000, true);
   assert.equal((await emp.get('/api/admin/content/answer-book.pdf')).status, 403);
+});
+
+test('knowledge games: content rules for scenarios, match sets and timelines', async () => {
+  const C = require('../src/content');
+  assert.throws(() => C.readData('match_set', { game: 'branch', title: 'x', pairs: 'a | b\nc | d\ne | f' }), /4 to 6/);
+  assert.throws(() => C.readData('match_set', { game: 'branch', title: 'x', pairs: 'a | b\nc | b\ne | f\ng | h' }), /different/);
+  assert.throws(() => C.readData('match_set', { game: 'nope', title: 'x', pairs: 'a|b\nc|d\ne|f\ng|h' }), /branch or product/);
+  assert.throws(() => C.readData('timeline', { title: 'x', events: '1|a\n2|b\n3' }), /4 to 6|date/);
+  const ok = C.readData('timeline', { title: 'T', events: '1984 | Opens; 1985 | Moves; 1991 | San Miguel; 1995 | Outstanding' });
+  assert.equal(ok.data.events[0].when, '1984');
+  const lib = (await mkt.get('/api/admin/content?from601=1')).data.counts;
+  assert.equal(lib.scenario, G.SCENARIOS.length); assert.equal(lib.match_set, G.MATCHES.length); assert.equal(lib.timeline, G.TIMELINES.length);
+});
+
+test('knowledge games show on Play only once they have approved content, and follow each person\'s rotation', async () => {
+  const keys = async () => (await emp.get('/api/games')).data.games.map(g => g.key);
+  assert.ok(!(await keys()).includes('timeline'), 'hidden while drafts');
+  const ids = async kind => (await mkt.get('/api/admin/content?from601=1&kind=' + kind)).data.rows.map(x => x.id);
+  for (const k of ['scenario', 'match_set', 'timeline']) await mkt.post('/api/admin/content/bulk', { action: 'activate', ids: await ids(k) });
+  await comp.post('/api/admin/content/bulk', { action: 'approve', ids: [...await ids('scenario'), ...await ids('match_set'), ...await ids('timeline')] });
+  const k = await keys();
+  for (const g of ['branches', 'whocall', 'timeline', 'products']) assert.ok(k.includes(g), g);
+  const w = (await emp.get('/api/games/whocall/today')).data;
+  assert.equal(w.questions.length, 5); assert.equal(w.questions[0].a.length, 4);
+  const b1 = (await emp.get('/api/games/branches/today')).data.set, b2 = (await emp.get('/api/games/branches/today')).data.set;
+  assert.ok(b1.pairs.length >= 4); assert.notEqual(b1.title, b2.title, 'next play is a set they have not seen');
+  const p1 = (await emp.get('/api/games/products/today')).data.set;
+  assert.ok(G.MATCHES.some(m => m[3] === 'product' && m[4] === p1.title));
+  const t = (await emp.get('/api/games/timeline/today')).data.timeline;
+  assert.ok(t.events.length >= 4);
+  assert.equal((await emp.post('/api/games/timeline/play', { score: 80 })).status, 200);
 });

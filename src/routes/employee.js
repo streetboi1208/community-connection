@@ -351,7 +351,13 @@ async function library(kinds) {
   const out = {}; for (const x of rows) (out[x.kind] ||= []).push(x);
   return out;
 }
-const ALL_GAMES = () => G.SOLO.concat(P.DAILY);
+const ALL_GAMES = () => G.SOLO.concat(G.KNOW, P.DAILY);
+// Knowledge games that have approved content right now.
+async function readyKnow() {
+  const lib = await library(['match_set', 'scenario', 'timeline']);
+  const n = g => (lib[g.kind] || []).filter(x => !g.game || x.data.game === g.game).length;
+  return G.KNOW.filter(g => n(g) >= (g.kind === 'scenario' ? 3 : 1)).map(({ kind, game, ...g }) => g);
+}
 
 r.get('/games', async (req, res) => {
   const week = G.isoWeek(); const day = today();
@@ -367,7 +373,7 @@ r.get('/games', async (req, res) => {
     many(`SELECT game, count(DISTINCT employee_id)::int AS n FROM game_plays WHERE day=$1 GROUP BY game`, [day])
   ]);
   const t = Object.fromEntries(todays.map(x => [x.game, x.score])); const s = Object.fromEntries(solved.map(x => [x.game, x.n]));
-  res.json({ week, range: G.weekRange(), featured, next: G.nextAfter(featured), games: G.SOLO, preview: G.PREVIEW, day,
+  res.json({ week, range: G.weekRange(), featured, next: G.nextAfter(featured), games: G.SOLO.concat(await readyKnow()), preview: G.PREVIEW, day,
     daily: P.DAILY.map(g => ({ ...g, today: t[g.key] ?? null, players: s[g.key] || 0 })),
     mine: Object.fromEntries(mine.map(m => [m.game, { best: m.best, plays: m.plays }])), board });
 });
@@ -435,6 +441,18 @@ r.get('/games/:key/today', async (req, res) => {
   } else if (key === 'scramble') {
     const pool = ((await library(['word'])).word || []).filter(x => x.data.clue && x.data.word.length >= 4 && x.data.word.length <= 10);
     out.words = (await nextItems(me, pool, 'scramble', 3)).map(x => [x.data.word, x.data.clue]);
+  } else if (key === 'whocall') {
+    const items = await nextItems(me, (await library(['scenario'])).scenario || [], 'scenario', 5);
+    out.questions = items.map(x => ({ q: x.data.question, a: [x.data.answer, ...x.data.wrong], why: x.data.explanation || '', featured: x.featured }));
+  } else if (key === 'branches' || key === 'products') {
+    // One match set this person hasn't played (Product of the Month first when it's marked this month's priority).
+    const game = key === 'branches' ? 'branch' : 'product';
+    const pool = ((await library(['match_set'])).match_set || []).filter(x => x.data.game === game);
+    const [m] = await nextItems(me, pool, 'mset', 1);
+    if (m) out.set = { title: m.title, prompt: m.data.prompt || '', pairs: m.data.pairs, featured: m.featured };
+  } else if (key === 'timeline') {
+    const [t] = await nextItems(me, (await library(['timeline'])).timeline || [], 'timeline', 1);
+    if (t) out.timeline = { title: t.title, events: t.data.events, featured: t.featured };
   } else if (key === 'match') {
     // The next photo set this person hasn't played.
     const [ps] = await nextItems(me, (await library(['photo_set'])).photo_set || [], 'photos', 1);

@@ -219,11 +219,62 @@ const FACTS = [
   [P_DIG, 'Zelle', 'product', 'Zelle lives inside Bill Pay, so customers enroll in Bill Pay first. Money usually arrives within minutes.']
 ];
 
+// ---------- Knowledge games (approved by Eddie Dec 12 2026) ----------
+// Who to Call: [601 section, 601 title, topic, situation, correct, [wrong x3], explanation]
+const SCENARIOS = [
+  [CON, 'Lost or stolen card', 'cnb', 'It\'s 9 PM on a Saturday and a customer just lost their debit card. What should they do?', 'Call (866) 620-8660 and choose the debit card option', ['Wait and visit a branch on Monday', 'Call Mortgage at (432) 262-1660', 'Send a secure message and wait for a reply'], 'After hours, call (866) 620-8660 and choose the debit card option. During business hours, call (432) 262-1600.'],
+  [CON, 'Lost or stolen card', 'cnb', 'A customer loses their debit card on a Tuesday morning. Which number should they call?', '(432) 262-1600', ['(432) 262-1660', '(855) 698-3954', '(432) 262-7908'], 'During business hours, call (432) 262-1600 and choose the debit card option.'],
+  [CON, 'Mortgage', 'cnb', 'A customer wants to talk to someone about buying a home. Which number do you give them?', 'Mortgage: (432) 262-1660', ['Telebanking: (877) 685-8400', 'Bill Pay and Zelle help: (855) 698-3954', 'Capital Advantage: (432) 262-7908'], 'CNB\'s mortgage line is (432) 262-1660.'],
+  [CON, 'Bill Pay and Zelle help', 'cnb', 'A customer needs help with Bill Pay or Zelle. Which number do you give them?', '(855) 698-3954', ['(432) 262-1660', '(877) 685-8400', '(432) 262-7908'], 'Bill Pay and Zelle help is (855) 698-3954.'],
+  [CON, 'Capital Advantage', 'cnb', 'A business owner asks about Capital Advantage. How can they reach that team?', '(432) 262-7908 or capitaladvantage@cnbtx.com', ['(432) 262-1660', '(855) 698-3954', 'Telebanking at (877) 685-8400'], 'Capital Advantage has its own number and email.'],
+  [CON, 'Telebanking', 'cnb', 'A customer wants to hear their balance by phone at 2 AM. What number do they call?', 'Telebanking: (877) 685-8400', ['Customer service: (432) 262-1601', 'Mortgage: (432) 262-1660', 'Digital Solutions: (432) 262-1668'], 'Telebanking works any time, from any touch-tone phone.'],
+  [CON, 'Digital Solutions', 'cnb', 'Which number reaches CNB\'s Digital Solutions team?', '(432) 262-1668', ['(432) 262-1660', '(432) 262-1601', '(866) 620-8660'], 'Digital Solutions is (432) 262-1668.'],
+  [CON, 'Toll-free', 'cnb', 'A customer outside the area asks for CNB\'s toll-free number. What do you give them?', '(866) 620-8660', ['(877) 685-8400', '(855) 698-3954', '(432) 262-1600'], '(877) 685-8400 is Telebanking and (855) 698-3954 is Bill Pay and Zelle help.'],
+  [CON, 'Mailing address', 'cnb', 'A customer wants to mail something to CNB. What address do you give them?', 'P.O. Box 3903, Midland, Texas 79702', ['500 W. Illinois Ave, Suite 3903, Midland', '601 E. Florida Ave, Midland', 'P.O. Box 601, Midland, Texas 79701'], 'CNB\'s mailing address is P.O. Box 3903, Midland, Texas 79702.'],
+  [CON, 'Social media', 'cnb', 'A customer wants to follow CNB on Instagram. What handle do you give them?', 'communitynationalbanktx', ['cnbtx.bank', 'cnbmidland', 'communitybank_tx'], 'Facebook is cnbtx, and LinkedIn is company/cnbtx.'],
+  [SAFE, 'What to do with a suspicious contact', 'money', 'A customer says someone "from CNB" texted asking for their login. What should they do?', 'Delete the message and call CNB at (432) 262-1600', ['Reply with the login so the bank can check it', 'Click the link to see if it is real', 'Wait for the bank to text again'], 'CNB will never contact a customer to ask for a username, a security code or account details.'],
+  [P_CARD, 'Visa Account Updater', 'product', 'A customer wants to opt out of Visa Account Updater. Where do they call?', 'Customer service at (432) 262-1601', ['Mortgage at (432) 262-1660', 'Telebanking at (877) 685-8400', 'Capital Advantage at (432) 262-7908'], 'Every CNB debit card is enrolled automatically. Customers can opt out at (432) 262-1601.'],
+  [P_DIG, 'Online stop payment', 'product', 'A customer wants to stop an ACH payment. Where do you send them?', 'To a branch, or to call CNB', ['To online stop payment', 'To text banking', 'To Bill Pay and Zelle help'], 'Online stop payment is for checks. ACH and other electronic payments need a branch or a call.'],
+  [P_BRS, 'Foreign currency: buying back', 'product', 'A customer is back from a trip with leftover foreign cash. Can CNB help?', 'Yes. CNB can buy it back through TIB and its Wire team', ['No. CNB only sells foreign currency', 'Only coins can be returned', 'Only at the airport ATMs'], 'CNB sells foreign cash and can also buy it back after a trip.'],
+  [P_DIG, 'Finding the app', 'product', 'A customer can\'t find the CNB app. What should they search for in the app store?', 'CNBTX', ['Community National', 'CNB Midland', 'CNB Mobile Banking'], 'One app covers personal and business banking.']
+];
+
+// Match sets: [601 section, 601 title, topic, game, title, instructions, [[left, right] x4-6]]
+const MATCHES = [
+  [BR, 'Plaza Oaks', 'market', 'branch', 'Midland addresses', 'Match each address to its branch.', [['3005 W. Cuthbert Ave', 'Cuthbert'], ['719 W. Louisiana Ave', 'A Street'], ['2101 W. Wadley Ave', 'Plaza Oaks'], ['5329 W. Loop 250 North', 'Tremont'], ['1609 N. Midland Dr', 'Midland Drive'], ['601 E. Florida Ave', 'Florida Avenue']]],
+  [BR, 'Fort Worth', 'market', 'branch', 'Addresses outside Midland', 'Match each address to its branch.', [['8040 East Highway 191', 'Odessa Headquarters'], ['1211 Lamesa Hwy', 'Stanton'], ['11807 Slide Road', 'Lubbock Headquarters'], ['7904 Milwaukee Ave', 'Lubbock Milwaukee'], ['17855 Dallas Pkwy', 'Dallas'], ['1600 Montgomery St', 'Fort Worth']]],
+  [BR, 'Cuthbert', 'market', 'branch', 'When Midland branches opened', 'Match each year to the branch that opened then.', [['1992', 'A Street'], ['1994', 'Cuthbert'], ['1997', 'Midland Drive'], ['2000', 'Tremont (as Northwest)'], ['2007', 'Plaza Oaks']]],
+  [BR, 'Lubbock Milwaukee', 'market', 'branch', 'Newer branches', 'Match each opening to its branch.', [['April 2022', 'Dallas'], ['May 2023', 'Odessa Headquarters'], ['August 2023', 'Lubbock Headquarters'], ['February 2026', 'Lubbock Milwaukee'], ['October 2026', 'Fort Worth']]],
+  [BR, 'A Street', 'market', 'branch', 'Which branch is it?', 'Match each clue to its branch.', [['The only branch with Saturday banking', 'Cuthbert'], ['Drive-thru only, no lobby', 'A Street'], ['Where CNB first opened', 'Florida Avenue'], ['No drive-thru, but A Street is nearby', 'Midland Headquarters'], ['Began as the Northwest branch', 'Tremont'], ['CNB\'s newest branch', 'Fort Worth']]],
+  [P_BUS, 'Positive Pay', 'product', 'product', 'Business tools', 'Match each product to what it does.', [['Positive Pay', 'Catches altered or fake checks'], ['ACH', 'Pays employees and vendors electronically'], ['Remote deposit', 'Scans and deposits checks from the office'], ['Sweep accounts', 'Moves money automatically to cover an account'], ['Capital Advantage', 'Advances working capital against receivables']]],
+  [P_SAV, 'BrightStart Savings', 'product', 'product', 'Who is it for?', 'Match each product to who it\'s for.', [['BrightStart Savings', 'Savers under 21'], ['Health Savings Account', 'People with a high-deductible health plan'], ['Analysis Account', 'Businesses with high activity or complex needs'], ['VA loans', 'Eligible veterans and their families'], ['Jumbo loans', 'Homes priced above conventional loan limits']]],
+  [P_DIG, 'Zelle', 'product', 'product', 'Digital banking', 'Match each tool to what it does.', [['Zelle', 'Sends money to a U.S. mobile number or email'], ['Notifi alerts', 'More than 30 real-time alert options'], ['Telebanking', 'Banking by touch-tone phone, 24 hours a day'], ['Mobile deposit', 'Deposits a check with a photo'], ['Secure messages', 'Writes to CNB inside online banking']]],
+  [P_CARD, 'EnFact fraud monitoring', 'product', 'product', 'Card tools', 'Match each card tool to what it does.', [['Visa Account Updater', 'Keeps recurring payments working with a new card'], ['EnFact', 'Watches debit cards for suspicious activity'], ['CardHub', 'Sets limits and travel plans, turns a card on or off'], ['Digital wallets', 'Apple Pay, Google Pay and Samsung Pay'], ['Visa gift cards', 'Can\'t be reloaded or used at an ATM']]]
+];
+
+// Timelines: [601 section, 601 title, topic, title, [[when, what] x4-6, earliest first]]
+const TIMELINES = [
+  [TL, '1984', 'history', 'The early years', [['1983', 'A group headed by Marshall Surratt and Kenneth Peeler obtains a charter'], ['January 1984', 'CNB opens in a modular building at Florida and Terrell'], ['February 1985', 'CNB moves into its first permanent building'], ['1991', 'San Miguel opens, the first added branch'], ['1995', 'The OCC rates CNB Outstanding for community reinvestment']]],
+  [TL, '2002', 'history', 'Growing up', [['1997', 'Midland Drive and a downtown branch open'], ['2000', 'The Northwest branch (later Tremont) opens'], ['2002', 'CNB buys five Bank United branches'], ['2003', 'The main office moves downtown to 401 W. Texas Avenue'], ['2005', 'The first Odessa branch opens']]],
+  [TL, '2026', 'market', 'Into new markets', [['2005', 'First Odessa branch'], ['2020', 'First Lubbock branch'], ['2022', 'Dallas branch'], ['2023', 'Odessa and Lubbock Headquarters'], ['2026', 'Fort Worth branch']]],
+  [HIS, 'Asset milestones', 'history', 'Size milestones', [['Early 2000', 'Total assets pass $100 million'], ['End of 2007', 'Total assets pass $500 million'], ['End of 2012', 'Total assets pass $1 billion'], ['Third quarter 2022', 'Total assets pass $2 billion'], ['End of 2025', 'Total assets pass $2.5 billion']]],
+  [HIS, 'Headquarters move', 'history', 'Where the main office has been', [['January 1984', 'Opens at Florida and Terrell'], ['February 1985', 'First permanent building at 601 E. Florida'], ['May 2003', 'Main office moves to 401 W. Texas Avenue'], ['March 2020', 'Headquarters moves to 500 W. Illinois Avenue']]],
+  [HIS, 'First added branch', 'history', 'Midland branches open', [['1991', 'San Miguel'], ['1992', 'A Street'], ['1994', 'Cuthbert'], ['1997', 'Midland Drive'], ['2007', 'Plaza Oaks']]]
+];
+
 const VERSION = 'the601_games_v1';
+const VERSION2 = 'the601_games_v2';
 const SOURCE = (section, title) => `The 601 > ${section} > ${title} (checked 2026-12-11)`;
 
-function entries() {
+function entries(which = 1) {
   const out = [];
+  if (which === 2) {
+    for (const [section, title, topic, question, answer, wrong, explanation] of SCENARIOS)
+      out.push({ section, title, topic, kind: 'scenario', body: { question, answer, wrong1: wrong[0], wrong2: wrong[1], wrong3: wrong[2], explanation } });
+    for (const [section, title, topic, game, name, prompt, pairs] of MATCHES) out.push({ section, title, topic, kind: 'match_set', body: { game, title: name, prompt, pairs } });
+    for (const [section, title, topic, name, events] of TIMELINES) out.push({ section, title, topic, kind: 'timeline', body: { title: name, events } });
+    return out;
+  }
   for (const [section, title, topic, question, answer, wrong, explanation] of QUESTIONS)
     out.push({ section, title, topic, kind: 'question', body: { question, answer, wrong1: wrong[0], wrong2: wrong[1], wrong3: wrong[2], explanation } });
   for (const [section, title, topic, word, clue] of WORDS) out.push({ section, title, topic, kind: 'word', body: { word, clue } });
@@ -237,21 +288,22 @@ function entries() {
 }
 
 // Validated rows, each with its 601 link. Throws if any entry breaks the content rules.
-function build() {
-  return entries().map(e => {
+function build(which) {
+  if (which == null) return build(1).concat(build(2));
+  return entries(which).map(e => {
     const d = C.readData(e.kind, e.body);
     const products = /^Products\b/.test(e.section);
     return { ...e, d, needs_compliance: products || C.needsCompliance(e.topic, d.text), source: SOURCE(e.section, e.title) + (e.also ? `. ${e.also}` : '') };
   });
 }
 
-async function seed(pool) {
-  const done = await pool.query('SELECT 1 FROM settings WHERE key=$1', [VERSION]);
+async function seedOne(pool, version, which) {
+  const done = await pool.query('SELECT 1 FROM settings WHERE key=$1', [version]);
   if (done.rowCount) return 0;
   const items = await pool.query('SELECT id, section, title, changes_often FROM the601_items');
   const find = new Map(items.rows.map(r => [r.section + '|' + r.title, r]));
   let n = 0;
-  for (const e of build()) {
+  for (const e of build(which)) {
     const t = find.get(e.section + '|' + e.title);
     if (!t) continue; // the 601 item was renamed or removed before this ran
     const review = t.changes_often ? `CURRENT_DATE + 90` : (e.needs_compliance ? `CURRENT_DATE + interval '6 months'` : `CURRENT_DATE + interval '12 months'`);
@@ -260,8 +312,10 @@ async function seed(pool) {
     [e.kind, e.d.key, e.d.title, JSON.stringify(e.d.data), e.topic, e.source, C.TOPICS[e.topic].owner, e.needs_compliance, t.id]);
     n += x.rowCount;
   }
-  await pool.query(`INSERT INTO settings (key, value) VALUES ($1, $2) ON CONFLICT DO NOTHING`, [VERSION, JSON.stringify({ loaded: n, at: new Date().toISOString() })]);
+  await pool.query(`INSERT INTO settings (key, value) VALUES ($1, $2) ON CONFLICT DO NOTHING`, [version, JSON.stringify({ loaded: n, at: new Date().toISOString() })]);
   return n;
 }
+// Each batch loads once, as drafts, so an admin's later edits and deletions stick.
+const seed = async pool => (await seedOne(pool, VERSION, 1)) + (await seedOne(pool, VERSION2, 2));
 
-module.exports = { QUESTIONS, WORDS, SETS, FACTS, VERSION, build, seed };
+module.exports = { QUESTIONS, WORDS, SETS, FACTS, SCENARIOS, MATCHES, TIMELINES, VERSION, VERSION2, build, seed };

@@ -303,7 +303,8 @@
   const GART = { quiz: '?', scramble: '<span>A</span><span>B</span><span>C</span>', match: '<i></i><i></i>',
     sunrush: '<b class="gsun"></b>', stack: '<i></i><i></i><i></i>', scam: '<span class="gx">✕</span><span class="gok">✓</span>', wordhunt: '<span>W</span><span class="hl">O</span><span>R</span><span>D</span>',
     sunword: '<span class="n">S</span><span class="s">U</span><span>N</span>', huddle: '<i></i><i></i><i></i><i></i>', spokes: '<b class="gsun"></b><em>A</em>',
-    crosstown: '<span>C</span><span class="x"></span><span>R</span><span>O</span>', sixsquare: '<span>3</span><span>6</span><span>1</span><span>4</span>', trail: '<svg viewBox="0 0 40 40"><path d="M4 20H20V36M20 20V4H36"/></svg>' };
+    crosstown: '<span>C</span><span class="x"></span><span>R</span><span>O</span>', sixsquare: '<span>3</span><span>6</span><span>1</span><span>4</span>', trail: '<svg viewBox="0 0 40 40"><path d="M4 20H20V36M20 20V4H36"/></svg>',
+    branches: '<span class="pin">601</span>', whocall: '<span class="ph">☎</span>', timeline: '<i></i><i></i><i></i>', products: '<b>⇄</b>' };
   const gameArt = key => `<div class="gart gart-${key}" aria-hidden="true">${GART[key] || ''}</div>`;
   const weekLabel = ([a, b]) => `${fmtDate(a, { month: 'short', day: 'numeric' })} – ${fmtDate(b, { month: 'short', day: 'numeric' })}`;
   function featuredCard(g) {
@@ -357,7 +358,7 @@
 
   // ================= content library (games) =================
   // What the games draw from. Marketing, the Culture Committee and Administrators add; Compliance reviews.
-  const CK_ICON = { question: 'book', word: 'list', category_set: 'grid', fact: 'star', photo_set: 'camera' };
+  const CK_ICON = { question: 'book', word: 'list', category_set: 'grid', fact: 'star', photo_set: 'camera', scenario: 'bell', match_set: 'grid', timeline: 'clock' };
   let CMETA = null;
   const cmeta = async () => (CMETA ||= await get('/admin/content/meta'));
   const S_CF = { kind: '', status: '', topic: '', attention: false, q: '' };
@@ -420,6 +421,13 @@
     if (c.kind === 'category_set') body = f('title', 'Name for this set (optional)', c.title !== (d.groups || []).map(g => g.name).join(' · ') ? c.title : '', { max: 80, wide: 1 })
       + [1, 2, 3, 4].map(n => { const g = (d.groups || [])[n - 1] || {}; return f(`g${n}_name`, `Group ${n}: what they share`, g.name, { req: 1, max: 40 }) + f(`g${n}_words`, `Group ${n}: four words, separated by commas`, (g.words || []).join(', '), { req: 1, max: 80 }); }).join('')
       + '<p class="muted span2" style="margin:0">Group 1 should be the easiest and group 4 the trickiest. A word that seems to fit two groups makes it fun, but each word must belong to only one.</p>';
+    if (c.kind === 'scenario') body = f('question', 'Situation (a customer needs help)', d.question, { area: 1, req: 1, wide: 1, help: 'For example: "It\'s 9 PM on a Saturday and a customer lost their debit card. What should they do?"' }) + f('answer', 'Right number or team', d.answer, { req: 1, max: 150 })
+      + [0, 1, 2].map(i => f('wrong' + (i + 1), `Wrong answer ${i + 1}`, (d.wrong || [])[i], { req: 1, max: 150 })).join('') + f('explanation', 'Why it\'s right (shown after answering)', d.explanation, { area: 1, wide: 1 });
+    if (c.kind === 'match_set') body = `<div class="field"><label for="game">Game</label><select class="input" id="game" name="game" required ${ro}><option value="">Choose…</option><option value="branch" ${d.game === 'branch' ? 'selected' : ''}>Name That Branch</option><option value="product" ${d.game === 'product' ? 'selected' : ''}>Product Match</option></select></div>`
+      + f('title', 'Title', c.title, { req: 1, max: 80, help: 'Shown to players, for example "Midland addresses".' }) + f('prompt', 'Instructions (optional)', d.prompt, { max: 120, wide: 1, ph: 'Match each address to its branch.' })
+      + f('pairs', 'Pairs: 4 to 6, one per line, left | right', (d.pairs || []).map(x => x.left + ' | ' + x.right).join('\n'), { area: 1, rows: 6, max: 1000, req: 1, wide: 1, help: 'For example: 3005 W. Cuthbert Ave | Cuthbert. Each side must be different so there is only one right match.' });
+    if (c.kind === 'timeline') body = f('title', 'Title', c.title, { req: 1, max: 80, wide: 1, help: 'Shown to players, for example "The early years".' })
+      + f('events', 'Events: 4 to 6, earliest first, one per line, date | what happened', (d.events || []).map(x => x.when + ' | ' + x.what).join('\n'), { area: 1, rows: 6, max: 1000, req: 1, wide: 1, help: 'For example: 1984 | CNB opens its doors. Players see only what happened; the date shows once they place it.' });
     if (c.kind === 'fact') body = f('fact', 'Fact', d.fact, { area: 1, req: 1, wide: 1, help: 'One or two sentences, true today. Add an expiry date if it will go stale (a count, a year, a person\'s title).' }) + f('link', 'Link to learn more (optional)', d.link, { type: 'url', ph: 'https://', wide: 1 });
     if (c.kind === 'photo_set') body = f('title', 'Name', c.title, { req: 1, max: 80, help: 'Shown to players, for example "Holiday Meal Delivery 2026".' })
       + `<div class="field"><label for="album_id">Event photo album</label><select class="input" id="album_id" name="album_id" ${ro}><option value="">Loading…</option></select><small>Only published albums are listed. To add new photos, use <a href="#/admin/import/photos">Event photos</a> first.</small></div>
