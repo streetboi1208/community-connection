@@ -14,6 +14,7 @@ const { pool, one, q } = require('../src/db');
 const { migrate } = require('../db/migrate');
 const { hashPassword } = require('../src/auth');
 const { createApp } = require('../src/server');
+const { passTwoStep } = require('./_two-step');
 const { readXlsx } = require('../src/xlsx');
 const I = require('../src/imports');
 
@@ -31,7 +32,7 @@ class Client {
   }
   get(p) { return this.req('GET', p); }
   post(p, b) { return this.req('POST', p, b || {}); }
-  async login(u) { const r = await this.post('/api/login', { username: u, password: PW }); assert.equal(r.status, 200, JSON.stringify(r.data)); return this; }
+  async login(u) { const r = await this.post('/api/login', { username: u, password: PW }); assert.equal(r.status, 200, JSON.stringify(r.data)); await passTwoStep(this, u, r.data, { one, q }); return this; }
 }
 const csvFile = (name, text) => ({ name, data: Buffer.from(text).toString('base64') });
 
@@ -134,6 +135,7 @@ test('roster: template downloads, Excel file is checked, links Galaxy history, a
   const done = await a.post('/api/admin/import/roster', { file, commit: true });
   assert.equal(done.data.committed, true);
   const al = await one(`SELECT e.emp_no, e.work_email, e.hire_date, (SELECT count(*)::int FROM hours h WHERE h.employee_id=e.id) AS hrs FROM employees e WHERE first_name='Alesha'`);
+  al.work_email = require('../src/pii').decrypt(al.work_email); // stored encrypted when PII_KEY is set
   assert.deepEqual(al, { emp_no: '10001', work_email: 'alesha.echols@cnbtx.com', hire_date: '2020-06-18', hrs: 1 });
   assert.ok(await one(`SELECT 1 FROM emp_aliases WHERE alias='G-V052'`));
   const again = await a.post('/api/admin/import/roster', { file });

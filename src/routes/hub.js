@@ -3,6 +3,7 @@
 const express = require('express');
 const { one, many, q, tx, audit } = require('../db');
 const { Bad, str, int, isoDate, bool, parseCsv, toCsv, TZ } = require('../util');
+const pii = require('../pii');
 const { hashPassword, tempPassword } = require('../auth');
 const P = require('../hub/perms');
 const C = require('../hub/catalog');
@@ -36,6 +37,8 @@ r.use(wrap(async (req, res, next) => {
   const id = provider().identify(req);
   if (!id) return res.status(401).json({ error: 'Please sign in.' });
   if (req.user?.must_change) return res.status(403).json({ error: 'Please set a new password first.', mustChange: true });
+  // People with an admin role finish two-step sign-in before opening the Team Hub.
+  if (req.user?.mfaPending) return res.status(403).json({ error: 'Finish two-step sign-in to open the Team Hub.', mfa: req.user.mfaPending });
   const me = await loadMember(id);
   if (!me || !me.perms.size) return res.status(403).json({ error: "You don't have Team Hub access.", noHub: true });
   let who = me; let viewAs = null;
@@ -686,7 +689,7 @@ async function peopleRows() {
     const o = ov.filter(x => x.employee_id === m.employee_id);
     const fromRoles = P.effective({ ...m, active: true, expires_on: null }, templates, []);
     return { id: m.employee_id, name: `${m.first_name} ${m.last_name}`, username: m.username, roles: m.roles, scope: m.scope, scope_value: m.scope_value, scopeLabel: P.scopeLabel(m),
-      expires_on: m.expires_on, active: m.active && m.emp_active && P.live(m.expires_on), invited_email: m.invited_email,
+      expires_on: m.expires_on, active: m.active && m.emp_active && P.live(m.expires_on), invited_email: pii.maskEmail(pii.decrypt(m.invited_email)),
       overrides: o, fromRoles: [...fromRoles], perms: [...P.effective(m, templates, o)] };
   });
 }
@@ -740,7 +743,7 @@ r.post('/admin/members', manage, wrap(async (req, res) => {
     }
     const ex = (await c.query('SELECT 1 FROM hub_members WHERE employee_id=$1', [empId])).rowCount;
     if (ex) throw new Bad('That person already has Team Hub access. Edit them in the grid.');
-    await c.query('INSERT INTO hub_members (employee_id, roles, scope, scope_value, expires_on, invited_email, added_by) VALUES ($1,$2,$3,$4,$5,$6,$7)', [empId, roles, scope, sv, expires, email, req.hub.actor]);
+    await c.query('INSERT INTO hub_members (employee_id, roles, scope, scope_value, expires_on, invited_email, added_by) VALUES ($1,$2,$3,$4,$5,$6,$7)', [empId, roles, scope, sv, expires, pii.encrypt(email), req.hub.actor]);
   });
   await hubAudit(req, 'access.add', `employee:${empId}`, { roles, scope, scope_value: sv, expires_on: expires, invited: !!email });
   res.json({ ok: true, id: empId, username, tempPassword: temp });

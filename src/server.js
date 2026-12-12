@@ -44,11 +44,13 @@ function createApp() {
   const loginLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: Number(process.env.LOGIN_RATE_LIMIT || 30), standardHeaders: 'draft-7', legacyHeaders: false,
     message: { error: 'Too many sign-in attempts from this device. Try again in 15 minutes.' } });
   app.use('/api/login', loginLimiter);
+  app.use(['/api/mfa/verify', '/api/mfa/enable'], loginLimiter);
   app.use('/api', rateLimit({ windowMs: 60 * 1000, limit: 600, standardHeaders: 'draft-7', legacyHeaders: false }));
 
   app.get('/healthz', (req, res) => res.json({ ok: true }));
   app.use('/api/kiosk', require('./routes/kiosk'));
   app.use('/api', loadUser);
+  app.use('/api/mfa', require('./routes/mfa'));
   app.use('/api/hub', require('./routes/hub'));
   app.use('/api/admin/import', require('./routes/imports'));
   app.use('/api/admin', require('./routes/admin'));

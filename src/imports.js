@@ -11,6 +11,7 @@
 const crypto = require('crypto');
 const { Bad, parseCsv } = require('./util');
 const { readXlsx } = require('./xlsx');
+const pii = require('./pii');
 
 const EMPLOYEE_DOMAIN = '@cnbtx.com';
 const MAX_ROWS = 20000;
@@ -116,7 +117,8 @@ function normHours(v) {
 }
 const yes = v => ['y', 'yes', 'true', '1', 'x', 'officer', 'member'].includes(String(v || '').trim().toLowerCase());
 const no = v => ['n', 'no', 'false', '0', 'inactive', 'terminated', 'termed', 'separated', 'retired', 'former', 'leave'].includes(String(v || '').trim().toLowerCase());
-const isEmployeeEmail = e => String(e || '').toLowerCase().endsWith(EMPLOYEE_DOMAIN);
+// Work email rule: one well-formed address at exactly @cnbtx.com (no subdomains, no look-alikes).
+const isEmployeeEmail = e => /^[a-z0-9][a-z0-9._%+'-]{0,63}@cnbtx\.com$/.test(String(e || '').trim().toLowerCase());
 const sha = (...parts) => crypto.createHash('sha256').update(parts.join('\u0001')).digest('hex');
 const nameKey = (f, l) => `${String(f || '').trim().toLowerCase().replace(/\s+/g, ' ')}|${String(l || '').trim().toLowerCase().replace(/\s+/g, ' ')}`;
 function splitName(full) {
@@ -144,7 +146,7 @@ async function previewRoster(c, body) {
   if (missing.length) throw new Bad(`Missing column(s): ${missing.join(', ')}. Download the template to see the expected columns.`);
   const markets = Object.fromEntries((await c.query('SELECT id, name FROM markets')).rows.map(m => [m.name.toLowerCase(), m]));
   const branches = Object.fromEntries((await c.query('SELECT b.name, m.name AS market FROM branches b JOIN markets m ON m.id=b.market_id')).rows.map(b => [b.name.toLowerCase(), b]));
-  const existing = new Map((await c.query('SELECT id, emp_no, first_name, last_name, lower(work_email) AS email FROM employees')).rows.map(e => [e.emp_no, e]));
+  const existing = new Map((await c.query('SELECT id, emp_no, first_name, last_name, work_email_hash FROM employees')).rows.map(e => [e.emp_no, e]));
   const aliases = new Map((await c.query('SELECT alias, employee_id FROM emp_aliases')).rows.map(a => [a.alias, a.employee_id]));
   // Galaxy placeholder people (G-...) by name, so the HR roster can take them over and keep their history.
   const placeholders = new Map();
@@ -222,21 +224,24 @@ async function commitRoster(c, p, { deactivateMissing, actorId, fileName }) {
       await c.query('INSERT INTO emp_aliases (alias, employee_id) VALUES ($1,$2) ON CONFLICT (alias) DO UPDATE SET employee_id=EXCLUDED.employee_id', [x.link_from, id]);
       await c.query('UPDATE employees SET emp_no=$2 WHERE id=$1', [id, x.emp_no]);
     }
+    // Work email is stored encrypted, with a keyed hash for matching (src/pii.js).
     const vals = [x.emp_no, x.first_name, x.last_name, x.market_id, await branchId(x.branch, x.market_id), await deptId(x.department), x.title,
-      x.officer, x.hire_date, x.active, x.manager, x.work_email, x.culture_committee];
+      x.officer, x.hire_date, x.active, x.manager, pii.encrypt(x.work_email), x.culture_committee, pii.emailHash(x.work_email)];
     if (id) {
       // Matched by an earlier number (alias) or just linked: keep the current employee number.
       await c.query(`UPDATE employees SET first_name=$1, last_name=$2, market_id=$3, branch_id=$4, department_id=$5, title=$6,
           officer=COALESCE($7, officer), hire_date=COALESCE($8, hire_date), active=$9, manager_name=COALESCE($10, manager_name),
-          work_email=COALESCE($11, work_email), culture_committee=COALESCE($12, culture_committee), updated_at=now() WHERE id=$13`, [...vals.slice(1), id]);
+          work_email=COALESCE($11, work_email), culture_committee=COALESCE($12, culture_committee),
+          work_email_hash=COALESCE($13, work_email_hash), updated_at=now() WHERE id=$14`, [...vals.slice(1), id]);
     } else {
       id = (await c.query(
-        `INSERT INTO employees (emp_no, first_name, last_name, market_id, branch_id, department_id, title, officer, hire_date, active, manager_name, work_email, culture_committee)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,COALESCE($8,false),$9,$10,$11,$12,COALESCE($13,false))
+        `INSERT INTO employees (emp_no, first_name, last_name, market_id, branch_id, department_id, title, officer, hire_date, active, manager_name, work_email, culture_committee, work_email_hash)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,COALESCE($8,false),$9,$10,$11,$12,COALESCE($13,false),$14)
          ON CONFLICT (emp_no) DO UPDATE SET first_name=EXCLUDED.first_name, last_name=EXCLUDED.last_name, market_id=EXCLUDED.market_id,
            branch_id=EXCLUDED.branch_id, department_id=EXCLUDED.department_id, title=EXCLUDED.title,
            officer=COALESCE($8, employees.officer), hire_date=COALESCE(EXCLUDED.hire_date, employees.hire_date), active=EXCLUDED.active,
            manager_name=COALESCE(EXCLUDED.manager_name, employees.manager_name), work_email=COALESCE(EXCLUDED.work_email, employees.work_email),
+           work_email_hash=COALESCE(EXCLUDED.work_email_hash, employees.work_email_hash),
            culture_committee=COALESCE($13, employees.culture_committee), updated_at=now()
          RETURNING id`, vals)).rows[0].id;
     }
@@ -281,10 +286,12 @@ async function previewHistory(c, body, { addFormer = false } = {}) {
   const missing = ['date', 'event', 'hours'].filter(k => at[k] === undefined);
   if (at.emp_no === undefined && at.work_email === undefined && at.name === undefined && at.first_name === undefined) missing.push('emp_no, email or name');
   if (missing.length) throw new Bad(`Missing column(s): ${missing.join(', ')}. Download the template to see the expected columns.`);
-  const emps = (await c.query(`SELECT id, emp_no, first_name, last_name, lower(work_email) AS email, market_id FROM employees WHERE emp_no NOT LIKE 'D-%'`)).rows;
+  const emps = (await c.query(`SELECT id, emp_no, first_name, last_name, work_email_hash AS email, market_id FROM employees WHERE emp_no NOT LIKE 'D-%'`)).rows;
   const byNo = new Map(emps.map(e => [e.emp_no, e]));
   for (const a of (await c.query('SELECT alias, employee_id FROM emp_aliases')).rows) { const e = emps.find(x => x.id === a.employee_id); if (e) byNo.set(a.alias, e); }
+  // Keyed hashes of work emails: matching works without decrypting anyone's address.
   const byEmail = new Map(emps.filter(e => e.email).map(e => [e.email, e]));
+  const findEmail = em => byEmail.get(pii.emailHash(em));
   const byName = new Map();
   for (const e of emps) { const k = nameKey(e.first_name, e.last_name); byName.set(k, byName.has(k) ? null : e); }
   const markets = Object.fromEntries((await c.query('SELECT id, name FROM markets')).rows.map(m => [m.name.toLowerCase(), m.id]));
@@ -320,7 +327,7 @@ async function previewHistory(c, body, { addFormer = false } = {}) {
     const no0 = g('emp_no').replace(/\.0$/, '');
     if (no0) { emp = byNo.get(no0) || null; if (!emp && !email && !first) return err(`Employee number ${no0} isn't on the roster.`); }
     if (!emp && email) {
-      if (isEmployeeEmail(email)) emp = byEmail.get(email) || null;
+      if (isEmployeeEmail(email)) emp = findEmail(email) || null;
       else guest = true;
     }
     if (!emp && !guest && first && last) {
@@ -348,7 +355,7 @@ async function previewHistory(c, body, { addFormer = false } = {}) {
     if (guest) {
       rec.guest_code = 'F-' + sha('guest', email || nameKey(first, last)).slice(0, 8).toUpperCase();
       const host = g('brought_by').toLowerCase().replace(/\.0$/, '');
-      const hostEmp = host ? (byNo.get(host) || byNo.get(host.toUpperCase()) || byEmail.get(host) || byName.get(nameKey(...splitName(host)))) : null;
+      const hostEmp = host ? (byNo.get(host) || byNo.get(host.toUpperCase()) || (host.includes('@') ? findEmail(host) : null) || byName.get(nameKey(...splitName(host)))) : null;
       if (host && !hostEmp) return err(`Brought by "${g('brought_by')}" isn't on the roster.`);
       rec.host_ids = hostEmp ? [hostEmp.id] : [];
     }
@@ -388,8 +395,8 @@ async function commitHistory(c, p, { actorId, fileName, createEvents }) {
   // People in the history who left the bank before the roster was loaded.
   const formerIds = {};
   for (const f of p.former) {
-    const r = await c.query(`INSERT INTO employees (emp_no, first_name, last_name, market_id, active, work_email) VALUES ($1,$2,$3,$4,false,$5)
-      ON CONFLICT (emp_no) DO UPDATE SET emp_no=EXCLUDED.emp_no RETURNING id`, [f.emp_no, f.first_name, f.last_name, pb.id, f.email]);
+    const r = await c.query(`INSERT INTO employees (emp_no, first_name, last_name, market_id, active, work_email, work_email_hash) VALUES ($1,$2,$3,$4,false,$5,$6)
+      ON CONFLICT (emp_no) DO UPDATE SET emp_no=EXCLUDED.emp_no RETURNING id`, [f.emp_no, f.first_name, f.last_name, pb.id, pii.encrypt(f.email), pii.emailHash(f.email)]);
     formerIds[f.key] = r.rows[0].id;
   }
   const fresh = p.recs.filter(r => r.status === 'new');

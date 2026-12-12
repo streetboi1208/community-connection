@@ -149,6 +149,31 @@ async function migrate() {
     jpg bytea NOT NULL,
     updated_by int REFERENCES employees(id),
     updated_at timestamptz NOT NULL DEFAULT now())`);
+  // Data protection (Eddie, Dec 12 2026): contact details encrypted at rest with keyed-hash lookups,
+  // two-step sign-in for admin roles, and security alerts. See src/pii.js, src/totp.js, src/security.js.
+  await pool.query(`ALTER TABLE employees ADD COLUMN IF NOT EXISTS work_email_hash text`);
+  await pool.query(`ALTER TABLE employees ADD COLUMN IF NOT EXISTS phone_hash text`);
+  await pool.query(`DROP INDEX IF EXISTS employees_work_email`); // matched on plain text; ciphertext is different every time
+  await pool.query(`ALTER TABLE employees ADD COLUMN IF NOT EXISTS totp_secret text`);
+  await pool.query(`ALTER TABLE employees ADD COLUMN IF NOT EXISTS totp_pending text`);
+  await pool.query(`ALTER TABLE employees ADD COLUMN IF NOT EXISTS totp_enabled_at timestamptz`);
+  await pool.query(`ALTER TABLE employees ADD COLUMN IF NOT EXISTS totp_last_step bigint`);
+  await pool.query(`ALTER TABLE employees ADD COLUMN IF NOT EXISTS totp_recovery text[] NOT NULL DEFAULT '{}'`);
+  await pool.query(`ALTER TABLE employees ADD COLUMN IF NOT EXISTS mfa_failed int NOT NULL DEFAULT 0`);
+  await pool.query(`ALTER TABLE sessions ADD COLUMN IF NOT EXISTS mfa_ok boolean NOT NULL DEFAULT false`);
+  await pool.query(`CREATE TABLE IF NOT EXISTS security_alerts (
+    id bigserial PRIMARY KEY,
+    at timestamptz NOT NULL DEFAULT now(),
+    kind text NOT NULL,
+    message text NOT NULL,
+    detail jsonb NOT NULL DEFAULT '{}',
+    seen_by int REFERENCES employees(id),
+    seen_at timestamptz)`);
+  await pool.query(`CREATE INDEX IF NOT EXISTS security_alerts_at_idx ON security_alerts(at DESC)`);
+  // Keep only what's needed: expired sessions (with their network address and browser) are removed.
+  await pool.query(`DELETE FROM sessions WHERE expires_at < now() - interval '1 day'`);
+  await require('../src/pii').protectStoredData(pool);
+  await pool.query(`CREATE UNIQUE INDEX IF NOT EXISTS employees_work_email_hash ON employees(work_email_hash) WHERE work_email_hash IS NOT NULL`);
   await pool.query(`INSERT INTO settings (key, value) VALUES ('featured_game', '"auto"') ON CONFLICT DO NOTHING`);
   await pool.query(`INSERT INTO settings (key, value) VALUES ('profile_check_months', '12') ON CONFLICT DO NOTHING`);
   await pool.query(`INSERT INTO markets (name) VALUES ('Permian Basin'),('Lubbock'),('Dallas') ON CONFLICT DO NOTHING`);
