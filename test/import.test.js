@@ -366,3 +366,14 @@ test('points: work vs after hours, event caps, and the off-the-clock setting', a
   assert.ok(log.data.rows.some(b => b.kind === 'remove_year'));
   await q(`DELETE FROM settings WHERE key='removed_years'`);
 });
+
+test('history: a name shared with an old inactive record goes to the current employee', async () => {
+  const a = await new Client().login('ana.admin');
+  await q(`INSERT INTO employees (emp_no, first_name, last_name, market_id, active) VALUES ('G-OLD1','Rosa','Twin',$1,false), ('W-RTWIN','Rosa','Twin',$1,true)`, [M['Permian Basin']]);
+  const file = csvFile('h.csv', 'date,event,hours,first_name,last_name\n2025-05-01,Food Bank | Sort,2,Rosa,Twin\n');
+  const pre = await a.post('/api/admin/import/history', { file });
+  assert.equal(pre.data.summary.errorCount, 0, JSON.stringify(pre.data.summary.errors));
+  assert.equal(pre.data.summary.sample[0].who, 'Rosa Twin');
+  await q(`UPDATE employees SET active=true WHERE emp_no='G-OLD1'`);
+  assert.equal((await a.post('/api/admin/import/history', { file })).data.summary.errorCount, 1, 'two current people with one name still need an id');
+});

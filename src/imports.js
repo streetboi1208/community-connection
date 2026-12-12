@@ -354,12 +354,15 @@ async function previewHistory(c, body, { addFormer = false } = {}) {
   const missing = ['date', 'event', 'hours'].filter(k => at[k] === undefined);
   if (at.emp_no === undefined && at.work_email === undefined && at.name === undefined && at.first_name === undefined) missing.push('emp_no, email or name');
   if (missing.length) throw new Bad(`Missing column(s): ${missing.join(', ')}. Download the template to see the expected columns.`);
-  const emps = (await c.query(`SELECT id, emp_no, first_name, last_name, lower(work_email) AS email, market_id FROM employees WHERE emp_no NOT LIKE 'D-%'`)).rows;
+  const emps = (await c.query(`SELECT id, emp_no, first_name, last_name, lower(work_email) AS email, market_id, active FROM employees WHERE emp_no NOT LIKE 'D-%'`)).rows;
   const byNo = new Map(emps.map(e => [e.emp_no, e]));
   for (const a of (await c.query('SELECT alias, employee_id FROM emp_aliases')).rows) { const e = emps.find(x => x.id === a.employee_id); if (e) byNo.set(a.alias, e); }
   const byEmail = new Map(emps.filter(e => e.email).map(e => [e.email, e]));
+  // Same name twice: the one current employee wins over old inactive records (e.g. a leftover Galaxy placeholder).
+  const named = new Map();
+  for (const e of emps) { const k = nameKey(e.first_name, e.last_name); if (!named.has(k)) named.set(k, []); named.get(k).push(e); }
   const byName = new Map();
-  for (const e of emps) { const k = nameKey(e.first_name, e.last_name); byName.set(k, byName.has(k) ? null : e); }
+  for (const [k, list] of named) { const act = list.filter(e => e.active); byName.set(k, list.length === 1 ? list[0] : act.length === 1 ? act[0] : null); }
   const markets = Object.fromEntries((await c.query('SELECT id, name FROM markets')).rows.map(m => [m.name.toLowerCase(), m.id]));
   const keys = new Map(); // duplicate-in-file counter
   const errors = []; const recs = []; const skipped = { notVolunteer: 0, zeroHours: 0 }; const former = new Map();
