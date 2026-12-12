@@ -220,11 +220,108 @@ async function migrate() {
   // Daily puzzles: one counted play per person per day.
   await pool.query(`ALTER TABLE game_plays ADD COLUMN IF NOT EXISTS day date`);
   await pool.query(`CREATE INDEX IF NOT EXISTS game_plays_day_idx ON game_plays(day, game) WHERE day IS NOT NULL`);
+  // Points (Dec 2026): start/end times on uploaded hours split work vs after-hours; dinners, luncheons and
+  // off-the-clock events are attendance (event_hours), never volunteer hours.
+  await pool.query(`ALTER TABLE hours ADD COLUMN IF NOT EXISTS start_time time`);
+  await pool.query(`ALTER TABLE hours ADD COLUMN IF NOT EXISTS end_time time`);
+  await pool.query(`ALTER TABLE opportunities ADD COLUMN IF NOT EXISTS points_kind text`);
+  await pool.query(`CREATE TABLE IF NOT EXISTS event_hours (
+    id serial PRIMARY KEY,
+    employee_id int NOT NULL REFERENCES employees(id),
+    opp_id int REFERENCES opportunities(id) ON DELETE SET NULL,
+    shift_id int REFERENCES shifts(id) ON DELETE SET NULL,
+    date date NOT NULL,
+    minutes int NOT NULL CHECK (minutes >= 0 AND minutes <= 24*60),
+    kind text NOT NULL CHECK (kind IN ('evening','luncheon','social')),
+    event_name text,
+    org_name text,
+    start_time time,
+    end_time time,
+    import_key text UNIQUE,
+    import_batch int REFERENCES import_batches(id),
+    created_by int REFERENCES employees(id),
+    created_at timestamptz NOT NULL DEFAULT now())`);
+  await pool.query(`CREATE INDEX IF NOT EXISTS event_hours_emp_idx ON event_hours(employee_id, date)`);
+  // Board service hours (Eddie, Dec 12 2026): kept apart from volunteer hours, with their own report line.
+  await pool.query(`CREATE TABLE IF NOT EXISTS board_hours (
+    id serial PRIMARY KEY,
+    employee_id int NOT NULL REFERENCES employees(id),
+    date date NOT NULL,
+    minutes int NOT NULL CHECK (minutes > 0 AND minutes <= 24*60),
+    org_name text,
+    details text,
+    start_time time,
+    end_time time,
+    import_key text UNIQUE,
+    import_batch int REFERENCES import_batches(id),
+    created_by int REFERENCES employees(id),
+    created_at timestamptz NOT NULL DEFAULT now())`);
+  await pool.query(`CREATE INDEX IF NOT EXISTS board_hours_emp_idx ON board_hours(employee_id, date)`);
+  await pool.query(`INSERT INTO settings (key, value) VALUES ('points_board', '"volunteer"') ON CONFLICT DO NOTHING`);
+  await pool.query(`ALTER TABLE import_batches DROP CONSTRAINT IF EXISTS import_batches_kind_check`);
+  await pool.query(`ALTER TABLE import_batches ADD CONSTRAINT import_batches_kind_check CHECK (kind IN ('roster','history','photos','profile_photos','sample_clear','remove_year'))`);
+  await pool.query(`INSERT INTO settings (key, value) VALUES ('points_social', '"event"') ON CONFLICT DO NOTHING`);
   await pool.query(`INSERT INTO settings (key, value) VALUES ('featured_game', '"auto"') ON CONFLICT DO NOTHING`);
   await pool.query(`INSERT INTO settings (key, value) VALUES ('profile_check_months', '12') ON CONFLICT DO NOTHING`);
   await pool.query(`INSERT INTO markets (name) VALUES ('Permian Basin'),('Lubbock'),('Dallas') ON CONFLICT DO NOTHING`);
   await pool.query(`INSERT INTO settings (key, value) VALUES ('impact_rate', '34.99') ON CONFLICT DO NOTHING`);
   await pool.query(`INSERT INTO settings (key, value) VALUES ('helpdesk_email', '"ticket@cnbtx.com"') ON CONFLICT DO NOTHING`);
+  // Chat helper (Eddie, Dec 12 2026): every question is logged for admin review. See src/assistant.js.
+  await pool.query(`CREATE TABLE IF NOT EXISTS assistant_log (
+    id serial PRIMARY KEY,
+    employee_id int NOT NULL REFERENCES employees(id) ON DELETE CASCADE,
+    question text NOT NULL,
+    answer text NOT NULL,
+    outcome text NOT NULL CHECK (outcome IN ('answered','not_found','declined','blocked','error','capped','busy')),
+    sources jsonb NOT NULL DEFAULT '[]',
+    model text,
+    input_tokens int NOT NULL DEFAULT 0,
+    output_tokens int NOT NULL DEFAULT 0,
+    cache_read_tokens int NOT NULL DEFAULT 0,
+    cost_usd numeric(12,6) NOT NULL DEFAULT 0,
+    ms int,
+    helpful boolean,
+    flagged boolean NOT NULL DEFAULT false,
+    review_note text,
+    reviewed_by int REFERENCES employees(id),
+    reviewed_at timestamptz,
+    created_at timestamptz NOT NULL DEFAULT now())`);
+  await pool.query(`CREATE INDEX IF NOT EXISTS assistant_log_emp_idx ON assistant_log(employee_id, created_at)`);
+  await pool.query(`CREATE INDEX IF NOT EXISTS assistant_log_created_idx ON assistant_log(created_at)`);
+  await pool.query(`INSERT INTO settings (key, value) VALUES ('assistant_enabled', 'true'), ('assistant_name', '"Ledger"'), ('assistant_cap', '20'), ('assistant_model', '"claude-haiku-5-5"') ON CONFLICT DO NOTHING`);
+  // Culture Committee standing meeting (Eddie, Dec 12 2026): first Wednesday of every month, 10th floor conference room.
+  // One series row, plus one change row per date that was moved, retimed, given notes or cancelled. See src/meetings.js.
+  await pool.query(`CREATE TABLE IF NOT EXISTS committee_meeting_series (
+    id serial PRIMARY KEY,
+    title text NOT NULL,
+    nth int NOT NULL CHECK (nth IN (1,2,3,4,5,-1)),
+    weekday int NOT NULL CHECK (weekday BETWEEN 0 AND 6),
+    start_time time NOT NULL,
+    end_time time NOT NULL,
+    time_confirmed boolean NOT NULL DEFAULT false,
+    location text NOT NULL,
+    notes text NOT NULL DEFAULT '',
+    starts_on date NOT NULL,
+    ends_on date,
+    updated_by int REFERENCES employees(id),
+    updated_at timestamptz NOT NULL DEFAULT now())`);
+  await pool.query(`CREATE TABLE IF NOT EXISTS committee_meeting_changes (
+    series_id int NOT NULL REFERENCES committee_meeting_series(id) ON DELETE CASCADE,
+    series_date date NOT NULL,
+    cancelled boolean NOT NULL DEFAULT false,
+    new_date date,
+    start_time time,
+    end_time time,
+    location text,
+    notes text,
+    reason text NOT NULL DEFAULT '',
+    updated_by int REFERENCES employees(id),
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (series_id, series_date))`);
+  // Placeholder time (noon to 1) until Eddie confirms it; the screen says "time to be confirmed" until an admin saves the series.
+  await pool.query(`INSERT INTO committee_meeting_series (title, nth, weekday, start_time, end_time, location, starts_on)
+    SELECT 'Culture Committee meeting', 1, 3, '12:00', '13:00', '10th floor conference room', '2026-12-01'
+    WHERE NOT EXISTS (SELECT 1 FROM committee_meeting_series)`);
 }
 
 if (require.main === module) {

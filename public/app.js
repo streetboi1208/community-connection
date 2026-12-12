@@ -12,6 +12,7 @@
   const roles = () => (S.me && S.me.roles) || [];
   const hasAdmin = () => roles().length > 0;
   const n1 = x => (Math.round(x * 10) / 10).toLocaleString('en-US');
+  const n2 = x => (Math.round(x * 100) / 100).toLocaleString('en-US', { maximumFractionDigits: 2 });
   const money = x => '$' + Math.round(x).toLocaleString('en-US');
   const d8 = iso => new Date(iso + 'T12:00:00');
   const fmtDate = (iso, o = { weekday: 'short', month: 'short', day: 'numeric' }) => iso ? d8(iso).toLocaleDateString('en-US', o) : '';
@@ -130,8 +131,10 @@
   // Five places on a phone: Home, Volunteer, Play, Activity, More. Everything else lives under More.
   function navItems() {
     const items = [['#/', 'Home', I.home], ['#/volunteer', 'Volunteer', I.heart], ['#/play', 'Play', I.game], ['#/activity', 'Activity', I.cal], ['#/more', 'More', I.more]];
+    // Ledger (the AI assistant) sits in the middle when it's turned on (Eddie, Dec 12 2026).
+    if (S.asst) items.splice(2, 0, ['#/ask', S.asst.name, `<span class="xledic">${I.chat}</span>`]);
     // People with a role get one more link on wide screens; on phones their tools are on Home and under More.
-    if (hasAdmin()) items.splice(4, 0, ['#/admin', 'Your tools', I.grid]);
+    if (hasAdmin()) items.splice(items.length - 1, 0, ['#/admin', 'Your tools', I.grid]);
     return items;
   }
   function paintChrome(hash) {
@@ -144,14 +147,15 @@
     const tabs = items.filter(i => i[0] !== '#/admin'); // phones keep five tabs
     const cur = (h, phone) => (h === '#/' ? hash === '#/' || hash === ''
       : h === '#/admin' ? hash.startsWith('#/admin')
-      : h === '#/more' ? ['#/more', '#/profile', '#/resume', '#/password'].some(x => hash.startsWith(x)) || (phone && hash.startsWith('#/admin'))
+      : h === '#/more' ? ['#/more', '#/profile', '#/resume', '#/password', '#/committee'].some(x => hash.startsWith(x)) || (phone && hash.startsWith('#/admin'))
       : hash.startsWith(h));
     const waiting = waitingTotal();
     const badge = waiting ? `<span class="xbdg" aria-label="${waiting} waiting on you">${waiting}</span>` : '';
     // The waiting count sits on Your tools (wide screens) or More (phones).
-    const link = phone => ([h, l, ic]) => `<a href="${h}" ${cur(h, phone) ? 'aria-current="page"' : ''}>${ic}<span>${l}</span>${(phone ? h === '#/more' : h === '#/admin') ? badge : ''}</a>`;
+    const link = phone => ([h, l, ic]) => `<a href="${h}" ${h === '#/ask' ? 'class="xled" ' : ''}${cur(h, phone) ? 'aria-current="page"' : ''}>${ic}<span>${l}</span>${(phone ? h === '#/more' : h === '#/admin') ? badge : ''}</a>`;
     $('#nav').innerHTML = items.map(link(false)).join('');
     tb.innerHTML = tabs.map(link(true)).join('');
+    tb.classList.toggle('six', tabs.length > 5);
     if (hasAdmin() && !S.sum && !S.sumLoading) { S.sumLoading = true; get('/admin/summary').then(x => { S.sum = x; S.sumLoading = false; paintChrome(location.hash); }).catch(() => { S.sumLoading = false; S.sum = {}; }); }
     const av = $('#avBtn');
     av.textContent = (S.me.first_name[0] + S.me.last_name[0]).toUpperCase();
@@ -164,13 +168,14 @@
   const routes = [
     [/^#\/login$/, vLogin], [/^#\/password$/, vPassword],
     [/^#\/?$/, vHome], [/^#\/volunteer$/, vVolunteer], [/^#\/opp\/(\d+)$/, vOpp], [/^#\/activity$/, vActivity],
-    [/^#\/log$/, vLog], [/^#\/profile$/, vProfile], [/^#\/resume$/, vResume],
+    [/^#\/log$/, vLog], [/^#\/profile$/, vProfile], [/^#\/resume$/, vResume], [/^#\/points$/, vPoints],
     [/^#\/play$/, vPlay], [/^#\/play\/([a-z]+)$/, vGame], [/^#\/more$/, vMore], [/^#\/admin\/more$/, () => go('#/more')],
     [/^#\/admin$/, vAdminHome], [/^#\/admin\/opps$/, vAdminOpps], [/^#\/admin\/opp\/(new|\d+)$/, vAdminOppEdit],
     [/^#\/admin\/roster\/(\d+)$/, vAdminRoster], [/^#\/admin\/approvals$/, vApprovals], [/^#\/admin\/people$/, vPeople],
-    [/^#\/admin\/person\/(\d+)$/, vPerson], [/^#\/admin\/import(?:\/([a-z]+))?$/, vImport], [/^#\/admin\/album\/(\d+)$/, vAlbum], [/^#\/admin\/reports$/, vReports], [/^#\/admin\/reports\/build$/, vBuilder],
+    [/^#\/admin\/person\/(\d+)$/, vPerson], [/^#\/admin\/import(?:\/([a-z]+))?$/, vImport], [/^#\/admin\/album\/(\d+)$/, vAlbum], [/^#\/admin\/reports$/, vReports], [/^#\/admin\/reports\/build$/, vBuilder], [/^#\/admin\/points$/, vAdminPoints], [/^#\/admin\/points\/(\d+)$/, vAdminPointsPerson],
     [/^#\/admin\/settings$/, vSettings], [/^#\/admin\/content$/, vContent], [/^#\/admin\/content\/import$/, vContentImport], [/^#\/admin\/content\/guide$/, vContentGuide],
-    [/^#\/admin\/content\/(new-[a-z_]+|\d+)$/, vContentEdit], [/^#\/admin\/601$/, v601], [/^#\/admin\/601\/(new|\d+)$/, v601Edit]
+    [/^#\/admin\/content\/(new-[a-z_]+|\d+)$/, vContentEdit], [/^#\/admin\/601$/, v601], [/^#\/admin\/601\/(new|\d+)$/, v601Edit],
+    [/^#\/ask$/, vAsk], [/^#\/committee$/, vCommittee], [/^#\/admin\/assistant$/, vAdminAssistant]
   ];
   async function route() {
     const hash = location.hash || '#/';
@@ -178,7 +183,7 @@
       if (!S.me && hash !== '#/login') {
         const r = await get('/me');
         if (!r.user) return go('#/login');
-        S.me = r.user; S.perms = r.perms; S.checkin = r.checkin || null; S.hub = !!r.hub;
+        S.me = r.user; S.perms = r.perms; S.checkin = r.checkin || null; S.hub = !!r.hub; S.asst = r.assistant || null;
       }
       if (S.me && S.me.must_change && hash !== '#/password') return go('#/password');
       if (S.me && !S.meta && !S.me.must_change) S.meta = await get('/meta');
@@ -268,17 +273,20 @@
     const nx = h.next;
     main.innerHTML = band(`<p class="xhello">${helloWord()}, ${esc(S.me.first_name)}</p>
         <div class="xtally"><strong>${n1(h.myHours)}</strong><span>hours you've given in ${h.year}</span></div>
+        <a class="xptsln" href="#/points">${I.star}<b>${n2(h.myPoints || 0)}</b> points in ${h.year}${chev()}</a>
         <div class="xhz"></div>
         <div class="xtwin"><div><b>${Math.round(h.marketHours).toLocaleString('en-US')}</b><small>${esc(h.market)} hours this year</small></div>
           <div title="Community hours × $${h.impactRate} per hour"><b>${compact(h.marketImpact)}</b><small>Value to our communities</small></div></div>`)
       + `<div class="xacts"><a class="btn red" href="#/volunteer">${I.heart}Find a way to help</a><a class="btn xout" href="#/log">${I.plus}Log hours</a></div>
       <div id="instSlot">${installCard()}</div>
+      ${askCard()}
       ${h.pendingHours ? `<a class="mrow" href="#/activity"><span class="pill warn">Pending</span><span class="grow">${h.pendingHours} hour entr${h.pendingHours > 1 ? 'ies are' : 'y is'} waiting for approval</span>${I.right}</a>` : ''}
       ${sum ? homeTools(sum) : ''}
       ${nx ? `<section class="xsec"><div class="xsh"><h2>Your next shift</h2><a href="#/activity">My activity</a></div>
         <a class="xtk" href="#/opp/${nx.id}">${stub(nx.date)}<div class="xbd"><span class="xorg">${esc(nx.nonprofit || 'Community National Bank')}</span><h3>${esc(nx.title)}</h3>
           <span class="xmeta">${I.clock}${fmtT(nx.start_time)}${nx.end_time ? ' to ' + fmtT(nx.end_time) : ''}</span><span class="xmeta">${I.pin}${esc(nx.location)}</span>
           <span class="xtags"><span class="xchip n">${I.check}You're signed up</span></span></div></a></section>` : ''}
+      ${h.committeeMeeting ? `<section class="xsec"><div class="xsh"><h2>Next committee meeting</h2><a href="#/committee">All meetings</a></div>${meetingTicket(h.committeeMeeting, h.committeeMeeting.time_confirmed, '#/committee')}</section>` : ''}
       ${g ? `<section class="xsec"><div class="xsh"><h2>Game of the week</h2><a href="#/play">All games</a></div>${gameStrip(g)}${dailyLine(g)}</section>` : ''}
       <section class="xsec"><div class="xsh"><h2>Explore</h2><a href="#/more">See everything</a></div>
         <div class="xgrid4">${EXPLORE.map(([v, l, icn]) => `<a href="/preview?view=${v}">${I[icn]}<span>${l}</span></a>`).join('')}</div>
@@ -652,6 +660,147 @@
     if ($('#t6Chk')) $('#t6Chk').addEventListener('click', async () => { try { await api('POST', `/admin/601/${which}/checked`); toast('Marked as checked today.'); v601Edit(which); } catch (err) { toast(err.message); } });
   }
 
+  // ================= points =================
+  // Same look and words as the preview's Rewards page; the numbers come from real hours and events.
+  const ptsLine = l => `<div><span class="xtx"><b>${esc(l.what)}</b><small>${fmtDate(l.date, { month: 'short', day: 'numeric', year: 'numeric' })} · ${n2(l.hours)} hr${l.counted < l.hours ? ` (${n2(l.counted)} counted)` : ''} · ${esc(l.when)}</small></span><span class="xchip n">${n2(l.points)} pts</span></div>`;
+  const rulesPanel = rules => `<div class="panel"><h2>How you earn</h2><div class="summary">${rules.map(([a, b]) => `<div><span>${esc(a)}</span><b>${esc(b)}</b></div>`).join('')}</div><small class="muted">Points only count for tracked hours: check in and out at the event, or log your time after. No tracked hours, no points. Work hours are Monday to Friday, 8 AM to 5 PM.</small></div>`;
+  async function vPoints() {
+    const year = sessionStorage.getItem('cc_pyear') || S.meta.today.slice(0, 4);
+    const r = await get('/points?year=' + year);
+    const LIMIT = 25;
+    main.innerHTML = band(`<p class="xhello">Your points</p><div class="xtally"><strong>${n2(r.points)}</strong><span>points in ${r.year}</span></div>
+        <div class="xtwin"><div><b>${n2(r.volunteerPoints)}</b><small>from volunteering</small></div><div><b>${n2(r.eventPoints)}</b><small>from events</small></div>${r.boardHours ? `<div><b>${n2(r.boardPoints)}</b><small>from board service (${n1(r.boardHours)} hrs)</small></div>` : ''}</div>`)
+      + (r.years.length > 1 ? `<div class="toolbar">${r.years.map(y => `<button class="chip" data-y="${y}" aria-pressed="${y === r.year}">${y}</button>`).join('')}</div>` : '')
+      + `<section class="xsec">${rulesPanel(r.rules)}</section>
+      <section class="xsec"><div class="xsh"><h2>Points history</h2><span class="muted">${r.lines.length} entr${r.lines.length === 1 ? 'y' : 'ies'}</span></div>
+        ${r.lines.length ? `<div class="xlist" id="plist">${r.lines.slice(0, LIMIT).map(ptsLine).join('')}</div>${r.lines.length > LIMIT ? `<button class="btn ghost" id="pall">Show all ${r.lines.length}</button>` : ''}`
+        : `<div class="xlist"><a href="#/volunteer">${ic('heart')}<span class="xtx"><b>No points yet in ${r.year}</b><small>Volunteer or come to a CNB event to start earning</small></span>${chev()}</a></div>`}</section>
+      <p class="xnote">Spending points in the Rewards store is coming soon.</p>`;
+    main.querySelectorAll('[data-y]').forEach(b => b.addEventListener('click', () => { sessionStorage.setItem('cc_pyear', b.dataset.y); vPoints(); }));
+    if ($('#pall')) $('#pall').addEventListener('click', e => { $('#plist').innerHTML = r.lines.map(ptsLine).join(''); e.target.remove(); });
+  }
+  async function vAdminPoints() {
+    const year = sessionStorage.getItem('cc_apyear') || S.meta.today.slice(0, 4);
+    const scoped = roles().includes('mkta') && !roles().includes('admin');
+    const mk = scoped ? '' : (sessionStorage.getItem('cc_apmk') || '');
+    const qs = `year=${year}${mk ? '&market=' + mk : ''}`;
+    const r = await get('/admin/points?' + qs);
+    const show = sessionStorage.getItem('cc_apall') === '1' ? r.rows : r.rows.filter(x => x.points > 0);
+    main.innerHTML = `<a class="back" href="#/admin">${I.left}Your tools</a>` + band(`<h1>Points</h1><p>Worked out from approved hours and event attendance, using the rules below.</p>
+        <div class="xstrip"><div><b>${n2(r.total)}</b><small>points in ${r.year}</small></div><div><b>${r.earners}</b><small>people earned points</small></div><div><b>${r.earners ? n2(r.total / r.earners) : 0}</b><small>average per earner</small></div></div>`)
+      + `<div class="xsel"><label>Year<select class="input" id="apy">${r.years.map(y => `<option ${y === r.year ? 'selected' : ''}>${y}</option>`).join('')}</select></label>
+        ${scoped ? '' : `<label>Market<select class="input" id="apm"><option value="">All markets</option>${S.meta.markets.map(m => `<option value="${m.id}" ${String(m.id) === mk ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}</select></label>`}
+        <button class="btn sm ghost" id="apcsv">${I.download}CSV</button></div>
+      <div class="detail even" style="margin-top:12px">${rulesPanel(r.rules)}
+        <div class="panel"><h2>Where points came from</h2><div class="summary">${Object.keys(PKIND).filter(k => r.byKind[k]).map(k => `<div><span>${PKIND[k]}<br><small class="muted">${r.byKind[k].rows.toLocaleString('en-US')} entries, ${n1(r.byKind[k].hours)} hours</small></span><b>${n2(r.byKind[k].points)} pts</b></div>`).join('') || '<div><span class="muted">No points yet this year.</span></div>'}</div>
+        ${r.noTime ? `<small class="muted">${r.noTime} weekday volunteer entr${r.noTime === 1 ? 'y has' : 'ies have'} no start or end time, so ${r.noTime === 1 ? 'it counts' : 'they count'} at the work-hours rate (0.75). Uploads with start_time and end_time split work and after-hours time.</small>` : ''}</div></div>
+      <section class="xsec"><div class="xsh"><h2>People</h2><label class="toggle" style="margin:0"><input type="checkbox" id="apall" ${sessionStorage.getItem('cc_apall') === '1' ? 'checked' : ''}><span class="sw"></span><small>Show people with 0 points</small></label></div>
+        ${tbl(['#', 'Name', 'Market', 'Branch', 'Volunteer pts', 'Board pts', 'Event pts', 'Points'], show.map((x, i) => `<tr><td class="num">${i + 1}</td><td><a href="#/admin/points/${x.id}">${esc(x.first_name + ' ' + x.last_name)}</a>${x.active ? '' : ' <small class="muted">(former)</small>'}</td><td>${esc(x.market)}</td><td>${esc(x.branch || '')}</td><td class="num">${n2(x.volunteerPoints)}</td><td class="num">${n2(x.boardPoints || 0)}</td><td class="num">${n2(x.eventPoints)}</td><td class="num"><b>${n2(x.points)}</b></td></tr>`))}</section>`;
+    $('#apy').addEventListener('change', e => { sessionStorage.setItem('cc_apyear', e.target.value); vAdminPoints(); });
+    if ($('#apm')) $('#apm').addEventListener('change', e => { sessionStorage.setItem('cc_apmk', e.target.value); vAdminPoints(); });
+    $('#apall').addEventListener('change', e => { sessionStorage.setItem('cc_apall', e.target.checked ? '1' : '0'); vAdminPoints(); });
+    $('#apcsv').addEventListener('click', () => download(`/admin/points?${qs}&format=csv`, `points-${r.year}.csv`));
+  }
+  async function vAdminPointsPerson(id) {
+    const year = sessionStorage.getItem('cc_apyear') || S.meta.today.slice(0, 4);
+    const r = await get(`/admin/points/${id}?year=${year}`);
+    main.innerHTML = `<a class="back" href="#/admin/points">${I.left}Points</a>` + band(`<h1>${esc(r.person.first_name + ' ' + r.person.last_name)}</h1><p>${esc(r.person.market)}</p>
+        <div class="xtally"><strong>${n2(r.total)}</strong><span>points in ${r.year}</span></div>`)
+      + `<section class="xsec"><div class="xsh"><h2>Points history</h2></div>${r.lines.length ? `<div class="xlist">${r.lines.map(ptsLine).join('')}</div>` : '<p class="muted">No points this year.</p>'}</section>`;
+  }
+
+  // ================= Culture Committee meetings =================
+  // Standing meeting (first Wednesday, 10th floor conference room). Admins and the Culture Committee role change or cancel one date at a time.
+  const isCommittee = () => !!(S.me && (S.me.culture_committee || can('meetings.manage')));
+  const WDN = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  const NTH = [[1, 'First'], [2, 'Second'], [3, 'Third'], [4, 'Fourth'], [-1, 'Last']];
+  const mtgTime = (m, ok) => `${fmtT(m.start)} to ${fmtT(m.end)}${ok ? '' : ' (time to be confirmed)'}`;
+  function meetingTicket(m, timeOk, href) {
+    const chips = [m.status === 'cancelled' ? '<span class="xchip ro">Cancelled</span>' : '', m.status === 'changed' ? `<span class="xchip n">${m.date !== m.series_date ? `Moved from ${fmtDate(m.series_date, { month: 'short', day: 'numeric' })}` : 'Changed'}</span>` : ''].join('');
+    const tag = href ? 'a' : 'div';
+    return `<${tag} class="xtk xmtg${m.status === 'cancelled' ? ' off' : ''}" ${href ? `href="${href}"` : ''}>${stub(m.date)}<div class="xbd"><span class="xorg">Culture Committee</span><h3>${fmtDate(m.date, { weekday: 'long', month: 'long', day: 'numeric' })}</h3>
+      ${m.status === 'cancelled' ? `<span class="xmeta">${I.clock}No meeting this month</span>` : `<span class="xmeta">${I.clock}${mtgTime(m, timeOk)}</span><span class="xmeta">${I.pin}${esc(m.location)}</span>`}
+      ${m.notes && m.status !== 'cancelled' ? `<span class="xmeta xnotes">${esc(m.notes)}</span>` : ''}${m.change_note ? `<span class="xmeta xnotes"><b>Why:</b> ${esc(m.change_note)}</span>` : ''}
+      ${chips ? `<span class="xtags">${chips}</span>` : ''}</div></${tag}>`;
+  }
+  async function vCommittee() {
+    if (!isCommittee()) return go('#/more');
+    const d = await get('/committee/meetings?months=6');
+    const s = d.series;
+    if (!s) { main.innerHTML = band('<h1>Culture Committee meetings</h1><p>No standing meeting is set up yet.</p>'); return; }
+    const next = d.meetings.find(m => m.status !== 'cancelled');
+    const row = m => `<div class="xmrow">${meetingTicket(m, s.time_confirmed || (m.status === 'changed' && m.start !== s.start))}
+      ${d.canManage ? `<div class="btnrow xmact"><button class="btn sm ghost" data-mchg="${m.series_date}" type="button">${m.status === 'scheduled' ? 'Change this date' : 'Edit change'}</button>
+        ${m.status !== 'cancelled' ? `<button class="btn sm ghost" data-mcan="${m.series_date}" type="button">Cancel this date</button>` : ''}
+        ${m.changed ? `<button class="btn sm ghost" data-mres="${m.series_date}" type="button">Back to usual</button>` : ''}</div>` : ''}</div>`;
+    main.innerHTML = '<div id="cmP">' + band(`<h1>Culture Committee meetings</h1><p>${esc(s.rule)}, ${s.time_confirmed ? `${fmtT(s.start)} to ${fmtT(s.end)}` : 'time to be confirmed'}, ${esc(s.location)}.</p>`)
+      + (next ? `<section class="xsec"><div class="xsh"><h2>Next meeting</h2></div>${meetingTicket(next, s.time_confirmed || (next.status === 'changed' && next.start !== s.start))}</section>` : '')
+      + `<section class="xsec"><div class="xsh"><h2>Coming up</h2><span class="muted">Next 6 months</span></div><div class="xmlist">${d.meetings.map(row).join('')}</div>
+        ${d.canManage ? '<p class="xnote">Changing or cancelling one date leaves every other meeting as it is.</p>' : ''}</section>`
+      + (d.canManage ? `<section class="xsec"><div class="panel"><details id="mSer"${s.time_confirmed ? '' : ' open'}><summary><b>Usual meeting</b> <span class="muted">${esc(s.rule)}${s.time_confirmed ? '' : ' · time not confirmed yet'}</span></summary>
+        <form id="serF" class="formgrid" style="margin-top:12px">
+          <div class="field"><label for="sNth">Week</label><select class="input" id="sNth" name="nth">${NTH.map(([v, l]) => `<option value="${v}" ${v === s.nth ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+          <div class="field"><label for="sWd">Day</label><select class="input" id="sWd" name="weekday">${WDN.map((l, i) => `<option value="${i}" ${i === s.weekday ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+          <div class="field"><label for="sSt">Starts</label><input class="input" type="time" id="sSt" name="start" value="${s.start}" required></div>
+          <div class="field"><label for="sEn">Ends</label><input class="input" type="time" id="sEn" name="end" value="${s.end}" required></div>
+          <div class="field" style="grid-column:1/-1"><label for="sLoc">Room</label><input class="input" id="sLoc" name="location" maxlength="120" value="${esc(s.location)}" required></div>
+          <div class="field" style="grid-column:1/-1"><label for="sNo">Notes for every meeting (optional)</label><textarea class="input" id="sNo" name="notes" rows="2" maxlength="1000">${esc(s.notes)}</textarea></div>
+          <p class="err" id="sErr" hidden style="grid-column:1/-1"></p>
+          <div class="btnrow" style="grid-column:1/-1"><button class="btn red" type="submit">Save usual meeting</button>${s.time_confirmed ? '' : '<span class="muted">Saving confirms the time for everyone.</span>'}</div>
+        </form>${s.updated_by ? `<p class="muted" style="margin:8px 0 0;font-size:.82rem">Last changed by ${esc(s.updated_by)}.</p>` : ''}</details></div></section>` : '')
+      + `<section class="xsec"><div class="xlist"><a href="/preview?view=cc">${ic('people')}<span class="xtx"><b>Culture Committee hub</b><small>Agenda, ideas, minutes, budgets and more</small></span><span class="xtag">Preview</span>${chev()}</a></div></section></div>`;
+    if (!d.canManage) return;
+    const byDate = Object.fromEntries(d.meetings.map(m => [m.series_date, m]));
+    $('#cmP').addEventListener('click', async e => {
+      const c = e.target.closest('[data-mchg]'), x = e.target.closest('[data-mcan]'), r = e.target.closest('[data-mres]');
+      if (c) meetingModal(s, byDate[c.dataset.mchg], false);
+      if (x) meetingModal(s, byDate[x.dataset.mcan], true);
+      if (r) {
+        if (!(await ask(`Put the ${fmtDate(r.dataset.mres, { month: 'long', day: 'numeric' })} meeting back to the usual day, time and room?`, { yes: 'Yes, back to usual', danger: false }))) return;
+        try { await api('DELETE', '/committee/meetings/' + r.dataset.mres); toast('Back to the usual meeting.'); vCommittee(); } catch (err) { toast(err.message); }
+      }
+    });
+    $('#serF').addEventListener('submit', async e => {
+      e.preventDefault();
+      const f = formData(e.target);
+      try {
+        const out = await api('PUT', '/committee/series', { ...f, nth: Number(f.nth), weekday: Number(f.weekday) });
+        toast(out.dropped ? `Saved. ${out.dropped} one-date change${out.dropped > 1 ? 's' : ''} no longer matched and ${out.dropped > 1 ? 'were' : 'was'} removed.` : 'Saved. Every meeting without its own change uses this.');
+        vCommittee();
+      } catch (err) { showErr($('#sErr'), err); }
+    });
+  }
+  function meetingModal(s, m, cancel) {
+    const wrap = document.createElement('div');
+    wrap.className = 'ccmodal'; wrap.setAttribute('role', 'dialog'); wrap.setAttribute('aria-modal', 'true'); wrap.setAttribute('aria-labelledby', 'mT');
+    const when = fmtDate(m.series_date, { weekday: 'long', month: 'long', day: 'numeric' });
+    wrap.innerHTML = `<div class="ccbox sheet"><h2 id="mT">${cancel ? 'Cancel' : 'Change'} the ${esc(when)} meeting</h2>
+      <p class="muted" style="margin-top:0">Only this date changes. Every other meeting stays the same.</p>
+      <form id="mF" class="formgrid">${cancel ? '' : `
+        <div class="field" style="grid-column:1/-1"><label for="mD">Date</label><input class="input" type="date" id="mD" name="date" value="${m.status === 'cancelled' ? m.series_date : m.date}" min="${S.meta ? S.meta.today : ''}"></div>
+        <div class="field"><label for="mS">Starts</label><input class="input" type="time" id="mS" name="start" value="${m.start}"></div>
+        <div class="field"><label for="mE">Ends</label><input class="input" type="time" id="mE" name="end" value="${m.end}"></div>
+        <div class="field" style="grid-column:1/-1"><label for="mL">Room</label><input class="input" id="mL" name="location" maxlength="120" value="${esc(m.location)}"></div>
+        <div class="field" style="grid-column:1/-1"><label for="mN">Notes for this meeting (optional)</label><textarea class="input" id="mN" name="notes" rows="2" maxlength="1000">${esc(m.notes !== s.notes ? m.notes : '')}</textarea></div>`}
+        <div class="field" style="grid-column:1/-1"><label for="mR">${cancel ? 'Reason (optional, members see it)' : 'What changed and why (optional, members see it)'}</label><input class="input" id="mR" name="reason" maxlength="300" value="${esc(m.change_note)}" placeholder="${cancel ? 'Example: Holiday week' : 'Example: Room booked for the board meeting'}"></div>
+        <p class="err" id="mErr" hidden style="grid-column:1/-1"></p>
+        <button class="btn red" type="submit" style="grid-column:1/-1">${cancel ? 'Cancel this meeting' : 'Save this date'}</button>
+        <button class="btn ghost" type="button" data-x style="grid-column:1/-1">Go back</button></form></div>`;
+    document.body.appendChild(wrap);
+    let restore;
+    const close = () => { wrap.remove(); restore(); };
+    restore = trapFocus(wrap, close);
+    wrap.addEventListener('click', e => { if (e.target === wrap || e.target.closest('[data-x]')) close(); });
+    wrap.querySelector('#mF').addEventListener('submit', async e => {
+      e.preventDefault();
+      try {
+        await api('PUT', '/committee/meetings/' + m.series_date, { ...formData(e.target), cancelled: cancel });
+        close(); toast(cancel ? 'Meeting cancelled. The rest of the series is unchanged.' : 'Saved for this date only.'); vCommittee();
+      } catch (err) { showErr(wrap.querySelector('#mErr'), err); }
+    });
+    wrap.querySelector('input,button').focus();
+  }
+
   // ================= more =================
   // Every module in one place, grouped. Items not yet live open the full preview (sample data).
   function vMore() {
@@ -665,9 +814,10 @@
     ].join('');
     const inst = canInstall() ? `<div class="xlist"><button data-install>${ic('download')}<span class="xtx"><b>Install the app</b><small>Add Community Connection to your home screen</small></span>${chev()}</button></div>` : '';
     const body = group('Volunteer', [['#/volunteer', 'Find opportunities', '', 'heart'], ['#/log', 'Log outside volunteering', '', 'plus'], ['#/activity', 'My activity', '', 'cal'], ['#/resume', 'Volunteer résumé', '', 'doc']])
-      + group('Play and learn', [['#/play', 'Games', '', 'game'], pv('training', 'Training', '', 'book'), pv('rewards', 'Rewards store', '', 'gift'), pv('leaders', 'Leaderboard and badges', '', 'trophy')])
+      + group('Play and learn', [['#/play', 'Games', '', 'game'], ['#/points', 'My points', '', 'star'], pv('training', 'Training', '', 'book'), pv('rewards', 'Rewards store', '', 'gift'), pv('leaders', 'Leaderboard and badges', '', 'trophy')])
+      + (S.asst ? group('Help', [['#/ask', `Ask ${S.asst.name}`, '', 'chat', 'AI assistant']]) : '')
       + group('Community', [pv('events', 'Events and tickets', '', 'ticket'), pv('gallery', 'Photo gallery', '', 'camera'),
-        pv('inbox', 'Notifications', '', 'bell'), pv('cc', 'Culture Committee hub', '', 'people'), ...(S.me.officer ? [pv('swag', 'Marketing swag', '', 'shirt')] : [])]);
+        pv('inbox', 'Notifications', '', 'bell'), ...(isCommittee() ? [['#/committee', 'Culture Committee meetings', '', 'cal']] : []), pv('cc', 'Culture Committee hub', '', 'people'), ...(S.me.officer ? [pv('swag', 'Marketing swag', '', 'shirt')] : [])]);
     main.innerHTML = band(`<div class="xprof"><span class="avatar">${av}</span><div><b>${esc(S.me.first_name + ' ' + S.me.last_name)}</b><small>${esc(S.me.market)}${S.me.branch ? ', ' + esc(S.me.branch) : ''}</small></div></div>
         <a class="btn sm xghost" href="#/profile">Edit profile</a>`)
       + (tiles ? `<div class="xduo">${tiles}</div>` : '') + inst + body
@@ -676,7 +826,7 @@
       <p class="xnote">"Preview" items open the full preview: sample data, nothing is saved.</p>`;
     $('#mOut').addEventListener('click', signOut);
   }
-  async function signOut() { await api('POST', '/logout').catch(() => {}); S.me = null; S.meta = null; S.sum = null; S.checkinShown = false; go('#/login'); }
+  async function signOut() { await api('POST', '/logout').catch(() => {}); S.me = null; S.meta = null; S.sum = null; S.checkinShown = false; S.asst = null; S.chat = null; go('#/login'); }
 
   function oppCard(o) {
     const left = o.cap - o.filled;
@@ -1003,6 +1153,9 @@
       ['the601.view', '#/admin/601', 'org', 'The 601'],
       ['reports.hours', '#/admin/reports', 'chart', 'Reports'],
       ['reports.hours', '#/admin/reports/build', 'doc', 'Report builder'],
+      ['reports.hours', '#/admin/points', 'star', 'Points'],
+      ['assistant.review', '#/admin/assistant', 'chat', 'AI assistant'],
+      ['meetings.manage', '#/committee', 'cal', 'Committee meetings'],
       ['settings.edit', '#/admin/settings', 'gear', 'Settings and audit log']
     ].filter(t => can(t[0]) && !seen.has(t[3]) && seen.add(t[3]));
   }
@@ -1353,13 +1506,47 @@
     });
   }
 
+  const PKIND = { volunteer: 'Volunteer (nonprofit)', bank: 'CNB volunteer event', board: 'Board service', evening: 'Evening dinner or event', luncheon: 'Luncheon', social: 'Off-the-clock event' };
+  function pointsPreview(pts) {
+    const ks = Object.keys(PKIND).filter(k => pts && pts[k]);
+    if (!ks.length) return '';
+    const tot = ks.reduce((a, k) => a + pts[k].points, 0);
+    const noTime = ks.reduce((a, k) => a + (pts[k].noTime || 0), 0);
+    return `<h3>Points these rows will earn</h3>${tbl(['Kind', 'Rows', 'Hours', 'Points'], ks.map(k => `<tr><td>${PKIND[k]}</td><td class="num">${pts[k].rows}</td><td class="num">${n2(pts[k].hours)}</td><td class="num">${n2(pts[k].points)}</td></tr>`).concat(`<tr><td><b>Total</b></td><td></td><td></td><td class="num"><b>${n2(tot)}</b></td></tr>`))}
+      ${noTime ? `<small class="muted">${noTime} volunteer row${noTime === 1 ? ' has' : 's have'} no start and end time. Weekday rows without times count at the work-hours rate (0.75); add start_time and end_time to split work and after-hours time.</small>` : ''}`;
+  }
+  async function removeYearPanel(box) {
+    const yr = Number(S.meta.today.slice(0, 4));
+    box.innerHTML = `<div class="panel" style="max-width:980px"><h2>Remove a year's hours</h2>
+      <p class="muted" style="margin:0">Use this before uploading a corrected file for a year. It removes that year's hours, friends-and-family hours and event attendance, and past events that came in with an upload. The Galaxy history will not reload the year.</p>
+      <div class="btnrow"><div class="field" style="margin:0"><label for="ryY">Year</label><select class="input" id="ryY">${[yr, yr - 1, yr - 2].map(y => `<option>${y}</option>`).join('')}</select></div>
+        <div class="field" style="margin:0"><label for="ryS">What to remove</label><select class="input" id="ryS"><option value="imported">Uploaded and Galaxy hours only (keep hours logged in the app)</option><option value="all">Everything in that year, including kiosk and self-logged hours</option></select></div></div>
+      <div id="ryOut" aria-live="polite"></div></div>`;
+    const show = async () => {
+      const y = $('#ryY').value, sc = $('#ryS').value;
+      const r = await get(`/admin/import/year/${y}?scope=${sc}`);
+      const c = r.counts;
+      $('#ryOut').innerHTML = `<p style="margin:8px 0">${y}: <b>${c.hours.n.toLocaleString('en-US')} hour records (${n1(c.hours.h)} hours)</b>, ${c.guests} friends-and-family records, ${c.boardHours || 0} board service records and ${c.eventHours} event attendance records will be removed.${c.kept && c.kept.n ? ` ${c.kept.n} hour records logged in the app (${n1(c.kept.h)} hours) stay.` : ''} This can't be undone.</p>
+        <div class="btnrow"><input class="input" id="ryC" placeholder="Type DELETE ${y}" style="max-width:220px" aria-label="Type DELETE ${y} to confirm"><button class="btn red" id="ryGo" ${c.hours.n + c.guests + c.eventHours + (c.boardHours || 0) ? '' : 'disabled'}>Remove ${y}</button></div>`;
+      $('#ryGo').addEventListener('click', async () => {
+        try {
+          const x = await api('POST', `/admin/import/year/${y}/remove`, { scope: sc, confirm: $('#ryC').value });
+          toast(`Removed ${x.result.hours} hour records from ${y}.`); S.meta = await get('/meta'); show();
+        } catch (err) { toast(err.message); }
+      });
+    };
+    $('#ryY').addEventListener('change', show); $('#ryS').addEventListener('change', show); show().catch(err => { $('#ryOut').innerHTML = `<p class="err">${esc(err.message)}</p>`; });
+  }
   function impHistory(el) {
     fileImport(el, {
       path: '/admin/import/history', template: 'history',
       intro: `<h2>Past events and volunteer hours</h2>
         <p class="muted" style="margin:0">Load past volunteering from Galaxy or a spreadsheet. Each row is one person at one event.</p>
         <p style="margin:0"><b>Columns:</b> date, event, hours, and who: emp_no, email, or first_name + last_name. Optional: organization, type, brought_by, market, start_time, end_time, record_id.</p>
-        <ul class="muted" style="margin:0;padding-left:18px"><li>Only volunteering counts. An event named "Nonprofit | Event" counts; anything else (Off the Clock, ticketed events, sponsorships) is skipped unless the type column says volunteer or CNB event.</li>
+        <ul class="muted" style="margin:0;padding-left:18px"><li>Volunteer hours: an event named "Nonprofit | Event", or type volunteer or CNB event.</li>
+        <li>Events that earn points but are never volunteer hours: type <b>evening event</b> (or dinner, banquet, ticketed), <b>luncheon</b>, or <b>off the clock</b>. Without a type column, names with "Off the Clock", "luncheon", "dinner", "banquet" or "gala" count as events. Sponsorships and everything else are skipped.</li>
+        <li>Board service: type <b>board</b>. Kept apart from volunteer hours, with its own line in Points.</li>
+        <li>Add start_time and end_time so points can split time during work hours (Mon to Fri, 8 to 5) from after hours.</li>
         <li>Only @cnbtx.com emails are employees. Other emails become anonymous Friends and family records (no names saved), credited to the brought_by employee when given.</li>
         <li>Rows already in the app (same person, date and hours) are skipped, so the Galaxy history already loaded won't double.</li></ul>`,
       options: `<label class="toggle"><input type="checkbox" data-opt="createEvents" checked><span class="sw"></span><small>Create past events from the event names and dates (shows them under Events)</small></label>
@@ -1368,15 +1555,17 @@
       render: (r, done) => {
         const s = r.summary; const res = r.result || {};
         const yrs = Object.keys({ ...s.hoursByYear, ...(s.inApp || {}) }).sort();
-        return `<div class="note ${s.errorCount ? '' : 'ok'}"><b>${done ? `Imported: ${res.hoursAdded} hour records, ${res.guestsAdded} friends-and-family records, ${res.eventsCreated} events.` : 'Check complete.'}</b>
-            ${s.rows} rows · ${s.newRecords} new (${s.employeeRecords} employee, ${s.guestRecords} friends and family) · ${s.events} events · ${s.alreadyImported} already imported · ${s.duplicates} already in the app · ${s.notVolunteer} not volunteering (skipped)${s.zeroHours ? ` · ${s.zeroHours} with 0 hours` : ''}${s.formerEmployees ? ` · ${s.formerEmployees} former employees to add` : ''}${s.errorCount ? ` · <b>${s.errorCount} problem(s)</b>` : ''}</div>
+        return `<div class="note ${s.errorCount ? '' : 'ok'}"><b>${done ? `Imported: ${res.hoursAdded} hour records, ${res.boardHoursAdded ? res.boardHoursAdded + ' board service records, ' : ''}${res.eventHoursAdded || 0} event attendance records, ${res.guestsAdded} friends-and-family records, ${res.eventsCreated} events.` : 'Check complete.'}</b>
+            ${s.rows} rows · ${s.newRecords} new (${s.employeeRecords} volunteer, ${s.boardRecords ? s.boardRecords + ' board service, ' : ''}${s.eventRecords || 0} event attendance, ${s.guestRecords} friends and family) · ${s.events} events · ${s.alreadyImported} already imported · ${s.duplicates} already in the app · ${s.notVolunteer} not counted (skipped)${s.zeroHours ? ` · ${s.zeroHours} with 0 hours` : ''}${s.formerEmployees ? ` · ${s.formerEmployees} former employees to add` : ''}${s.errorCount ? ` · <b>${s.errorCount} problem(s)</b>` : ''}</div>
           ${yrs.length ? `<h3>Employee volunteer hours by year</h3>${tbl(['Year', 'In the app now', 'New from this file', 'Total after import'], yrs.map(y => { const a = (s.inApp || {})[y] || 0, b = done ? 0 : (s.hoursByYear[y] || 0); return `<tr><td>${y}</td><td class="num">${n1(a)}</td><td class="num">${done ? '—' : n1(b)}</td><td class="num">${n1(a + b)}</td></tr>`; }))}
             <small class="muted">2025 should tie to the year-end total of 2,316.25 hours. The Galaxy history loaded at start-up shows 2,327.75; the 11.5-hour difference is branch adjustments not tied to a person.</small>` : ''}
+          ${done ? '' : pointsPreview(s.points)}
           ${s.errorCount ? `<h3>Problems</h3>${problemsTable(s.errors)}<button class="btn sm ghost" id="iprob">Download problems (CSV)</button>` : ''}
-          ${s.sample.length ? `<h3>First new rows</h3>${tbl(['Row', 'Date', 'Who', 'Organization', 'Event', 'Hours', 'Type'], s.sample.map(x => `<tr><td class="num">${x.line}</td><td>${esc(x.date)}</td><td>${esc(x.who)}</td><td>${esc(x.org || '')}</td><td>${esc(x.event)}</td><td class="num">${n1(x.hours)}</td><td>${x.type === 'bank' ? 'CNB event' : 'Volunteer'}</td></tr>`))}` : ''}
+          ${s.sample.length ? `<h3>First new rows</h3>${tbl(['Row', 'Date', 'Who', 'Organization', 'Event', 'Hours', 'Type', 'Points'], s.sample.map(x => `<tr><td class="num">${x.line}</td><td>${esc(x.date)}</td><td>${esc(x.who)}</td><td>${esc(x.org || '')}</td><td>${esc(x.event)}</td><td class="num">${n1(x.hours)}</td><td>${PKIND[x.type === 'community' ? 'volunteer' : x.type] || ''}</td><td class="num">${x.points == null ? '' : n2(x.points)}</td></tr>`))}` : ''}
           ${done ? '<p class="muted">Changed your mind? Undo this import under Import history.</p>' : ''}`;
       }
     });
+    const ry = document.createElement('div'); ry.style.marginTop = '16px'; el.appendChild(ry); removeYearPanel(ry);
   }
 
   // ---------- photos: resize in the browser (also strips camera and GPS data) ----------
@@ -1611,11 +1800,12 @@
 
   async function impLog(el) {
     const { rows } = await get('/admin/import/batches');
-    const K = { roster: 'Employee roster', history: 'Events and hours', photos: 'Event photos', profile_photos: 'Profile photos', sample_clear: 'Sample data cleared' };
+    const K = { roster: 'Employee roster', history: 'Events and hours', photos: 'Event photos', profile_photos: 'Profile photos', sample_clear: 'Sample data cleared', remove_year: 'Year removed' };
     const what = b => {
       const s = b.summary || {};
       if (b.kind === 'roster') return `${s.added || 0} new, ${s.updated || 0} updated, ${s.linked || 0} linked${s.deactivated ? `, ${s.deactivated} marked former` : ''}`;
-      if (b.kind === 'history') return `${s.hoursAdded || 0} hour records, ${s.guestsAdded || 0} friends and family, ${s.eventsCreated || 0} events`;
+      if (b.kind === 'history') return `${s.hoursAdded || 0} hour records, ${s.boardHoursAdded ? s.boardHoursAdded + ' board service, ' : ''}${s.eventHoursAdded ? s.eventHoursAdded + ' event attendance, ' : ''}${s.guestsAdded || 0} friends and family, ${s.eventsCreated || 0} events`;
+      if (b.kind === 'remove_year') return `Removed ${s.year}: ${s.hours || 0} hour records, ${s.eventHours || 0} event attendance, ${s.guests || 0} friends and family, ${s.events || 0} events`;
       if (b.kind === 'photos') return `${s.photos || 0} photos in ${s.albums || 0} album(s)`;
       if (b.kind === 'sample_clear') return `${s.fictionalPeople || 0} people, ${s.events || 0} events${s.keptDemo ? '' : `, ${s.demoAccountsRemoved || 0} demo sign-ins`}`;
       return '';
@@ -1829,12 +2019,153 @@
 
   async function vSettings() {
     const [s, a] = await Promise.all([get('/admin/settings'), get('/admin/audit')]);
-    main.innerHTML = `<h1>Settings</h1><form class="panel" id="stf" style="max-width:520px"><div class="field"><label for="ir">Impact rate ($ per community volunteer hour)</label><input class="input" id="ir" name="impact_rate" type="number" step="0.01" min="1" value="${s.impact_rate}"><small>Internal standard. Cite a source if the number is shared outside the bank.</small></div><div class="field"><label for="hde">IT help desk email</label><input class="input" id="hde" name="helpdesk_email" type="email" value="${esc(s.helpdesk_email || '')}"><small>Shown on the sign-in page as "Email the IT help desk" for forgotten passwords.</small></div><div class="field"><label for="pcm">Profile check-in</label><select class="input" id="pcm" name="profile_check_months">${[[12, 'Once a year'], [6, 'Twice a year'], [0, 'Off']].map(([v, l]) => `<option value="${v}" ${s.profile_check_months === v ? 'selected' : ''}>${l}</option>`).join('')}</select><small>Employees confirm their branch, department, title and manager. Corrections come to Approvals.</small></div><div class="field"><label for="fg">Game of the Week</label><select class="input" id="fg" name="featured_game"><option value="auto" ${s.featured_game === 'auto' ? 'selected' : ''}>Rotate automatically every Monday</option>${(s.games || []).map(g => `<option value="${g.key}" ${s.featured_game === g.key ? 'selected' : ''}>Always show ${esc(g.title)}</option>`).join('')}</select><small>Home shows one featured game, plus one quick play. Pin a game to promote it, for example during a campaign.</small></div><button class="btn red">Save</button></form>
+    main.innerHTML = `<h1>Settings</h1><form class="panel" id="stf" style="max-width:520px"><div class="field"><label for="ir">Impact rate ($ per community volunteer hour)</label><input class="input" id="ir" name="impact_rate" type="number" step="0.01" min="1" value="${s.impact_rate}"><small>Internal standard. Cite a source if the number is shared outside the bank.</small></div><div class="field"><label for="hde">IT help desk email</label><input class="input" id="hde" name="helpdesk_email" type="email" value="${esc(s.helpdesk_email || '')}"><small>Shown on the sign-in page as "Email the IT help desk" for forgotten passwords.</small></div><div class="field"><label for="pcm">Profile check-in</label><select class="input" id="pcm" name="profile_check_months">${[[12, 'Once a year'], [6, 'Twice a year'], [0, 'Off']].map(([v, l]) => `<option value="${v}" ${s.profile_check_months === v ? 'selected' : ''}>${l}</option>`).join('')}</select><small>Employees confirm their branch, department, title and manager. Corrections come to Approvals.</small></div><div class="field"><label for="fg">Game of the Week</label><select class="input" id="fg" name="featured_game"><option value="auto" ${s.featured_game === 'auto' ? 'selected' : ''}>Rotate automatically every Monday</option>${(s.games || []).map(g => `<option value="${g.key}" ${s.featured_game === g.key ? 'selected' : ''}>Always show ${esc(g.title)}</option>`).join('')}</select><small>Home shows one featured game, plus one quick play. Pin a game to promote it, for example during a campaign.</small></div><div class="field"><label for="psoc">Off-the-clock events earn</label><select class="input" id="psoc" name="points_social"><option value="event" ${s.points_social !== 'none' ? 'selected' : ''}>Event rate: 0.5 point an hour, up to 2 hours</option><option value="none" ${s.points_social === 'none' ? 'selected' : ''}>No points</option></select><small>Dinners and evening events always earn 0.5 an hour (up to 2 hours) and luncheons 0.25. Off-the-clock events are never volunteer hours.</small></div><div class="field"><label for="pbd">Board service earns</label><select class="input" id="pbd" name="points_board"><option value="volunteer" ${s.points_board !== 'none' ? 'selected' : ''}>Same points as volunteering</option><option value="none" ${s.points_board === 'none' ? 'selected' : ''}>No points</option></select><small>Board hours are always kept apart from volunteer hours.</small></div><button class="btn red">Save</button></form>
       <div class="panel"><h2>Audit log (latest 300)</h2><div class="tablewrap"><table class="stbl tight"><thead><tr><th>When</th><th>Who</th><th>What</th><th>Target</th></tr></thead><tbody>
       ${a.rows.map(x => `<tr><td>${new Date(x.at).toLocaleString('en-US', { dateStyle: 'short', timeStyle: 'short' })}</td><td>${esc(x.actor || 'Kiosk / system')}</td><td>${esc(x.action)}</td><td>${esc(x.target || '')}</td></tr>`).join('')}</tbody></table></div></div>`;
     $('#stf').addEventListener('submit', async e => {
       e.preventDefault();
-      try { await api('PUT', '/admin/settings', { impact_rate: Number(e.target.impact_rate.value), helpdesk_email: e.target.helpdesk_email.value, profile_check_months: Number(e.target.profile_check_months.value), featured_game: e.target.featured_game.value }); S.meta = await get('/meta'); toast('Saved.'); } catch (err) { toast(err.message); }
+      try { await api('PUT', '/admin/settings', { impact_rate: Number(e.target.impact_rate.value), helpdesk_email: e.target.helpdesk_email.value, profile_check_months: Number(e.target.profile_check_months.value), featured_game: e.target.featured_game.value, points_social: e.target.points_social.value, points_board: e.target.points_board.value }); S.meta = await get('/meta'); toast('Saved.'); } catch (err) { toast(err.message); }
+    });
+  }
+
+
+  // ================= chat helper =================
+  // Signed-in employees only, and only once an admin has it set up (S.asst is null otherwise).
+  const AI_TAG = '<span class="aitag">AI assistant</span>';
+  const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition || null;
+  function askCard() {
+    if (!S.asst) return '';
+    return `<a class="mrow xask" href="#/ask"><span class="xaskic">${I.chat}</span><span class="grow"><b>Ask ${esc(S.asst.name)}${AI_TAG}</b><small>Keeps track of your hours and points and helps you find your way around the bank</small></span>${I.right}</a>`;
+  }
+  const SUGGEST = ['How many points do I have?', 'How many hours have I given this year?', 'When is my next shift?', 'How do I log hours I did on my own?', 'How do I earn points?', 'What is the customer service number?'];
+  async function vAsk() {
+    if (!S.asst) { const r = await get('/assistant'); S.asst = r.assistant; }
+    if (!S.asst) { main.innerHTML = `<div class="panel"><h1>Not available</h1><p class="muted">The chat helper isn't turned on right now. For help, ask the Culture Committee.</p><a class="btn ghost" href="#/">Go home</a></div>`; return; }
+    const name = esc(S.asst.name);
+    S.chat = S.chat || [];
+    main.innerHTML = band(`<h1>Ask ${name}${AI_TAG}</h1><p>${name} keeps track of your hours and points and helps you find your way around the bank. It's an AI assistant that answers only from CNB's approved information, the app guide, and your own hours, points and sign-ups. If it doesn't know, it will say so.</p>`)
+      + `<div class="chat" id="chat" aria-live="polite"></div>
+      <div id="sugg"></div>
+      <form class="chatbar" id="chatf"><label class="sr-only" for="chatq">Your question</label>
+        <textarea id="chatq" rows="1" maxlength="500" placeholder="Ask a question" ${S.asst.open ? '' : 'disabled'}></textarea>
+        ${SpeechRec && S.asst.open ? `<button class="btn ghost xmic" type="button" id="chatMic" aria-pressed="false" aria-label="Speak your question">${I.mic}</button>` : ''}
+        <button class="btn red" type="submit" aria-label="Send" ${S.asst.open ? '' : 'disabled'}>${I.send}</button></form>
+      <p class="chatfine" id="micNote" hidden></p>
+      <p class="chatfine">${name} can make mistakes, so double-check anything important. Questions are saved so admins can improve answers. Never enter customer, account or personal contact details.${S.chat.length ? ' <button class="linkbtn" id="chatClear" type="button">Start over</button>' : ''}</p>`;
+    const box = $('#chat');
+    const paint = () => {
+      box.innerHTML = (S.chat.length ? '' : `<div class="msg bot"><span class="who">${name}</span>Hi ${esc(S.me.first_name)}! ${S.asst.open ? 'What can I help you with?' : `I've reached this month's limit and will be back on the 1st. Until then, the Culture Committee can help.`}</div>`)
+        + S.chat.map((m, i) => m.role === 'user' ? `<div class="msg me">${esc(m.content)}</div>`
+          : `<div class="msg bot ${m.outcome === 'not_found' ? 'unknown' : ''}"><span class="who">${name} · AI</span>${esc(m.content)}
+            ${m.note ? `<span class="note">${esc(m.note)}</span>` : ''}
+            ${m.sources && m.sources.length ? `<span class="src">From: ${m.sources.map(x => esc(x.id.startsWith('G') ? 'App guide, ' + x.section : 'The 601, ' + x.section)).filter((v, j, a) => a.indexOf(v) === j).join('; ')}</span>` : ''}
+            ${m.id ? `<span class="fb"><button type="button" data-fb="${i}" data-v="1" aria-pressed="${m.helpful === true}">${I.thumb}Helpful</button><button type="button" class="down" data-fb="${i}" data-v="0" aria-pressed="${m.helpful === false}">${I.thumb}Not helpful</button></span>` : ''}</div>`).join('');
+      $('#sugg').innerHTML = !S.chat.length && S.asst.open ? `<div class="chatsugg">${SUGGEST.map(x => `<button type="button" data-s="${esc(x)}">${esc(x)}</button>`).join('')}</div>` : '';
+    };
+    paint();
+    const send = async text => {
+      const qn = text.trim(); if (!qn) return;
+      const history = S.chat.filter(m => m.role === 'user' || m.outcome === 'answered' || m.outcome === 'not_found').map(m => ({ role: m.role, content: m.content })).slice(-12);
+      S.chat.push({ role: 'user', content: qn }); paint();
+      box.insertAdjacentHTML('beforeend', `<div class="typing">${name} is thinking…</div>`);
+      $('#chatq').value = ''; $('#chatq').disabled = true;
+      try {
+        const r = await api('POST', '/assistant/ask', { question: qn, history });
+        S.chat.push({ role: 'assistant', content: r.answer, outcome: r.outcome, sources: r.sources, note: r.note, id: r.id });
+        if (r.outcome === 'capped') S.asst.open = false;
+      } catch (e) { S.chat.push({ role: 'assistant', content: e.message, outcome: 'error' }); }
+      paint();
+      const q = $('#chatq'); q.disabled = !S.asst.open; if (S.asst.open) q.focus();
+      box.lastElementChild && box.lastElementChild.scrollIntoView({ block: 'nearest' });
+    };
+    $('#chatf').addEventListener('submit', e => { e.preventDefault(); stopMic(); send($('#chatq').value); });
+    // Voice to text: the browser's own speech recognition (Safari and Chrome). Words land in the box so people can check them before sending.
+    // Phones without it still have the keyboard's microphone key.
+    let rec = null;
+    const stopMic = () => { if (rec) { try { rec.stop(); } catch (e) { /* already stopped */ } } };
+    const mic = $('#chatMic');
+    if (mic) mic.addEventListener('click', () => {
+      if (rec) return stopMic();
+      const box = $('#chatq'); const before = box.value ? box.value.replace(/\s*$/, ' ') : '';
+      rec = new SpeechRec(); rec.lang = 'en-US'; rec.interimResults = true; rec.continuous = false;
+      rec.onresult = ev => { box.value = (before + [...ev.results].map(r => r[0].transcript).join('')).slice(0, 500); };
+      rec.onerror = ev => {
+        const n = $('#micNote'); n.hidden = false;
+        n.textContent = ev.error === 'not-allowed' || ev.error === 'service-not-allowed' ? 'To talk to ' + S.asst.name + ', allow the microphone for this site in your browser settings. You can also tap the microphone key on your keyboard.' : ev.error === 'no-speech' ? "I didn't hear anything. Tap the microphone and try again." : "Voice isn't working right now. Try the microphone key on your keyboard instead.";
+      };
+      rec.onend = () => { rec = null; mic.setAttribute('aria-pressed', 'false'); mic.classList.remove('on'); box.focus(); };
+      $('#micNote').hidden = true;
+      mic.setAttribute('aria-pressed', 'true'); mic.classList.add('on');
+      try { rec.start(); } catch (e) { rec = null; mic.setAttribute('aria-pressed', 'false'); mic.classList.remove('on'); }
+    });
+    $('#chatq').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(e.target.value); } });
+    main.addEventListener('click', async e => {
+      const sg = e.target.closest('[data-s]'); if (sg) return send(sg.dataset.s);
+      if (e.target.closest('#chatClear')) { S.chat = []; return vAsk(); }
+      const fb = e.target.closest('[data-fb]');
+      if (fb) {
+        const m = S.chat[Number(fb.dataset.fb)]; const v = fb.dataset.v === '1';
+        const next = m.helpful === v ? null : v;
+        try { await api('POST', '/assistant/feedback/' + m.id, { helpful: next }); m.helpful = next; paint(); if (next === false) toast('Thanks. An admin will look at this answer.'); } catch (err) { toast(err.message); }
+      }
+    });
+  }
+
+  const OUTCOME = { answered: ['Answered', 'ok'], not_found: ["Didn't know", 'warn'], declined: ['Declined', ''], blocked: ['Stopped: personal details', 'warn'], error: ['Error', ''], capped: ['Over the cap', ''], busy: ['Too many questions', ''] };
+  async function vAdminAssistant() {
+    const f = S.alogF || (S.alogF = { outcome: '', flagged: false, q: '', page: 0 });
+    const qs = new URLSearchParams({ ...(f.outcome ? { outcome: f.outcome } : {}), ...(f.flagged ? { flagged: '1' } : {}), ...(f.q ? { q: f.q } : {}), page: f.page });
+    const d = await get('/admin/assistant?' + qs);
+    const st = d.settings; const pct = st.cap > 0 ? Math.min(100, Math.round(d.spend.usd / st.cap * 100)) : 0;
+    const usd = x => '$' + Number(x).toFixed(x < 1 ? 4 : 2);
+    const status = !st.keySet ? '<span class="pill warn">Waiting for the API key</span>' : !st.enabled ? '<span class="pill">Turned off</span>' : st.cap > 0 && d.spend.usd >= st.cap ? '<span class="pill warn">Paused: monthly cap reached</span>' : '<span class="pill ok">On for employees</span>';
+    const chip = (v, l, n) => `<button class="chip" data-o="${v}" aria-pressed="${f.outcome === v && !f.flagged}">${l}${n != null ? ` (${n})` : ''}</button>`;
+    main.innerHTML = `<a class="back" href="#/admin">${I.left}Your tools</a><h1>AI assistant ${status}</h1>
+      <div class="formgrid">
+      <div class="panel"><h2>This month</h2><p style="margin:0"><b>${usd(d.spend.usd)}</b> of ${st.cap > 0 ? usd(st.cap) + ' cap' : 'no cap'} · ${d.spend.questions} question${d.spend.questions === 1 ? '' : 's'}</p>
+        ${st.cap > 0 ? `<div class="meter ${pct >= 80 ? 'hot' : ''}"><i style="width:${pct}%"></i></div>` : ''}
+        <p class="muted" style="margin:6px 0 0">Last 30 days: ${d.counts.all} questions from ${d.counts.people} people · ${d.counts.not_found} it didn't know · ${d.counts.declined} declined or stopped · ${d.counts.unhelpful} marked not helpful.</p>
+        ${!st.keySet ? `<p class="muted">Employees can't see the assistant until an administrator adds <code>ANTHROPIC_API_KEY</code> in the Render environment settings. The key is never shown here.</p>` : ''}</div>
+      ${d.canManage ? `<form class="panel" id="asf"><h2>Settings</h2>
+        <label class="toggle"><input type="checkbox" name="enabled" ${st.enabled ? 'checked' : ''}><span class="sw"></span>Turned on for employees</label>
+        <div class="field"><label for="asn">Name</label><input class="input" id="asn" name="name" value="${esc(st.name)}" maxlength="24" required><small>Shown everywhere with an "AI assistant" label.</small></div>
+        <div class="field"><label for="asc">Monthly spending cap (US dollars)</label><input class="input" id="asc" name="cap" type="number" min="0" max="1000" step="1" value="${st.cap}"><small>When the month's cost reaches this, the assistant pauses until the 1st. 0 means no cap.</small></div>
+        <div class="field"><label for="asm">Model</label><select class="input" id="asm" name="model">${d.models.map(m => `<option value="${m.id}" ${m.id === st.model ? 'selected' : ''}>${esc(m.id)} ($${m.in} in / $${m.out} out per million tokens)</option>`).join('')}</select><small>The small, fast model is plenty for short answers.</small></div>
+        <div class="btnrow"><button class="btn red">Save</button>${st.keySet ? '<button class="btn ghost" type="button" id="astest">Test connection</button>' : ''}</div><p class="muted" id="astres" hidden></p></form>` : ''}
+      </div>
+      <div class="panel"><h2>Questions</h2>
+        <div class="toolbar">${chip('', 'All')}${chip('not_found', "Didn't know", d.counts.not_found)}${chip('declined', 'Declined')}${chip('blocked', 'Stopped')}<button class="chip" data-flag aria-pressed="${f.flagged}">Flagged (${d.counts.flagged})</button>
+          <input class="input" id="alq" placeholder="Search questions and answers" value="${esc(f.q)}" style="max-width:260px"></div>
+        <p class="muted" style="margin:4px 0 10px">"Didn't know" questions show what to add to The 601 or the app guide. Flag one to follow up.</p>
+        <div class="tablewrap"><table class="stbl tight alog"><thead><tr><th>When</th><th>Who</th><th>Question and answer</th><th>Result</th><th></th></tr></thead><tbody>
+        ${d.rows.map(x => `<tr><td>${new Date(x.created_at).toLocaleString('en-US', { dateStyle: 'short', timeStyle: 'short' })}</td><td>${esc(x.who)}<br><small class="muted">${esc(x.market)}</small></td>
+          <td><div class="q">${esc(x.question)}</div><div class="a">${esc(x.answer)}</div>${x.sources.length ? `<small class="muted">Sources: ${x.sources.map(esc).join(', ')}</small>` : ''}${x.review_note ? `<br><small><b>Note:</b> ${esc(x.review_note)}</small>` : ''}</td>
+          <td><span class="pill ${OUTCOME[x.outcome][1]}">${OUTCOME[x.outcome][0]}</span>${x.helpful === false ? '<br><small>Marked not helpful</small>' : x.helpful ? '<br><small>Marked helpful</small>' : ''}</td>
+          <td><button class="btn sm ghost" data-flagrow="${x.id}" data-on="${x.flagged ? 0 : 1}">${x.flagged ? 'Unflag' : 'Flag'}</button></td></tr>`).join('') || '<tr><td colspan="5" class="muted">No questions yet.</td></tr>'}
+        </tbody></table></div>
+        <div class="btnrow">${f.page ? '<button class="btn sm ghost" data-pg="-1">Newer</button>' : ''}${d.more ? '<button class="btn sm ghost" data-pg="1">Older</button>' : ''}</div></div>`;
+    main.querySelectorAll('[data-o]').forEach(b => b.addEventListener('click', () => { f.outcome = b.dataset.o; f.flagged = false; f.page = 0; vAdminAssistant(); }));
+    main.querySelector('[data-flag]').addEventListener('click', () => { f.flagged = !f.flagged; f.outcome = ''; f.page = 0; vAdminAssistant(); });
+    main.querySelectorAll('[data-pg]').forEach(b => b.addEventListener('click', () => { f.page = Math.max(0, f.page + Number(b.dataset.pg)); vAdminAssistant(); }));
+    $('#alq').addEventListener('change', e => { f.q = e.target.value.trim(); f.page = 0; vAdminAssistant(); });
+    main.querySelectorAll('[data-flagrow]').forEach(b => b.addEventListener('click', async () => {
+      const on = b.dataset.on === '1';
+      try { await api('PUT', '/admin/assistant/log/' + b.dataset.flagrow, { flagged: on }); vAdminAssistant(); } catch (err) { toast(err.message); }
+    }));
+    const tb = $('#astest');
+    if (tb) tb.addEventListener('click', async () => {
+      tb.disabled = true; const out = $('#astres'); out.hidden = false; out.textContent = 'Testing…';
+      try { const r = await api('POST', '/admin/assistant/test'); out.innerHTML = (r.ok ? '<span class="pill ok">Working</span> ' : '<span class="pill warn">Not working</span> ') + esc(r.message); } catch (err) { out.textContent = err.message; }
+      tb.disabled = false;
+    });
+    const form = $('#asf');
+    if (form) form.addEventListener('submit', async e => {
+      e.preventDefault();
+      const t = e.target;
+      try {
+        await api('PUT', '/admin/assistant/settings', { enabled: t.enabled.checked, name: t.name.value, cap: Number(t.cap.value), model: t.model.value });
+        const r = await get('/assistant'); S.asst = r.assistant; toast('Saved.'); vAdminAssistant();
+      } catch (err) { toast(err.message); }
     });
   }
 
