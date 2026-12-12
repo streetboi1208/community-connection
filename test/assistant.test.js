@@ -113,6 +113,9 @@ test('the model sees approved sources and the employee\'s own data, never contac
   assert.ok(!/\bAPY\b/.test(req.system[0].text), 'no rates');
   assert.ok(req.system[0].text.includes('Culture Committee'));
   assert.ok(req.system[1].text.includes('First name: eli'));
+  assert.ok(req.system[1].text.includes('Community volunteering, all time: none recorded yet.'));
+  assert.ok(req.system[1].text.includes('Open volunteer opportunities in their market'));
+  assert.ok(req.system[0].text.includes('Never compare them with coworkers'));
   assert.equal(req.messages.length, 3);
   const row = await one(`SELECT * FROM assistant_log WHERE id=$1`, [r.data.id]);
   assert.equal(row.question, 'Tell me about checking'); assert.ok(Number(row.cost_usd) > 0);
@@ -130,7 +133,10 @@ test('questions with personal details are stopped before the model and logged ma
 
 test('"I don\'t know", refusals, rate answers and API errors are handled and logged', async () => {
   reply = () => ({ answer: "I don't know. Please ask the Culture Committee.", outcome: 'not_found', sources: [] });
-  assert.equal((await worker.post('/api/assistant/ask', { question: 'Who wins the chili cook-off?' })).data.outcome, 'not_found');
+  const nf = (await worker.post('/api/assistant/ask', { question: 'Who wins the chili cook-off?' })).data;
+  assert.equal(nf.outcome, 'not_found');
+  assert.ok(require('../src/assistant-quips').NOT_FOUND.includes(nf.answer), 'an approved light line, not the model\'s own words');
+  assert.match(nf.answer, /Culture Committee/);
   reply = () => ({ answer: 'x', outcome: 'answered', sources: [], stop: 'refusal' });
   assert.equal((await worker.post('/api/assistant/ask', { question: 'something odd' })).data.outcome, 'declined');
   reply = () => ({ answer: 'Our CD pays 4.1% APY.', outcome: 'answered', sources: [] });
@@ -188,4 +194,11 @@ test('per-person limit', async () => {
   const id = (await one(`SELECT id FROM employees WHERE username='eva.emp'`)).id;
   for (let i = 0; i < H.LIMITS.perHour; i++) await H.log({ employee_id: id, question: 'q', answer: 'a', outcome: 'answered' });
   assert.equal((await eva.post('/api/assistant/ask', { question: 'one more' })).data.outcome, 'busy');
+});
+
+test('every light line points somewhere and never names a person or customer', () => {
+  const Q = require('../src/assistant-quips');
+  for (const l of Q.NOT_FOUND) assert.match(l, /Culture Committee/, l);
+  for (const l of Q.DECLINED) assert.ok(!/customer'?s? (are|is)/i.test(l), l);
+  assert.match(Q.declined(1), /Culture Committee/);
 });

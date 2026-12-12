@@ -62,6 +62,7 @@ function createApp() {
   const email = require('./routes/email');
   app.use('/api/admin/email', email.adm);
   app.use('/api/email-prefs', email.emp);
+  app.use('/api/committee', require('./routes/committee'));
   app.use('/api/admin', require('./routes/admin'));
   app.use('/api', require('./routes/employee'));
   app.use('/api', (req, res) => res.status(404).json({ error: 'Not found.' }));

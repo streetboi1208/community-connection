@@ -150,6 +150,7 @@ const can = (user, perm) => {
     'assistant.review': ['comp'],           // chat helper question log (Administrators can also change its settings)
     'email.draft': ['ccm', 'mkt'],          // email from culture@cnbtx.com: write drafts (Administrators send)
     'email.send': [],
+    'meetings.manage': ['ccm'],             // Culture Committee standing meeting: change or cancel a date, edit the series
     'roles.assign': [],
     'settings.edit': []
   }[perm] || [];
