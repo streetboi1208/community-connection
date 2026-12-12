@@ -117,51 +117,55 @@
     if (h) { localStorage.setItem('cc_inst_hide', '1'); h.closest('.instcard').remove(); }
   });
 
+  // ---------- refresh helpers (Dec 2026 visual refresh) ----------
+  const SUN = '<img class="xsun" src="/img/sun-white.png" alt="">';
+  const band = inner => `<section class="xband">${SUN}${inner}</section>`;
+  const helloWord = () => { const hr = new Date().getHours(); return hr < 12 ? 'Good morning' : hr < 17 ? 'Good afternoon' : 'Good evening'; };
+  const compact = x => x >= 1000 ? '$' + n1(x / 1000) + 'K' : money(x);
+  const stub = iso => `<div class="xstub"><span class="xmo">${fmtDate(iso, { month: 'short' })}</span><span class="xdy">${d8(iso).getDate()}</span><span class="xwd">${fmtDate(iso, { weekday: 'short' })}</span></div>`;
+  const chev = () => (I.right || '').replace('<svg', '<svg class="xchev"');
+  const ic = name => `<span class="xic">${I[name] || ''}</span>`;
+
   // ---------- chrome ----------
   // Five places on a phone: Home, Volunteer, Play, Activity, More. Everything else lives under More.
   function navItems() {
-    if (S.admin) {
-      const items = [['#/admin', 'Admin', I.grid]];
-      if (can('opps.create') || can('rosters.view') || can('kiosk.run')) items.push(['#/admin/opps', 'Events', I.list]);
-      if (can('hours.approve') || can('people.edit')) items.push(['#/admin/approvals', 'Approvals', I.check]);
-      if (can('reports.hours')) items.push(['#/admin/reports', 'Reports', I.chart]);
-      if (can('people.view') || can('accounts.reset')) items.push(['#/admin/people', can('people.view') ? 'People' : 'Resets', I.user]);
-      items.push(['#/admin/more', 'More', I.more]);
-      return items;
-    }
-    return [['#/', 'Home', I.home], ['#/volunteer', 'Volunteer', I.heart], ['#/play', 'Play', I.game], ['#/activity', 'Activity', I.cal], ['#/more', 'More', I.more]];
+    const items = [['#/', 'Home', I.home], ['#/volunteer', 'Volunteer', I.heart], ['#/play', 'Play', I.game], ['#/activity', 'Activity', I.cal], ['#/more', 'More', I.more]];
+    // People with a role get one more link on wide screens; on phones their tools are on Home and under More.
+    if (hasAdmin()) items.splice(4, 0, ['#/admin', 'Your tools', I.grid]);
+    return items;
   }
   function paintChrome(hash) {
     const signedIn = !!S.me && !S.me.must_change;
     $('#top').hidden = !signedIn;
-    $('#app').classList.toggle('adminmode', S.admin);
     const tb = $('#tabbar');
     tb.hidden = !signedIn;
     if (!signedIn) return;
     const items = navItems();
-    // Phones get at most 5 tabs; extra admin pages are on the admin More page.
-    const tabs = items.length > 5 ? items.slice(0, 4).concat(items.slice(-1)) : items;
-    const cur = h => (h === '#/' ? hash === '#/' || hash === '' : h === '#/admin' ? hash === '#/admin' : h === '#/more' ? ['#/more', '#/profile', '#/resume', '#/password'].some(x => hash.startsWith(x)) : hash.startsWith(h));
-    const link = ([h, l, ic]) => `<a href="${h}" ${cur(h) ? 'aria-current="page"' : ''}>${ic}<span>${l}</span></a>`;
-    $('#nav').innerHTML = items.map(link).join('');
-    tb.innerHTML = tabs.map(link).join('');
-    const mb = $('#modeBtn');
-    mb.hidden = !hasAdmin();
-    mb.textContent = S.admin ? 'Employee view' : 'Admin view';
+    const tabs = items.filter(i => i[0] !== '#/admin'); // phones keep five tabs
+    const cur = (h, phone) => (h === '#/' ? hash === '#/' || hash === ''
+      : h === '#/admin' ? hash.startsWith('#/admin')
+      : h === '#/more' ? ['#/more', '#/profile', '#/resume', '#/password'].some(x => hash.startsWith(x)) || (phone && hash.startsWith('#/admin'))
+      : hash.startsWith(h));
+    const waiting = waitingTotal();
+    const badge = waiting ? `<span class="xbdg" aria-label="${waiting} waiting on you">${waiting}</span>` : '';
+    // The waiting count sits on Your tools (wide screens) or More (phones).
+    const link = phone => ([h, l, ic]) => `<a href="${h}" ${cur(h, phone) ? 'aria-current="page"' : ''}>${ic}<span>${l}</span>${(phone ? h === '#/more' : h === '#/admin') ? badge : ''}</a>`;
+    $('#nav').innerHTML = items.map(link(false)).join('');
+    tb.innerHTML = tabs.map(link(true)).join('');
+    if (hasAdmin() && !S.sum && !S.sumLoading) { S.sumLoading = true; get('/admin/summary').then(x => { S.sum = x; S.sumLoading = false; paintChrome(location.hash); }).catch(() => { S.sumLoading = false; S.sum = {}; }); }
     const av = $('#avBtn');
     av.textContent = (S.me.first_name[0] + S.me.last_name[0]).toUpperCase();
     if (S.me.has_photo) av.innerHTML = `<img class="avimg" alt="" src="/api/people/${S.me.id}/photo">`;
     av.setAttribute('aria-label', 'You: profile and more');
-    av.href = S.admin ? '#/admin/more' : '#/more';
+    av.href = '#/more';
   }
-  $('#modeBtn').addEventListener('click', () => { go(S.admin ? '#/' : '#/admin'); });
 
   // ---------- router ----------
   const routes = [
     [/^#\/login$/, vLogin], [/^#\/password$/, vPassword],
     [/^#\/?$/, vHome], [/^#\/volunteer$/, vVolunteer], [/^#\/opp\/(\d+)$/, vOpp], [/^#\/activity$/, vActivity],
     [/^#\/log$/, vLog], [/^#\/profile$/, vProfile], [/^#\/resume$/, vResume],
-    [/^#\/play$/, vPlay], [/^#\/play\/([a-z]+)$/, vGame], [/^#\/more$/, vMore], [/^#\/admin\/more$/, vMore],
+    [/^#\/play$/, vPlay], [/^#\/play\/([a-z]+)$/, vGame], [/^#\/more$/, vMore], [/^#\/admin\/more$/, () => go('#/more')],
     [/^#\/admin$/, vAdminHome], [/^#\/admin\/opps$/, vAdminOpps], [/^#\/admin\/opp\/(new|\d+)$/, vAdminOppEdit],
     [/^#\/admin\/roster\/(\d+)$/, vAdminRoster], [/^#\/admin\/approvals$/, vApprovals], [/^#\/admin\/people$/, vPeople],
     [/^#\/admin\/person\/(\d+)$/, vPerson], [/^#\/admin\/import(?:\/([a-z]+))?$/, vImport], [/^#\/admin\/album\/(\d+)$/, vAlbum], [/^#\/admin\/reports$/, vReports], [/^#\/admin\/reports\/build$/, vBuilder],
@@ -179,6 +183,7 @@
       if (S.me && !S.meta && !S.me.must_change) S.meta = await get('/meta');
       S.admin = hash.startsWith('#/admin');
       if (S.admin && !hasAdmin()) return go('#/');
+      if (hash.startsWith('#/admin/approvals')) S.sum = null; // refresh the waiting count
       paintChrome(hash);
       const m = routes.find(([re]) => re.test(hash));
       if (!m) return go('#/');
@@ -198,29 +203,35 @@
     main.innerHTML = '';
     const wrap = document.createElement('div');
     wrap.className = 'login';
-    wrap.innerHTML = `<form class="panel" id="lf" autocomplete="on">
-      <img src="/img/logo-navy.png" alt="Community National Bank">
-      <h1>Community Connection</h1>
+    wrap.innerHTML = `<div class="xlhd"><img class="xlogo" src="/img/logo-white.png" alt="Community National Bank"><h1>Community Connection</h1><p>Volunteer, play and keep up with your CNB team.</p></div>
+      <img class="xlsun" src="/img/sun-white.png" alt="">
+      <form class="panel" id="lf" autocomplete="on">
       <div class="field"><label for="lu">Username</label><input class="input" id="lu" name="username" autocomplete="username" autocapitalize="none" required></div>
-      <div class="field"><label for="lp">Password</label><input class="input" id="lp" name="password" type="password" autocomplete="current-password" required></div>
+      <div class="field"><label for="lp">Password</label><div class="xpw"><input class="input" id="lp" name="password" type="password" autocomplete="current-password" required><button type="button" id="lpShow" aria-label="Show password" aria-pressed="false">${I.eye}</button></div></div>
       <p class="err" id="le" hidden></p>
       <button class="btn red" type="submit">Sign in</button>
-      <p class="forgot" id="forgot">Forgot your password? Ask your Culture Committee lead or an admin to reset it. They can give you a temporary one right away.</p>
+      <details class="xforgot"><summary>Forgot your password?</summary><p id="forgot" style="margin:0">Ask your Culture Committee lead or an admin to reset it. They can give you a temporary one right away.</p></details>
     </form>`;
     main.appendChild(wrap);
     main.style.padding = '0';
+    $('#lpShow').addEventListener('click', e => {
+      const b = e.currentTarget, p = $('#lp'), show = p.type === 'password';
+      p.type = show ? 'text' : 'password';
+      b.setAttribute('aria-pressed', String(show)); b.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
+      b.innerHTML = show ? I.eyeoff : I.eye;
+    });
     get('/public-config').then(c => {
       if (!c.helpdeskEmail) return;
       const subj = encodeURIComponent('Community Connection password reset');
       const body = encodeURIComponent('Hi IT,\n\nPlease reset my Community Connection password.\n\nName:\nBranch:\nUsername (if you know it):\nBest phone number to reach me:\n');
-      $('#forgot').innerHTML = `Forgot your password? Ask your Culture Committee lead or an admin to reset it. They can give you a temporary one right away. If you have work email, you can also <a href="mailto:${esc(c.helpdeskEmail)}?subject=${subj}&body=${body}">email the IT help desk</a>.`;
+      $('#forgot').innerHTML = `Ask your Culture Committee lead or an admin to reset it. They can give you a temporary one right away. If you have work email, you can also <a href="mailto:${esc(c.helpdeskEmail)}?subject=${subj}&body=${body}">email the IT help desk</a>.`;
     }).catch(() => {});
     $('#lf').addEventListener('submit', async e => {
       e.preventDefault();
       try {
         const r = await api('POST', '/login', formData(e.target));
         main.style.padding = '';
-        S.me = null; S.meta = null;
+        S.me = null; S.meta = null; S.sum = null;
         go(r.mustChange ? '#/password' : '#/');
       } catch (err) { showErr($('#le'), err); }
     });
@@ -251,52 +262,58 @@
   // ================= employee =================
   // Home: who you are and what to do next, in that order. One featured game, not the whole library.
   async function vHome() {
-    const [h, g] = await Promise.all([get('/home'), get('/games').catch(() => null)]);
-    const hr = new Date().getHours();
-    const hello = hr < 12 ? 'Good morning' : hr < 17 ? 'Good afternoon' : 'Good evening';
-    const impact = h.marketImpact >= 1000 ? '$' + n1(h.marketImpact / 1000) + 'K' : money(h.marketImpact);
-    main.innerHTML = `
-      <section class="mhero">
-        <div class="eyebrow">#WeAreCommunity</div>
-        <h1>${hello}, ${esc(S.me.first_name)}.</h1>
-        <dl class="mstats">
-          <div><dt>Your hours, ${h.year}</dt><dd>${n1(h.myHours)}</dd></div>
-          <div><dt>${esc(h.market)} hours</dt><dd>${Math.round(h.marketHours).toLocaleString('en-US')}</dd></div>
-          <div title="Community hours × $${h.impactRate} per hour"><dt>${esc(h.market)} impact</dt><dd>${impact}</dd></div>
-        </dl>
-        <div class="mactions"><a class="btn red" href="#/volunteer">${I.heart}Find a way to help</a><a class="btn light" href="#/log">${I.plus}Log hours</a></div>
-      </section>
+    const [h, g, sum] = await Promise.all([get('/home'), get('/games').catch(() => null), hasAdmin() ? get('/admin/summary').catch(() => ({})) : null]);
+    if (sum) S.sum = sum;
+    const nx = h.next;
+    main.innerHTML = band(`<p class="xhello">${helloWord()}, ${esc(S.me.first_name)}</p>
+        <div class="xtally"><strong>${n1(h.myHours)}</strong><span>hours you've given in ${h.year}</span></div>
+        <div class="xhz"></div>
+        <div class="xtwin"><div><b>${Math.round(h.marketHours).toLocaleString('en-US')}</b><small>${esc(h.market)} hours this year</small></div>
+          <div title="Community hours × $${h.impactRate} per hour"><b>${compact(h.marketImpact)}</b><small>Value to our communities</small></div></div>`)
+      + `<div class="xacts"><a class="btn red" href="#/volunteer">${I.heart}Find a way to help</a><a class="btn xout" href="#/log">${I.plus}Log hours</a></div>
       <div id="instSlot">${installCard()}</div>
       ${h.pendingHours ? `<a class="mrow" href="#/activity"><span class="pill warn">Pending</span><span class="grow">${h.pendingHours} hour entr${h.pendingHours > 1 ? 'ies are' : 'y is'} waiting for approval</span>${I.right}</a>` : ''}
-      ${h.next ? `<section><h2 class="mh">Up next</h2><a class="mnext" href="#/opp/${h.next.id}"><div class="cal"><div class="m">${fmtDate(h.next.date, { month: 'short' })}</div><div class="d">${d8(h.next.date).getDate()}</div></div>
-        <div class="grow"><b>${esc(h.next.title)}</b><small>${fmtDate(h.next.date)}, ${fmtT(h.next.start_time)} · ${esc(h.next.location)}</small></div>${I.right}</a></section>` : ''}
-      ${g ? `<section><div class="mhrow"><h2 class="mh">Game of the Week</h2><a class="mlink" href="#/play">All games</a></div>${featuredCard(g, true)}</section>` : ''}
-      <section><div class="mhrow"><h2 class="mh">Explore</h2><a class="mlink" href="#/more">See everything</a></div>
-        <div class="mexplore">${EXPLORE.map(([v, l, ic]) => `<a href="/preview?view=${v}">${I[ic]}<span>${l}</span></a>`).join('')}</div>
-        <p class="mnote">Explore opens the full preview: sample data, nothing is saved.</p></section>`;
+      ${sum ? homeTools(sum) : ''}
+      ${nx ? `<section class="xsec"><div class="xsh"><h2>Your next shift</h2><a href="#/activity">My activity</a></div>
+        <a class="xtk" href="#/opp/${nx.id}">${stub(nx.date)}<div class="xbd"><span class="xorg">${esc(nx.nonprofit || 'Community National Bank')}</span><h3>${esc(nx.title)}</h3>
+          <span class="xmeta">${I.clock}${fmtT(nx.start_time)}${nx.end_time ? ' to ' + fmtT(nx.end_time) : ''}</span><span class="xmeta">${I.pin}${esc(nx.location)}</span>
+          <span class="xtags"><span class="xchip n">${I.check}You're signed up</span></span></div></a></section>` : ''}
+      ${g ? `<section class="xsec"><div class="xsh"><h2>Game of the week</h2><a href="#/play">All games</a></div>${gameStrip(g)}</section>` : ''}
+      <section class="xsec"><div class="xsh"><h2>Explore</h2><a href="#/more">See everything</a></div>
+        <div class="xgrid4">${EXPLORE.map(([v, l, icn]) => `<a href="/preview?view=${v}">${I[icn]}<span>${l}</span></a>`).join('')}</div>
+        <p class="xnote">Explore opens the full preview: sample data, nothing is saved.</p></section>`;
   }
-  const EXPLORE = [['events', 'Events and tickets', 'ticket'], ['training', 'Training', 'book'], ['rewards', 'Rewards', 'gift'], ['gallery', 'Photos', 'camera'], ['leaders', 'Leaderboard', 'trophy']];
+  const EXPLORE = [['events', 'Events', 'ticket'], ['training', 'Training', 'book'], ['rewards', 'Rewards', 'gift'], ['gallery', 'Photos', 'camera']];
+  function gameStrip(g) {
+    const f = g.games.find(x => x.key === g.featured); if (!f) return '';
+    const best = g.mine[f.key];
+    return `<div class="xgame">${gameArt(f.key)}<div><b>${esc(f.title)}</b><small>${best ? `Your best this week: ${best.best}` : `About ${f.minutes} min`}</small>
+      <a class="btn red sm" href="#/play/${f.key}">${I.play}${best ? 'Play again' : 'Play now'}</a></div></div>`;
+  }
 
   // ================= games =================
   const GART = { quiz: '?', scramble: '<span>A</span><span>B</span><span>C</span>', match: '<i></i><i></i>',
     sunrush: '<b class="gsun"></b>', stack: '<i></i><i></i><i></i>', scam: '<span class="gx">✕</span><span class="gok">✓</span>', wordhunt: '<span>W</span><span class="hl">O</span><span>R</span><span>D</span>' };
   const gameArt = key => `<div class="gart gart-${key}" aria-hidden="true">${GART[key] || ''}</div>`;
   const weekLabel = ([a, b]) => `${fmtDate(a, { month: 'short', day: 'numeric' })} – ${fmtDate(b, { month: 'short', day: 'numeric' })}`;
-  function featuredCard(g, withNext) {
-    const f = g.games.find(x => x.key === g.featured); const nx = g.games.find(x => x.key === g.next);
+  function featuredCard(g) {
+    const f = g.games.find(x => x.key === g.featured);
     const best = g.mine[f.key];
-    return `<article class="gfeat">${gameArt(f.key)}<div class="gfbody"><div class="eyebrow">Featured · ${weekLabel(g.range)}</div><h3>${esc(f.title)}</h3><p>${esc(f.blurb)}</p>
-      <div class="btnrow"><a class="btn red" href="#/play/${f.key}">${I.play}${best ? 'Play again' : 'Play now'}</a><span class="muted">${best ? `Your best: <b>${best.best}</b>` : `About ${f.minutes} min`}</span></div></div></article>
-      ${withNext && nx ? `<a class="mrow" href="#/play/${nx.key}">${gameArt(nx.key)}<span class="grow"><b>Quick play: ${esc(nx.title)}</b><small>${esc(nx.blurb)}</small></span>${I.right}</a>` : ''}`;
+    const rank = g.board.findIndex(b => b.me) + 1;
+    const ord = n => n + (['th', 'st', 'nd', 'rd'][(n % 100 > 10 && n % 100 < 14) ? 0 : n % 10] || 'th');
+    return `<article class="xfeat">${gameArt(f.key)}<div class="xfb"><small>Game of the week, ${weekLabel(g.range).replace(' – ', ' to ')}</small><h3>${esc(f.title)}</h3><p style="margin:0 0 12px;color:#dfe3f2">${esc(f.blurb)}</p>
+      <div class="xfr"><a class="btn red" href="#/play/${f.key}">${I.play}${best ? 'Play again' : 'Play now'}</a>
+      ${best ? `<div class="xbest"><b>${best.best}</b>your best</div>` : `<div class="xbest"><b>${f.minutes} min</b>to play</div>`}${rank ? `<div class="xbest"><b>${ord(rank)}</b>this week</div>` : ''}</div></div></article>`;
   }
   async function vPlay() {
     const g = await get('/games');
-    main.innerHTML = `<header class="phead"><h1>Play</h1><p class="muted">A new Game of the Week every Monday. Scores are just for bragging rights.</p></header>
-      ${featuredCard(g, false)}
-      ${g.board.length ? `<section class="panel"><h2>Top scores this week</h2><ol class="board">${g.board.map(b => `<li ${b.me ? 'class="me"' : ''}><span>${esc(b.name)}${b.me ? ' (you)' : ''}</span><b>${b.score}</b></li>`).join('')}</ol></section>` : ''}
-      <section><h2 class="mh">Game library</h2><div class="glib">${g.games.map(x => `<a class="gcardlink" href="#/play/${x.key}">${gameArt(x.key)}<div>${x.key === g.featured ? '<span class="pill red">This week</span>' : ''}<b>${esc(x.title)}</b><small>${esc(x.blurb)}</small>${g.mine[x.key] ? `<small class="best">Your best this week: ${g.mine[x.key].best}</small>` : ''}</div></a>`).join('')}</div></section>
-      <section><h2 class="mh">More games <span class="pill">Preview</span></h2><div class="mlist">${g.preview.map(x => `<a href="/preview?view=${x.view}"><span class="grow"><b>${esc(x.title)}</b><small>${esc(x.blurb)}</small></span>${I.right}</a>`).join('')}</div>
-      <p class="mnote">Preview games use sample data and don't save scores yet.</p></section>`;
+    main.innerHTML = band(`<h1>Play</h1><p>A new game every Monday. Scores are just for bragging rights.</p>`)
+      + featuredCard(g)
+      + (g.board.length ? `<section class="xsec"><div class="xsh"><h2>This week's top ${g.board.length === 1 ? 'score' : g.board.length}</h2></div><div class="xlist xboard"><ol>${g.board.map((b, i) => `<li ${b.me ? 'class="me"' : ''}><span class="xrk">${i + 1}</span>${b.me ? 'You' : esc(b.name)}<span class="xsc">${b.score}</span></li>`).join('')}</ol></div></section>` : '')
+      + `<section class="xsec"><div class="xsh"><h2>Game library</h2></div><div class="xlist">${g.games.map(x => `<a href="#/play/${x.key}">${gameArt(x.key)}<span class="xtx"><b>${esc(x.title)}${x.key === g.featured ? ' <span class="xchip ro" style="margin-left:4px">This week</span>' : ''}</b><small>${esc(x.blurb)}</small>${g.mine[x.key] ? `<small>Your best this week: ${g.mine[x.key].best}</small>` : ''}</span>${chev()}</a>`).join('')}</div></section>`
+      + (g.preview.length ? `<section class="xsec"><div class="xlist"><details><summary><span class="xtx"><b>${g.preview.length} more game${g.preview.length > 1 ? 's' : ''} on the way</b><small>${g.preview.map(x => esc(x.title)).join(', ')}</small></span><span class="xtag">Preview</span>${chev()}</summary>
+        ${g.preview.map(x => `<a href="/preview?view=${x.view}"><span class="xtx"><b>${esc(x.title)}</b><small>${esc(x.blurb)}</small></span>${chev()}</a>`).join('')}</details></div>
+        <p class="xnote">Preview games use sample data and don't save scores yet.</p></section>` : '');
   }
   async function vGame(key) {
     const g = await get('/games');
@@ -317,62 +334,63 @@
   // ================= more =================
   // Every module in one place, grouped. Items not yet live open the full preview (sample data).
   function vMore() {
-    const row = ([href, label, sub, ic, tag]) => `<a href="${href}">${I[ic] || ''}<span class="grow"><b>${esc(label)}</b>${sub ? `<small>${esc(sub)}</small>` : ''}</span>${tag ? `<span class="pill">${tag}</span>` : ''}${I.right}</a>`;
-    const group = (title, rows) => rows.length ? `<section><h2 class="mh">${title}</h2><div class="mlist">${rows.map(row).join('')}</div></section>` : '';
-    const pv = (v, l, sub, ic, admin) => [`/preview?view=${v}${admin ? '&admin=1' : ''}`, l, sub, ic, 'Preview'];
-    const me = `<a class="meprof" href="#/profile"><span class="avatar">${S.me.has_photo ? `<img class="avimg" alt="" src="/api/people/${S.me.id}/photo">` : esc((S.me.first_name[0] + S.me.last_name[0]).toUpperCase())}</span><span class="grow"><b>${esc(S.me.first_name + ' ' + S.me.last_name)}</b><small>${esc(S.me.market)}${S.me.branch ? ' · ' + esc(S.me.branch) : ''}</small></span>${I.right}</a>`;
-    const sw = hasAdmin() ? `<button class="mswitch" id="mSwitch">${I.lock}<span class="grow"><b>${S.admin ? 'Back to employee view' : 'Admin view'}</b><small>${S.admin ? 'What every employee sees' : 'Committee and admin tools. Only people with access see this.'}</small></span>${I.right}</button>` : '';
-    const inst = canInstall() ? `<button class="mswitch light" data-install>${I.download}<span class="grow"><b>Install the app</b><small>Add Community Connection to your home screen</small></span>${I.right}</button>` : '';
-    let body;
-    if (S.admin) {
-      const t = [
-        ['opps.create', '#/admin/opp/new', 'New opportunity or event', '', 'plus'], ['rosters.view', '#/admin/opps', 'Events and sign-ups', 'Rosters, exports, kiosk', 'list'],
-        ['hours.approve', '#/admin/approvals', 'Approvals', 'Hours and profile changes', 'check'], ['people.view', '#/admin/people', 'People', 'Profiles, sign-ins, resets', 'user'],
-        ['accounts.reset', '#/admin/people', 'Password resets', '', 'user'], ['data.import', '#/admin/import', 'Data imports', 'Roster, past hours, photos, sample data', 'people'], ['photos.manage', '#/admin/import/photos', 'Event photos', 'Upload albums by event', 'star'],
-        ['reports.hours', '#/admin/reports', 'Reports', 'Participation, hours, impact, CRA', 'chart'], ['reports.hours', '#/admin/reports/build', 'Report builder', 'Any period, group, filter', 'chart'],
-        ['settings.edit', '#/admin/settings', 'Settings and audit log', 'Impact rate, Game of the Week, help desk', 'star']
-      ].filter(x => can(x[0])); const seen = new Set();
-      body = group('Admin tools', t.filter(x => !seen.has(x[2]) && seen.add(x[2])).map(x => x.slice(1)))
-        + group('Coming next (preview)', [pv('dash', 'Dashboard and TV mode', '', 'chart', 1), pv('tickets', 'Ticketed events', 'Tiers and auto-release', 'ticket', 1), pv('raffle', 'Raffles and live drawing', '', 'gift', 1),
-          pv('storeadmin', 'Rewards store back office', '', 'gift', 1), pv('tradmin', 'Training admin', '', 'book', 1), pv('gadmin', 'Games admin', '', 'game', 1),
-          pv('galadmin', 'Photo approvals', '', 'camera', 1), pv('swagadmin', 'Swag back office', '', 'shirt', 1), pv('donations', 'Donations', '', 'heart', 1),
-          pv('cc', 'Culture Committee hub', 'Meetings, budgets, report cards', 'people', 1), pv('notify', 'Notifications', '', 'bell', 1), pv('roles', 'Roles and access', '', 'lock', 1)]);
-    } else {
-      body = group('Volunteer', [['#/volunteer', 'Find opportunities', 'Sign up for shifts in your market or any market', 'heart'], ['#/log', 'Log outside volunteering', 'Get credit for hours on your own', 'plus'],
-          ['#/activity', 'My activity', 'Sign-ups, waitlists and hours', 'cal'], ['#/resume', 'Volunteer résumé', 'Your hours and board seats in one page', 'list']])
-        + group('Play and grow', [['#/play', 'Games', 'Game of the Week and the game library', 'game'], pv('training', 'Training', 'Product of the Month', 'book'), pv('rewards', 'Rewards store', 'Spend your points', 'gift'), pv('leaders', 'Leaderboard and badges', '', 'trophy')])
-        + group('Community', [pv('events', 'Events and tickets', 'CNB events and ticketed seats', 'ticket'), pv('gallery', 'Photo gallery', '2026 event albums', 'camera'),
-          pv('inbox', 'Notifications', 'Reminders and news', 'bell'), pv('cc', 'Culture Committee hub', '', 'people'), ...(S.me.officer ? [pv('swag', 'Marketing swag', 'Order giveaways for your branch', 'shirt')] : [])]);
-    }
-    // Only people with Team Hub access see this link; the server checks again when they open it.
-    const hubLink = S.hub ? `<a class="mswitch light" href="/hub/">${I.chart || ''}<span class="grow"><b>Team Hub</b><small>Private Product and Marketing workspace. Same sign-in.</small></span>${I.right}</a>` : '';
-    main.innerHTML = `<header class="phead"><h1>More</h1></header>${me}${sw}${hubLink}${inst}${body}
-      ${group('Account', [['#/profile', 'Profile and preferences', 'Contact, shirt size, privacy', 'user'], ['#/password', 'Change password', '', 'lock']])}
-      <button class="btn ghost wide" id="mOut">${I.out}Sign out</button>
-      <p class="mnote">"Preview" items open the full preview: sample data, nothing is saved.</p>`;
-    if ($('#mSwitch')) $('#mSwitch').addEventListener('click', () => go(S.admin ? '#/' : '#/admin'));
+    const row = ([href, label, , icn, tag]) => `<a href="${href}">${ic(icn)}<span class="xtx"><b>${esc(label)}</b></span>${tag ? `<span class="xtag">${tag}</span>` : ''}${chev()}</a>`;
+    const group = (title, rows) => rows.length ? `<section class="xsec"><div class="xgrp">${title}</div><div class="xlist">${rows.map(row).join('')}</div></section>` : '';
+    const pv = (v, l, sub, icn, admin) => [`/preview?view=${v}${admin ? '&admin=1' : ''}`, l, sub, icn, 'Preview'];
+    const av = S.me.has_photo ? `<img class="avimg" alt="" src="/api/people/${S.me.id}/photo">` : esc((S.me.first_name[0] + S.me.last_name[0]).toUpperCase());
+    const tiles = [
+      hasAdmin() ? `<a class="nv" href="#/admin">${I.grid}Your tools${waitingTotal() ? ` <span class="xbdg" style="position:static;margin-left:auto">${waitingTotal()}</span>` : ''}</a>` : '',
+      S.hub ? `<a href="/hub/">${I.chart}Team Hub</a>` : ''  // Only people with Team Hub access see this; the server checks again.
+    ].join('');
+    const inst = canInstall() ? `<div class="xlist"><button data-install>${ic('download')}<span class="xtx"><b>Install the app</b><small>Add Community Connection to your home screen</small></span>${chev()}</button></div>` : '';
+    const body = group('Volunteer', [['#/volunteer', 'Find opportunities', '', 'heart'], ['#/log', 'Log outside volunteering', '', 'plus'], ['#/activity', 'My activity', '', 'cal'], ['#/resume', 'Volunteer résumé', '', 'doc']])
+      + group('Play and learn', [['#/play', 'Games', '', 'game'], pv('training', 'Training', '', 'book'), pv('rewards', 'Rewards store', '', 'gift'), pv('leaders', 'Leaderboard and badges', '', 'trophy')])
+      + group('Community', [pv('events', 'Events and tickets', '', 'ticket'), pv('gallery', 'Photo gallery', '', 'camera'),
+        pv('inbox', 'Notifications', '', 'bell'), pv('cc', 'Culture Committee hub', '', 'people'), ...(S.me.officer ? [pv('swag', 'Marketing swag', '', 'shirt')] : [])]);
+    main.innerHTML = band(`<div class="xprof"><span class="avatar">${av}</span><div><b>${esc(S.me.first_name + ' ' + S.me.last_name)}</b><small>${esc(S.me.market)}${S.me.branch ? ', ' + esc(S.me.branch) : ''}</small></div></div>
+        <a class="btn sm xghost" href="#/profile">Edit profile</a>`)
+      + (tiles ? `<div class="xduo">${tiles}</div>` : '') + inst + body
+      + `<section class="xsec"><div class="xgrp">Account</div><div class="xlist"><a href="#/password">${ic('key')}<span class="xtx"><b>Change password</b></span>${chev()}</a>
+        <button class="xred" id="mOut">${ic('out')}<span class="xtx"><b>Sign out</b></span></button></div></section>
+      <p class="xnote">"Preview" items open the full preview: sample data, nothing is saved.</p>`;
     $('#mOut').addEventListener('click', signOut);
   }
-  async function signOut() { await api('POST', '/logout').catch(() => {}); S.me = null; S.meta = null; S.checkinShown = false; go('#/login'); }
+  async function signOut() { await api('POST', '/logout').catch(() => {}); S.me = null; S.meta = null; S.sum = null; S.checkinShown = false; go('#/login'); }
 
   function oppCard(o) {
     const left = o.cap - o.filled;
-    return `<a class="card" href="#/opp/${o.id}">
-      <div class="datebox"><div class="cal"><div class="m">${fmtDate(o.first_date, { month: 'short' })}</div><div class="d">${d8(o.first_date).getDate()}</div></div>
-        <div style="min-width:0"><div class="eyebrow">${esc(o.nonprofit || 'Community National Bank')}</div><h3>${esc(o.title)}</h3>
-        ${o.otype !== 'community' ? `<span class="pill ${o.otype === 'social' ? 'warn' : ''}">${OT[o.otype]}</span>` : ''}</div></div>
-      <div class="body"><div class="meta">${I.cal}${fmtDate(o.first_date)}${o.last_date !== o.first_date ? ' – ' + fmtDate(o.last_date) : ''}</div>
-        <div class="meta">${I.pin}<span><b style="font-weight:600">${esc(o.location)}</b>${o.address ? '<br>' + esc(o.address) : ''}</span></div></div>
-      <div class="foot">${o.mine ? '<span class="pill ok">You\'re signed up</span>' : ''}${o.cra ? '<span class="pill">CRA</span>' : ''}<span class="spots">${left > 0 ? `${left} spot${left === 1 ? '' : 's'} left` : 'Full'}</span></div>
-    </a>`;
+    const d = o.next_date || o.first_date;
+    const when = o.next_start ? `${fmtT(o.next_start)}${o.next_end ? ' to ' + fmtT(o.next_end) : ''}${o.nshifts > 1 ? `, ${o.nshifts} shifts` : ''}` : fmtDate(d);
+    const pct = o.cap ? Math.min(100, Math.round((o.filled / o.cap) * 100)) : 0;
+    const tags = [o.mine ? `<span class="xchip n">${I.check}You're signed up</span>` : '', o.otype !== 'community' ? `<span class="xchip">${OT[o.otype]}</span>` : '', o.cra ? '<span class="xchip">CRA</span>' : ''].join('');
+    return `<a class="xtk" href="#/opp/${o.id}">${stub(d)}<div class="xbd"><span class="xorg">${esc(o.nonprofit || 'Community National Bank')}</span><h3>${esc(o.title)}</h3>
+      <span class="xmeta">${I.clock}${when}</span><span class="xmeta">${I.pin}<span>${esc(o.location)}${o.address ? ', ' + esc(o.address.split(',')[0]) : ''}</span></span>
+      ${tags ? `<span class="xtags">${tags}</span>` : ''}
+      ${o.cap ? `<span class="xcap ${left > 0 ? '' : 'full'}"><span class="xtr"><i style="width:${pct}%"></i></span>${left > 0 ? `${left} of ${o.cap} spots left` : 'Full, join the waitlist'}</span>` : ''}</div></a>`;
+  }
+  // Groups upcoming opportunities as This week, Next week, then by month.
+  function weekGroups(opps) {
+    const t = d8(S.meta.today); const mon = new Date(t); mon.setDate(t.getDate() - ((t.getDay() + 6) % 7));
+    const nextMon = new Date(mon); nextMon.setDate(mon.getDate() + 7); const after = new Date(mon); after.setDate(mon.getDate() + 14);
+    const label = o => { const d = d8(o.next_date || o.first_date); return d < nextMon ? 'This week' : d < after ? 'Next week' : (d.getMonth() === t.getMonth() && d.getFullYear() === t.getFullYear() ? 'Later this month' : d.toLocaleDateString('en-US', { month: 'long', year: d.getFullYear() === t.getFullYear() ? undefined : 'numeric' })); };
+    const out = [];
+    for (const o of opps) { const l = label(o); if (!out.length || out[out.length - 1][0] !== l) out.push([l, []]); out[out.length - 1][1].push(o); }
+    return out;
   }
   async function vVolunteer() {
     const all = sessionStorage.getItem('cc_all') === '1';
     const r = await get('/opps' + (all ? '?market=all' : ''));
-    main.innerHTML = `<section class="hero"><div><div class="eyebrow" style="color:#fff">#WeAreCommunity</div><h1>Show up for the place <em class="uline">we call home.</em></h1><p>Pick an opportunity, choose one or more shifts, and you're on the roster.</p></div></section>
-      <div class="toolbar"><button class="chip" aria-pressed="${!all}" data-all="0">${esc(S.me.market)}</button><button class="chip" aria-pressed="${all}" data-all="1">View all markets</button></div>
-      ${r.opps.length ? `<div class="grid">${r.opps.map(oppCard).join('')}</div>` : '<div class="empty panel">No upcoming opportunities right now. Check back soon.</div>'}`;
+    const opps = r.opps.slice().sort((a, b) => String(a.next_date || a.first_date).localeCompare(String(b.next_date || b.first_date)));
+    const list = q => {
+      const f = q ? opps.filter(o => [o.title, o.nonprofit, o.location, o.address].join(' ').toLowerCase().includes(q)) : opps;
+      if (!f.length) return `<div class="empty panel">${q ? 'Nothing matches that search. Try a nonprofit name or a city.' : 'No upcoming opportunities right now. Check back soon.'}</div>`;
+      return weekGroups(f).map(([l, os]) => `<div class="xgrp">${l}</div><div class="xtks">${os.map(oppCard).join('')}</div>`).join('');
+    };
+    main.innerHTML = band(`<h1>Volunteer</h1><label class="xsrch">${I.search}<input type="search" id="oq" placeholder="Search nonprofits or events" aria-label="Search nonprofits or events" autocomplete="off"></label>`)
+      + `<div class="xseg" role="group" aria-label="Which markets"><button aria-pressed="${!all}" data-all="0">${esc(S.me.market)}</button><button aria-pressed="${all}" data-all="1">All markets</button></div>
+      <div class="xsec" id="olist">${list('')}</div>`;
     main.querySelectorAll('[data-all]').forEach(b => b.addEventListener('click', () => { sessionStorage.setItem('cc_all', b.dataset.all); vVolunteer(); }));
+    $('#oq').addEventListener('input', e => { $('#olist').innerHTML = list(e.target.value.trim().toLowerCase()); });
   }
 
   async function vOpp(id) {
@@ -440,19 +458,33 @@
 
   async function vActivity() {
     const { upcoming, hours, waiting = [] } = await get('/activity');
-    const tot = hours.filter(h => h.status === 'approved').reduce((a, h) => a + h.minutes, 0);
-    main.innerHTML = `<h1>My activity</h1>
-      <div class="panel"><h2>Coming up</h2>${upcoming.length ? `<div class="list">${upcoming.map(u => `<div class="row"><div class="cal"><div class="m">${fmtDate(u.date, { month: 'short' })}</div><div class="d">${d8(u.date).getDate()}</div></div>
-        <div class="grow"><div class="eyebrow">${esc(u.nonprofit || 'Community National Bank')}</div><h3><a href="#/opp/${u.opp_id}">${esc(u.title)}</a></h3><small class="muted">${fmtDate(u.date)}, ${fmtT(u.start)} – ${fmtT(u.end)} · ${esc(u.location)}${u.shirt_size ? ' · Shirt ' + esc(u.shirt_size) : ''}${u.guests && u.guests.length ? ' · With ' + u.guests.map(g => esc(g.name)).join(', ') : ''}</small>${u.from_waitlist ? '<br><span class="pill ok">You\'re in! Moved up from the waitlist</span>' : ''}</div>
-        <button class="btn sm ghost" data-cancel="${u.signup_id}">Cancel</button></div>`).join('')}</div>` : '<p class="muted">Nothing on your calendar. <a href="#/volunteer">Find a way to help</a>.</p>'}</div>
-      ${waiting.length ? `<div class="panel"><h2>Waitlist</h2><p class="muted" style="margin:0">First come, first served. If a spot opens, you move up automatically.</p><div class="list">${waiting.map(w => `<div class="row"><div class="cal"><div class="m">${fmtDate(w.date, { month: 'short' })}</div><div class="d">${d8(w.date).getDate()}</div></div>
-        <div class="grow"><h3><a href="#/opp/${w.opp_id}">${esc(w.title)}</a></h3><small class="muted">${fmtDate(w.date)}, ${fmtT(w.start)} – ${fmtT(w.end)} · ${esc(w.location)}</small><br><span class="pill warn">#${w.place} in line</span></div>
-        <button class="btn sm ghost" data-leave="${w.wait_id}">Leave</button></div>`).join('')}</div></div>` : ''}
-      <div class="panel"><div class="btnrow" style="justify-content:space-between"><h2>Your hours</h2><div class="btnrow"><a class="btn sm ghost" href="#/resume">Volunteer résumé</a><a class="btn sm red" href="#/log">Log hours</a></div></div>
-        <p class="muted" style="margin:0">${hrs(tot)} approved hours all time.</p>
-        ${hours.length ? `<div class="tablewrap"><table class="stbl tight"><thead><tr><th>Date</th><th>What</th><th class="num">Hours</th><th>Status</th></tr></thead><tbody>
-        ${hours.map(h => `<tr><td>${fmtDate(h.date, { month: 'short', day: 'numeric', year: 'numeric' })}</td><td>${esc(h.what || '')}${h.decision_note ? `<br><small class="muted">${esc(h.decision_note)}</small>` : ''}</td><td class="num">${hrs(h.minutes)}</td><td>${STATUS[h.status]}</td></tr>`).join('')}
-        </tbody></table></div>` : ''}</div>`;
+    const year = S.meta.today.slice(0, 4);
+    const ok = hours.filter(h => h.status === 'approved');
+    const yr = ok.filter(h => String(h.date).startsWith(year));
+    const tot = yr.reduce((a, h) => a + h.minutes, 0);
+    const months = Array.from({ length: 12 }, (_, i) => yr.filter(h => Number(String(h.date).slice(5, 7)) === i + 1).reduce((a, h) => a + h.minutes, 0) / 60);
+    const peak = Math.max(1, ...months);
+    const items = [...upcoming.map(u => ({ ...u, k: 'up' })), ...waiting.map(w => ({ ...w, k: 'wait' }))].sort((a, b) => String(a.date + a.start).localeCompare(String(b.date + b.start)));
+    const LIMIT = 8;
+    const hrow = h => `<div><span class="xtx"><b>${esc(h.what || 'Volunteering')}</b><small>${fmtDate(h.date, { month: 'short', day: 'numeric', year: 'numeric' })}, ${hrs(h.minutes)} hrs${h.decision_note ? ' · ' + esc(h.decision_note) : ''}</small></span>
+      ${h.status === 'approved' ? '<span class="xchip n">Approved</span>' : h.status === 'pending' ? `<span class="xchip">${I.clock}In review</span>` : '<span class="xchip ro">Not approved</span>'}</div>`;
+    main.innerHTML = band(`<h1>My activity</h1>
+        <div class="xtally" style="margin-top:8px"><strong style="font-size:3.4rem">${hrs(tot)}</strong><span>approved hours in ${year}</span></div>
+        <div class="xbars" role="img" aria-label="Approved hours by month in ${year}">${months.map((m, i) => `<div><i class="${m ? '' : 'z'}" style="height:${m ? Math.max(4, m / peak * 64) : 2}px"></i><span>${'JFMAMJJASOND'[i]}</span></div>`).join('')}</div>`)
+      + `<div class="xacts"><a class="btn red" href="#/log">${I.plus}Log hours</a><a class="btn xout" href="#/resume">${I.doc}Volunteer résumé</a></div>
+      <section class="xsec"><div class="xsh"><h2>Coming up</h2></div>
+        ${items.length ? `<div class="xtl">${items.map(u => `<div class="xit"><b><a href="#/opp/${u.opp_id}">${esc(u.title)}</a></b>
+          <span class="xmeta">${I.cal}${fmtDate(u.date)}, ${fmtT(u.start)} to ${fmtT(u.end)}</span><span class="xmeta">${I.pin}${esc(u.location)}</span>
+          ${u.k === 'up' && (u.shirt_size || (u.guests && u.guests.length)) ? `<small class="muted">${u.shirt_size ? 'Shirt ' + esc(u.shirt_size) : ''}${u.shirt_size && u.guests && u.guests.length ? ', ' : ''}${u.guests && u.guests.length ? 'with ' + u.guests.map(g => esc(g.name)).join(', ') : ''}</small>` : ''}
+          <div class="xrow">${u.k === 'up' ? `<span class="xchip n">${I.check}${u.from_waitlist ? "You're in, moved up from the waitlist" : 'Signed up'}</span><button class="btn sm ghost" data-cancel="${u.signup_id}">Cancel</button>`
+            : `<span class="xchip ro">Waitlist, #${u.place} in line</span><button class="btn sm ghost" data-leave="${u.wait_id}">Leave</button>`}</div></div>`).join('')}</div>
+          ${waiting.length ? '<p class="xnote">Waitlists are first come, first served. If a spot opens, you move up automatically.</p>' : ''}`
+        : `<div class="xlist"><a href="#/volunteer">${ic('heart')}<span class="xtx"><b>Nothing on your calendar yet</b><small>Find a way to help in your market</small></span>${chev()}</a></div>`}</section>
+      <section class="xsec"><div class="xsh"><h2>Recent hours</h2></div>
+        ${hours.length ? `<div class="xlist" id="hlist">${hours.slice(0, LIMIT).map(hrow).join('')}</div>${hours.length > LIMIT ? `<button class="btn ghost" id="hall">Show all ${hours.length}</button>` : ''}
+          <p class="xnote">${hrs(ok.reduce((a, h) => a + h.minutes, 0))} approved hours all time.</p>`
+        : `<div class="xlist"><a href="#/log">${ic('plus')}<span class="xtx"><b>No hours yet</b><small>Volunteered on your own? Log it for credit.</small></span>${chev()}</a></div>`}</section>`;
+    if ($('#hall')) $('#hall').addEventListener('click', e => { $('#hlist').innerHTML = hours.map(hrow).join(''); e.currentTarget.remove(); });
     main.querySelectorAll('[data-cancel]').forEach(b => b.addEventListener('click', async () => {
       if (!await ask('Cancel this shift?')) return;
       try { await api('DELETE', '/signups/' + b.dataset.cancel); toast('Shift canceled.'); vActivity(); } catch (err) { toast(err.message); }
@@ -631,25 +663,54 @@
     if (startWithForm) form(); else facts();
   }
 
-  // ================= admin =================
-  function vAdminHome() {
-    const tiles = [
-      ['opps.create', '#/admin/opp/new', I.plus, 'New opportunity or event', can('opps.createVolunteer') ? 'Volunteer opportunities and CNB events' : 'CNB and off-the-clock events'],
-      ['rosters.view', '#/admin/opps', I.list, 'Opportunities and sign-ups', 'See who signed up, export rosters'],
-      ['kiosk.run', '#/admin/opps', I.check, 'Open the kiosk', 'Check-in on an iPad at an event'],
-      ['hours.approve', '#/admin/approvals', I.check, 'Approve hours', 'Self-logged volunteering waiting for review'],
-      ['people.edit', '#/admin/approvals', I.people, 'Profile changes', 'Employee corrections to branch, department or manager'],
-      ['people.view', '#/admin/people', I.user, 'People', 'Profiles, sign-ins and password resets'],
-      ['accounts.reset', '#/admin/people', I.user, 'Reset a password', 'Find an employee and give them a temporary password'],
-      ['data.import', '#/admin/import', I.people, 'Data imports', 'Employee profiles, past events and hours, photos, sample data'],
-      ['photos.manage', '#/admin/import/photos', I.star, 'Event photos', 'Bulk upload albums by event'],
-      ['reports.hours', '#/admin/reports', I.chart, 'Reports', 'Participation, hours, impact and CRA'],
-      ['reports.hours', '#/admin/reports/build', I.chart, 'Report builder', 'Run your own report: any period, group, filter, top N'],
-      ['settings.edit', '#/admin/settings', I.star, 'Settings and audit log', 'Impact rate, who did what']
-    ].filter(t => can(t[0]));
+  // ================= your tools (role-based, no separate admin view) =================
+  // Everyone uses the same app. People with a role see the tools their permissions allow, on Home and under Your tools.
+  function myTools() {
     const seen = new Set();
-    main.innerHTML = `<h1>Admin</h1><p class="muted" style="margin:0">Signed in as ${esc(S.me.first_name)} · ${roles().map(r => ROLE[r]).join(', ')}${roles().includes('mkta') && !roles().includes('admin') ? ` · ${esc(S.me.market)} only` : ''}</p>
-      <div class="kgrid">${tiles.filter(t => !seen.has(t[3]) && seen.add(t[3])).map(t => `<a class="ktile" href="${t[1]}">${t[2]}<b>${t[3]}</b><small class="muted">${t[4]}</small></a>`).join('')}</div>`;
+    return [
+      ['opps.create', '#/admin/opp/new', 'plus', can('opps.createVolunteer') ? 'New opportunity or event' : 'New event'],
+      ['rosters.view', '#/admin/opps', 'list', 'Events and sign-ups'],
+      ['kiosk.run', '#/admin/opps', 'ipad', 'Open the kiosk'],
+      ['hours.approve', '#/admin/approvals', 'check', 'Approve hours'],
+      ['people.edit', '#/admin/approvals', 'people', 'Profile changes'],
+      ['people.view', '#/admin/people', 'user', 'People'],
+      ['accounts.reset', '#/admin/people', 'key', 'Reset a password'],
+      ['data.import', '#/admin/import', 'up', 'Data imports'],
+      ['photos.manage', '#/admin/import/photos', 'camera', 'Event photos'],
+      ['reports.hours', '#/admin/reports', 'chart', 'Reports'],
+      ['reports.hours', '#/admin/reports/build', 'doc', 'Report builder'],
+      ['settings.edit', '#/admin/settings', 'gear', 'Settings and audit log']
+    ].filter(t => can(t[0]) && !seen.has(t[3]) && seen.add(t[3]));
+  }
+  const NEED = [['hours', 'Hours to approve'], ['profiles', 'Profile changes'], ['seats', 'Board seats']];
+  const waitingTotal = () => (S.sum ? NEED.reduce((a, [k]) => a + (S.sum[k] || 0), 0) : 0);
+  const needTiles = sum => { const n = NEED.filter(([k]) => sum[k] != null); return n.length ? `<div class="xneed">${n.map(([k, l]) => `<a href="#/admin/approvals" class="${sum[k] ? '' : 'zero'}"><b>${sum[k]}</b><small>${l}</small></a>`).join('')}</div>` : ''; };
+  // Home section for people with a role: what's waiting, then their first few tools.
+  function homeTools(sum) {
+    if (!hasAdmin()) return '';
+    const t = myTools(); if (!t.length) return '';
+    const waiting = NEED.some(([k]) => sum[k]);
+    return `<section class="xsec"><div class="xsh"><h2>Your tools</h2>${t.length > 4 ? `<a href="#/admin">All ${t.length} tools</a>` : ''}</div>
+      ${waiting ? needTiles(sum) : ''}
+      <div class="xtools">${t.slice(0, 4).map(x => `<a href="${x[1]}">${I[x[2]]}${x[3]}</a>`).join('')}</div></section>`;
+  }
+  async function vAdminHome() {
+    const sum = await get('/admin/summary').catch(() => ({}));
+    S.sum = sum; paintChrome(location.hash);
+    const t = myTools();
+    const first = t[0] && t[0][0] === 'opps.create' ? t.shift() : null;
+    const scope = roles().includes('mkta') && !roles().includes('admin') ? ` You manage ${esc(S.me.market)}.` : '';
+    const pv = (v, l, icn) => `<a href="/preview?view=${v}&admin=1">${ic(icn)}<span class="xtx"><b>${l}</b></span>${chev()}</a>`;
+    main.innerHTML = band(`<h1>Your tools</h1><p>${roles().map(r => ROLE[r]).join(', ')}.${scope}</p>
+        ${sum.month ? `<div class="xstrip"><div><b>${n1(sum.month.hours)}</b><small>hours in ${new Date().toLocaleDateString('en-US', { month: 'long' })}</small></div><div><b>${sum.month.volunteers}</b><small>volunteers this month</small></div><div><b>${sum.participation}%</b><small>participation in ${S.meta.today.slice(0, 4)}</small></div></div>` : ''}`)
+      + (NEED.some(([k]) => sum[k] != null) ? `<section class="xsec"><div class="xsh"><h2>Waiting on you</h2></div>${needTiles(sum)}</section>` : '')
+      + (first ? `<a class="btn red xwide" href="${first[1]}">${I.plus}${first[3]}</a>` : '')
+      + `<div class="xtools">${t.map(x => `<a href="${x[1]}">${I[x[2]]}${x[3]}</a>`).join('')}</div>`
+      + (roles().includes('admin') ? `<section class="xsec"><div class="xlist"><details><summary><span class="xtx"><b>Coming next</b><small>Dashboard, tickets, raffles, store, training and more</small></span><span class="xtag">Preview</span>${chev()}</summary>
+          ${pv('dash', 'Dashboard and TV mode', 'chart')}${pv('tickets', 'Ticketed events', 'ticket')}${pv('raffle', 'Raffles and live drawing', 'gift')}${pv('storeadmin', 'Rewards store back office', 'gift')}
+          ${pv('tradmin', 'Training admin', 'book')}${pv('gadmin', 'Games admin', 'game')}${pv('galadmin', 'Photo approvals', 'camera')}${pv('swagadmin', 'Swag back office', 'shirt')}
+          ${pv('donations', 'Donations', 'heart')}${pv('cc', 'Culture Committee hub', 'people')}${pv('notify', 'Notifications', 'bell')}${pv('roles', 'Roles and access', 'lock')}</details></div>
+          <p class="xnote">Preview screens use sample data and save nothing.</p></section>` : '');
   }
 
   async function vAdminOpps() {
@@ -906,7 +967,7 @@
     const tabs = IMPORT_TABS.filter(t => can(t[2]));
     if (!tabs.length) return go('#/admin');
     if (!tab || !tabs.some(t => t[0] === tab)) tab = tabs[0][0];
-    main.innerHTML = `<a class="back" href="#/admin/more">${I.left}More</a><h1>Data imports</h1>
+    main.innerHTML = `<a class="back" href="#/admin">${I.left}Your tools</a><h1>Data imports</h1>
       <p class="muted" style="margin:0">Load CNB's real employees, past events, hours and photos. Every file is checked first and nothing is saved until you press Import. Importing the same file again won't create duplicates.</p>
       <div class="toolbar" role="tablist">${tabs.map(t => `<a class="chip" role="tab" href="#/admin/import/${t[0]}" aria-pressed="${t[0] === tab}">${esc(t[1])}</a>`).join('')}</div><div id="itab"></div>`;
     const el = $('#itab');
@@ -1244,21 +1305,29 @@
   async function vReports() {
     const by = sessionStorage.getItem('cc_by') || 'market';
     const year = sessionStorage.getItem('cc_year') || S.meta.today.slice(0, 4);
-    const r = await get(`/admin/reports/participation?by=${by}&year=${year}`);
+    const scoped = roles().includes('mkta') && !roles().includes('admin');
+    const mk = scoped ? '' : (sessionStorage.getItem('cc_mk') || '');
+    const qs = `by=${by}&year=${year}${mk ? '&market=' + mk : ''}`;
+    const r = await get(`/admin/reports/participation?${qs}`);
     const y0 = Number(S.meta.today.slice(0, 4));
-    main.innerHTML = `<div class="btnrow" style="justify-content:space-between"><h1>Reports</h1><a class="btn red" href="#/admin/reports/build">Build a custom report</a></div><p class="muted" style="margin:0">${esc(r.scope)} · approved hours · impact = community hours × $${r.rate}/hr</p>
-      <div class="kpis"><div class="kpi"><b>${r.total.participation}%</b><span>Participation</span><small>${r.total.volunteers} of ${r.total.employees} employees volunteered</small></div>
-        <div class="kpi"><b>${n1(r.total.hours)}</b><span>Volunteer hours</span></div><div class="kpi"><b>${money(r.total.impact)}</b><span>Financial impact</span></div></div>
-      <div class="toolbar">${['market', 'branch', 'department', 'officer'].map(b => `<button class="chip" data-by="${b}" aria-pressed="${by === b}">By ${b}</button>`).join('')}
-        <select class="input" id="yr" style="width:auto">${[y0, y0 - 1, y0 - 2].map(y => `<option ${String(y) === String(year) ? 'selected' : ''}>${y}</option>`).join('')}</select></div>
-      <div class="tablewrap"><table class="stbl tight"><thead><tr><th>${by[0].toUpperCase() + by.slice(1)}</th><th class="num">Employees</th><th class="num">Volunteers</th><th class="num">Participation</th><th class="num">Hours</th><th class="num">Impact</th></tr></thead><tbody>
-      ${r.rows.map(x => `<tr><td>${esc(x.group)}</td><td class="num">${x.employees}</td><td class="num">${x.volunteers}</td><td class="num">${x.participation}%</td><td class="num">${n1(x.hours)}</td><td class="num">${money(x.impact)}</td></tr>`).join('')}
-      </tbody><tfoot><tr><td>Total</td><td class="num">${r.total.employees}</td><td class="num">${r.total.volunteers}</td><td class="num">${r.total.participation}%</td><td class="num">${n1(r.total.hours)}</td><td class="num">${money(r.total.impact)}</td></tr></tfoot></table></div>
+    const T = r.total;
+    const bar = p => `<div class="xpbar"><span class="xtr"><i style="width:${Math.min(100, p)}%"></i></span>${p}%</div>`;
+    main.innerHTML = band(`<h1>Reports</h1><p>${esc(r.scope)}. Approved hours. Impact uses $${r.rate} an hour of community volunteering.</p>`)
+      + `<div class="xsel"><label>Year<select class="input" id="yr">${[y0, y0 - 1, y0 - 2].map(y => `<option ${String(y) === String(year) ? 'selected' : ''}>${y}</option>`).join('')}</select></label>
+        ${scoped ? '' : `<label>Market<select class="input" id="mk"><option value="">All markets</option>${S.meta.markets.map(m => `<option value="${m.id}" ${String(m.id) === mk ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}</select></label>`}</div>
+      <div class="xkpi"><div class="wide"><b>${T.participation}%</b><small>participation, ${T.volunteers} of ${T.employees} employees volunteered</small><div class="xpbar" style="margin-top:10px"><span class="xtr"><i style="width:${Math.min(100, T.participation)}%"></i></span></div></div>
+        <div><b>${n1(T.hours)}</b><small>volunteer hours</small></div><div><b>${money(T.impact)}</b><small>value to our communities</small></div></div>
+      <section><div class="xtabs" role="group" aria-label="Group by">${['market', 'branch', 'department', 'officer'].map(b => `<button data-by="${b}" aria-pressed="${by === b}">By ${b}</button>`).join('')}</div>
+      <div class="xtbl"><table><thead><tr><th>${by[0].toUpperCase() + by.slice(1)}</th><th class="num">Staff</th><th class="num xw">Volunteers</th><th>Participation</th><th class="num xw">Hours</th><th class="num xw">Impact</th></tr></thead><tbody>
+      ${r.rows.map(x => `<tr><td>${esc(x.group)}</td><td class="num">${x.employees}</td><td class="num xw">${x.volunteers}</td><td class="xp">${bar(x.participation)}</td><td class="num xw">${n1(x.hours)}</td><td class="num xw">${money(x.impact)}</td></tr>`).join('')}
+      </tbody><tfoot><tr><td>Total</td><td class="num">${T.employees}</td><td class="num xw">${T.volunteers}</td><td class="xp">${bar(T.participation)}</td><td class="num xw">${n1(T.hours)}</td><td class="num xw">${money(T.impact)}</td></tr></tfoot></table></div></section>
+      <a class="btn xout xwide" href="#/admin/reports/build">${I.doc}Build a custom report</a>
       <div class="btnrow"><button class="btn ghost" id="d1">Export this table</button><button class="btn ghost" id="d2">Export all hours</button>${can('reports.cra') ? '<button class="btn ghost" id="d3">Export CRA hours</button><button class="btn ghost" id="d4">Export board seats</button>' : ''}</div>
-      <small class="muted">Participation uses the employee roster. Load the full roster under People for accurate numbers.</small>`;
+      <small class="muted">Participation uses the employee roster. Load the full roster under People for accurate numbers. On a phone, turn sideways or use Export to see hours and impact by group.</small>`;
     main.querySelectorAll('[data-by]').forEach(b => b.addEventListener('click', () => { sessionStorage.setItem('cc_by', b.dataset.by); vReports(); }));
     $('#yr').addEventListener('change', e => { sessionStorage.setItem('cc_year', e.target.value); vReports(); });
-    $('#d1').addEventListener('click', () => download(`/admin/reports/participation?by=${by}&year=${year}&format=csv`, `participation-${by}-${year}.csv`));
+    if ($('#mk')) $('#mk').addEventListener('change', e => { sessionStorage.setItem('cc_mk', e.target.value); vReports(); });
+    $('#d1').addEventListener('click', () => download(`/admin/reports/participation?${qs}&format=csv`, `participation-${by}-${year}.csv`));
     $('#d2').addEventListener('click', () => download(`/admin/reports/hours?year=${year}&format=csv`, `hours-${year}.csv`));
     if ($('#d3')) $('#d3').addEventListener('click', () => download(`/admin/reports/hours?year=${year}&cra=1&format=csv`, `cra-hours-${year}.csv`));
     if ($('#d4')) $('#d4').addEventListener('click', () => download('/admin/board-seats?format=csv', 'board-seats.csv'));
