@@ -357,7 +357,8 @@ function yearRange(req) {
 r.get('/reports/participation', A.requirePerm('reports.hours'), async (req, res) => {
   const [from, to, year] = yearRange(req);
   const by = oneOf(req.query.by || 'market', 'Group by', ['market', 'branch', 'department', 'officer']);
-  const m = A.marketScope(req.user);
+  // Market admins stay in their own market; everyone else may pick one market or see all.
+  const m = A.marketScope(req.user) || (req.query.market ? int(req.query.market, 'Market', { min: 1 }) : null);
   const rate = Number(await setting('impact_rate', 34.99));
   const grp = { market: 'mk.name', branch: "COALESCE(b.name,'(no branch)')", department: "COALESCE(d.name,'(no department)')", officer: "CASE WHEN e.officer THEN 'Officers' ELSE 'Non-officers' END" }[by];
   const rows = await many(
@@ -380,7 +381,33 @@ r.get('/reports/participation', A.requirePerm('reports.hours'), async (req, res)
     return res.send(toCsv([by, 'Employees on roster', 'Volunteers', 'Participation %', 'Hours', `Impact $ (community hrs x $${rate})`],
       [...out.map(x => [x.group, x.employees, x.volunteers, x.participation, x.hours, x.impact]), ['Total', tot.employees, tot.volunteers, tot.participation, tot.hours, tot.impact]]));
   }
-  res.json({ year, by, rate, rows: out, total: tot, scope: m ? req.user.market : 'All markets' });
+  const scope = m ? (A.marketScope(req.user) ? req.user.market : ((await one('SELECT name FROM markets WHERE id=$1', [m])) || {}).name || 'That market') : 'All markets';
+  res.json({ year, by, rate, rows: out, total: tot, scope, market: m });
+});
+
+// Admin home: what is waiting on this person, and this month at a glance. Each count only appears with its permission.
+r.get('/summary', async (req, res) => {
+  const m = A.marketScope(req.user);
+  const out = {};
+  if (A.can(req.user, 'hours.approve')) {
+    out.hours = (await one(`SELECT count(*)::int AS n FROM hours h JOIN employees e ON e.id=h.employee_id WHERE h.status='pending' AND ($1::int IS NULL OR e.market_id=$1)`, [m])).n;
+    out.seats = (await one(`SELECT count(*)::int AS n FROM board_seats bs JOIN employees e ON e.id=bs.employee_id WHERE bs.status='pending' AND ($1::int IS NULL OR e.market_id=$1)`, [m])).n;
+  }
+  if (A.can(req.user, 'people.edit')) {
+    out.profiles = (await one(`SELECT count(*)::int AS n FROM profile_requests r JOIN employees e ON e.id=r.employee_id WHERE r.status='pending' AND ($1::int IS NULL OR e.market_id=$1)`, [m])).n;
+  }
+  if (A.can(req.user, 'reports.hours')) {
+    const t = today(), month = t.slice(0, 7) + '-01', year = t.slice(0, 4) + '-01-01';
+    const mo = await one(`SELECT COALESCE(sum(h.minutes),0)::int AS min, count(DISTINCT h.employee_id)::int AS people
+                            FROM hours h JOIN employees e ON e.id=h.employee_id
+                           WHERE h.status='approved' AND h.date >= $1::date AND h.date <= $2::date AND ($3::int IS NULL OR e.market_id=$3)`, [month, t, m]);
+    const yr = await one(`SELECT count(*)::int AS employees,
+                                 count(*) FILTER (WHERE EXISTS (SELECT 1 FROM hours h WHERE h.employee_id=e.id AND h.status='approved' AND h.date BETWEEN $1::date AND $2::date))::int AS volunteers
+                            FROM employees e WHERE e.active AND ($3::int IS NULL OR e.market_id=$3)`, [year, t.slice(0, 4) + '-12-31', m]);
+    out.month = { hours: Math.round(mo.min / 6) / 10, volunteers: mo.people };
+    out.participation = yr.employees ? Math.round((yr.volunteers / yr.employees) * 1000) / 10 : 0;
+  }
+  res.json(out);
 });
 
 // Detailed hours (Compliance and Market admins). CRA column shows CRA-eligible service.

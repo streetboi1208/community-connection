@@ -192,6 +192,10 @@ async function oppRows(where, params, userId) {
             n.name AS nonprofit,
             (SELECT min(date) FROM shifts WHERE opp_id=o.id) AS first_date,
             (SELECT max(date) FROM shifts WHERE opp_id=o.id) AS last_date,
+            (SELECT min(date) FROM shifts WHERE opp_id=o.id AND date >= $${params.length + 1}::date) AS next_date,
+            (SELECT to_char(s.start_time,'HH24:MI') FROM shifts s WHERE s.opp_id=o.id AND s.date >= $${params.length + 1}::date ORDER BY s.date, s.start_time LIMIT 1) AS next_start,
+            (SELECT to_char(s.end_time,'HH24:MI') FROM shifts s WHERE s.opp_id=o.id AND s.date >= $${params.length + 1}::date ORDER BY s.date, s.start_time LIMIT 1) AS next_end,
+            (SELECT count(*)::int FROM shifts WHERE opp_id=o.id AND date >= $${params.length + 1}::date) AS nshifts,
             (SELECT COALESCE(sum(capacity),0)::int FROM shifts WHERE opp_id=o.id AND date >= $${params.length + 1}::date) AS cap,
             (SELECT ${SPOTS} FROM signups su JOIN shifts s ON s.id=su.shift_id WHERE s.opp_id=o.id AND s.date >= $${params.length + 1}::date) AS filled,
             EXISTS (SELECT 1 FROM signups su JOIN shifts s ON s.id=su.shift_id WHERE s.opp_id=o.id AND su.employee_id=$${params.length + 2} AND s.date >= $${params.length + 1}::date) AS mine
