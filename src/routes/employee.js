@@ -6,6 +6,8 @@ const { Bad, str, int, bool, isoDate, oneOf, today, yearAgo } = require('../util
 
 const { promoteWaitlist, SPOTS } = require('../waitlist');
 const G = require('../games');
+const P = require('../puzzles');
+const C = require('../content');
 const r = express.Router();
 const SIZES = ['XS', 'S', 'M', 'L', 'XL', '2XL', '3XL'];
 
@@ -28,7 +30,7 @@ r.get('/me', async (req, res) => {
        LEFT JOIN branches b ON b.id=e.branch_id LEFT JOIN departments d ON d.id=e.department_id
       WHERE e.id=$1`, [req.user.id]);
   const perms = ['opps.create', 'opps.createVolunteer', 'rosters.view', 'kiosk.run', 'people.view', 'people.edit',
-    'hours.approve', 'reports.hours', 'reports.cra', 'roster.import', 'roles.assign', 'settings.edit', 'accounts.reset', 'data.import', 'photos.manage'].filter(x => A.can(req.user, x));
+    'hours.approve', 'reports.hours', 'reports.cra', 'roster.import', 'roles.assign', 'settings.edit', 'accounts.reset', 'data.import', 'photos.manage', 'content.manage', 'content.review', 'the601.view', 'the601.manage'].filter(x => A.can(req.user, x));
   // Same account, same database: Team Hub access is just a permission row on this employee.
   const hub = !!(await one(`SELECT 1 FROM hub_members WHERE employee_id=$1 AND active AND (expires_on IS NULL OR expires_on >= CURRENT_DATE)`, [req.user.id]));
   res.json({ user: p, perms, hub, checkin: await checkinState(req.user.id) });
@@ -343,25 +345,120 @@ r.post('/hours', async (req, res) => {
 });
 
 // ---------- games ----------
+// Approved, unexpired items from the Content library, grouped by kind.
+async function library(kinds) {
+  const rows = await many(`SELECT c.id, c.kind, c.title, c.data, c.topic, c.featured FROM content_items c WHERE c.kind = ANY($1::text[]) AND ${C.USABLE} ORDER BY c.id`, [kinds]);
+  const out = {}; for (const x of rows) (out[x.kind] ||= []).push(x);
+  return out;
+}
+const ALL_GAMES = () => G.SOLO.concat(P.DAILY);
+
 r.get('/games', async (req, res) => {
-  const week = G.isoWeek();
+  const week = G.isoWeek(); const day = today();
   const featured = G.featuredFor(week, await setting('featured_game', 'auto'));
-  const [mine, board] = await Promise.all([
+  const [mine, board, todays, solved] = await Promise.all([
     many(`SELECT game, max(score)::int AS best, count(*)::int AS plays FROM game_plays WHERE employee_id=$1 AND week=$2 GROUP BY game`, [req.user.id, week]),
     // Top 5 this week on the featured game. People who hid their name show as "A CNB teammate".
     many(`SELECT CASE WHEN e.show_name THEN e.first_name || ' ' || left(e.last_name, 1) || '.' ELSE 'A CNB teammate' END AS name,
                  e.id = $3 AS me, max(p.score)::int AS score
             FROM game_plays p JOIN employees e ON e.id=p.employee_id
-           WHERE p.week=$1 AND p.game=$2 GROUP BY e.id ORDER BY score DESC, min(p.played_at) LIMIT 5`, [week, featured, req.user.id])
+           WHERE p.week=$1 AND p.game=$2 GROUP BY e.id ORDER BY score DESC, min(p.played_at) LIMIT 5`, [week, featured, req.user.id]),
+    many(`SELECT game, score FROM game_plays WHERE employee_id=$1 AND day=$2`, [req.user.id, day]),
+    many(`SELECT game, count(DISTINCT employee_id)::int AS n FROM game_plays WHERE day=$1 GROUP BY game`, [day])
   ]);
-  res.json({ week, range: G.weekRange(), featured, next: G.nextAfter(featured), games: G.SOLO, preview: G.PREVIEW,
+  const t = Object.fromEntries(todays.map(x => [x.game, x.score])); const s = Object.fromEntries(solved.map(x => [x.game, x.n]));
+  res.json({ week, range: G.weekRange(), featured, next: G.nextAfter(featured), games: G.SOLO, preview: G.PREVIEW, day,
+    daily: P.DAILY.map(g => ({ ...g, today: t[g.key] ?? null, players: s[g.key] || 0 })),
     mine: Object.fromEntries(mine.map(m => [m.game, { best: m.best, plays: m.plays }])), board });
 });
+
+// What one person has already seen: Map(ref -> time in ms). Refs are prefixed with the game or kind.
+async function seenMap(employeeId, prefix) {
+  const rows = await many(`SELECT ref, seen_at FROM content_seen WHERE employee_id=$1 AND ref LIKE $2`, [employeeId, prefix + '%']);
+  return new Map(rows.map(x => [x.ref.slice(prefix.length), new Date(x.seen_at).getTime()]));
+}
+const markSeen = (employeeId, refs) => (refs.length ? q(`INSERT INTO content_seen (employee_id, ref) SELECT $1, unnest($2::text[]) ON CONFLICT (employee_id, ref) DO UPDATE SET seen_at=now()`, [employeeId, refs]) : null);
+// Next items of one kind for this person: featured ones they haven't seen first, then their own unseen order.
+async function nextItems(employeeId, items, kind, n) {
+  if (!items.length) return [];
+  const seen = await seenMap(employeeId, kind + ':');
+  const out = [];
+  const feat = items.filter(x => x.featured && !seen.has(String(x.id)));
+  for (const x of feat) if (out.length < n) out.push(x);
+  const order = items.slice().sort((a, b) => P.hash(`${employeeId}:${a.id}`) - P.hash(`${employeeId}:${b.id}`));
+  const fresh = order.filter(x => !seen.has(String(x.id)) && !out.includes(x));
+  const stale = order.filter(x => seen.has(String(x.id)) && !out.includes(x)).sort((a, b) => seen.get(String(a.id)) - seen.get(String(b.id)));
+  for (const x of fresh.concat(stale)) if (out.length < n) out.push(x);
+  await markSeen(employeeId, out.map(x => `${kind}:${x.id}`));
+  return out;
+}
+
+// What a game needs to start. Daily games: this person's puzzle for today (the next one they haven't
+// seen). Other games: library content picked the same way.
+r.get('/games/:key/today', async (req, res) => {
+  const key = req.params.key; const day = today(); const me = req.user.id;
+  if (!ALL_GAMES().some(g => g.key === key)) throw new Bad('That game is not in the library.', 404);
+  const out = { day };
+  if (P.DAILY.some(g => g.key === key)) {
+    const lib = await library(['word', 'category_set']);
+    let a = await one('SELECT seq, ref FROM puzzle_assign WHERE employee_id=$1 AND game=$2 AND day=$3', [me, key, day]);
+    let puzzle = a ? P.build(key, a.ref, lib) : null;
+    if (!puzzle) {
+      // First visit today (or the library item behind today's puzzle was retired): pick the next one.
+      const seq = a ? a.seq : ((await one('SELECT COALESCE(max(seq),0)::int AS n FROM puzzle_assign WHERE employee_id=$1 AND game=$2', [me, key])).n + 1);
+      let ref = P.pickRef(key, { employeeId: me, seq, lib, seen: await seenMap(me, key + ':') });
+      puzzle = P.build(key, ref, lib);
+      if (!puzzle) { ref = P.pickRef(key, { employeeId: me, seq: seq + 1, lib: {}, seen: new Map() }); puzzle = P.build(key, ref, {}); }
+      await q(`INSERT INTO puzzle_assign (employee_id, game, day, seq, ref) VALUES ($1,$2,$3,$4,$5) ON CONFLICT (employee_id, game, day) DO UPDATE SET ref=EXCLUDED.ref`, [me, key, day, seq, ref]);
+      await markSeen(me, [`${key}:${ref}`]);
+      a = { seq, ref };
+    }
+    out.puzzle = puzzle; out.number = a.seq;
+    if (key === 'sunword') out.guesses = P.sunwordGuesses(lib);
+    const mine = await one('SELECT score FROM game_plays WHERE employee_id=$1 AND day=$2 AND game=$3 ORDER BY id LIMIT 1', [me, day, key]);
+    out.played = mine ? mine.score : null;
+    // One fact per game per day, new to this person; stays the same if they reload.
+    const facts = (await library(['fact'])).fact || [];
+    if (facts.length) {
+      const fa = await one('SELECT ref FROM puzzle_assign WHERE employee_id=$1 AND game=$2 AND day=$3', [me, 'fact:' + key, day]);
+      let f = fa && facts.find(x => 'f' + x.id === fa.ref);
+      if (!f) {
+        [f] = await nextItems(me, facts, 'fact', 1);
+        await q(`INSERT INTO puzzle_assign (employee_id, game, day, seq, ref) VALUES ($1,$2,$3,0,$4) ON CONFLICT (employee_id, game, day) DO UPDATE SET ref=EXCLUDED.ref`, [me, 'fact:' + key, day, 'f' + f.id]);
+      }
+      out.fact = { text: f.data.fact, link: f.data.link || null, featured: f.featured };
+    }
+  } else if (key === 'quiz') {
+    // Up to 3 library questions: this month's priority first, then ones this person hasn't seen.
+    const items = await nextItems(me, (await library(['question'])).question || [], 'question', 3);
+    out.questions = items.map(x => ({ q: x.data.question, a: [x.data.answer, ...x.data.wrong], why: x.data.explanation || '', featured: x.featured }));
+  } else if (key === 'scramble') {
+    const pool = ((await library(['word'])).word || []).filter(x => x.data.clue && x.data.word.length >= 4 && x.data.word.length <= 10);
+    out.words = (await nextItems(me, pool, 'scramble', 3)).map(x => [x.data.word, x.data.clue]);
+  } else if (key === 'match') {
+    // The next photo set this person hasn't played.
+    const [ps] = await nextItems(me, (await library(['photo_set'])).photo_set || [], 'photos', 1);
+    if (ps) {
+      const ids = await many(`SELECT p.id FROM photos p JOIN photo_albums a ON a.id=p.album_id WHERE a.status='published' AND p.id = ANY($1::int[])`, [ps.data.photo_ids]);
+      if (ids.length >= 8) out.photos = { title: ps.title, ids: ids.map(x => x.id) };
+    }
+  }
+  res.json(out);
+});
+
 r.post('/games/:key/play', async (req, res) => {
-  const game = G.SOLO.find(g => g.key === req.params.key);
+  const game = ALL_GAMES().find(g => g.key === req.params.key);
   if (!game) throw new Bad('That game is not in the library.');
   const score = int(req.body?.score, 'Score', { min: 0, max: game.max });
-  const week = G.isoWeek();
+  const week = G.isoWeek(); const day = today();
+  if (P.DAILY.some(g => g.key === game.key)) {
+    // Daily puzzles count once a day: the first finish is your score for today.
+    const had = await one('SELECT score FROM game_plays WHERE employee_id=$1 AND day=$2 AND game=$3 ORDER BY id LIMIT 1', [req.user.id, day, game.key]);
+    if (had) return res.json({ ok: true, best: had.score, already: true });
+    await q(`INSERT INTO game_plays (employee_id, game, week, score, day) VALUES ($1,$2,$3,$4,$5)`, [req.user.id, game.key, week, score, day]);
+    const n = await one('SELECT count(DISTINCT employee_id)::int AS n FROM game_plays WHERE day=$1 AND game=$2', [day, game.key]);
+    return res.json({ ok: true, best: score, players: n.n });
+  }
   await q(`INSERT INTO game_plays (employee_id, game, week, score) VALUES ($1,$2,$3,$4)`, [req.user.id, game.key, week, score]);
   const b = await one(`SELECT max(score)::int AS best FROM game_plays WHERE employee_id=$1 AND week=$2 AND game=$3`, [req.user.id, week, game.key]);
   res.json({ ok: true, best: b.best });
