@@ -170,7 +170,7 @@
     [/^#\/admin\/roster\/(\d+)$/, vAdminRoster], [/^#\/admin\/approvals$/, vApprovals], [/^#\/admin\/people$/, vPeople],
     [/^#\/admin\/person\/(\d+)$/, vPerson], [/^#\/admin\/import(?:\/([a-z]+))?$/, vImport], [/^#\/admin\/album\/(\d+)$/, vAlbum], [/^#\/admin\/reports$/, vReports], [/^#\/admin\/reports\/build$/, vBuilder],
     [/^#\/admin\/settings$/, vSettings], [/^#\/admin\/content$/, vContent], [/^#\/admin\/content\/import$/, vContentImport], [/^#\/admin\/content\/guide$/, vContentGuide],
-    [/^#\/admin\/content\/(new-[a-z_]+|\d+)$/, vContentEdit]
+    [/^#\/admin\/content\/(new-[a-z_]+|\d+)$/, vContentEdit], [/^#\/admin\/601$/, v601], [/^#\/admin\/601\/(new|\d+)$/, v601Edit]
   ];
   async function route() {
     const hash = location.hash || '#/';
@@ -321,7 +321,7 @@
     main.innerHTML = band(`<h1>Play</h1><p>New puzzles every morning and a new featured game every Monday. Scores are just for bragging rights.</p>`)
       + `<section class="xsec"><div class="xsh"><h2>Today's puzzles</h2><span class="muted">${dn} of ${g.daily.length} done</span></div>
         <div class="xdgrid">${g.daily.map(d => `<a href="#/play/${d.key}" class="${d.today != null ? 'done' : ''}">${gameArt(d.key)}<span class="xtx"><b>${esc(d.title)}</b><small>${d.today != null ? `${I.check}Done: ${d.today} points` : `About ${d.minutes} min`}</small>${d.players ? `<small>${d.players} teammate${d.players > 1 ? 's' : ''} played today</small>` : ''}</span></a>`).join('')}</div>
-        <p class="xnote">Everyone gets the same puzzles each day. Your first finish counts.</p></section>`
+        <p class="xnote">A new puzzle each day you play, picked just for you: no repeats until you've seen them all. Your first finish each day counts.</p></section>`
       + `<section class="xsec"><div class="xsh"><h2>Game of the week</h2></div>${featuredCard(g)}</section>`
       + (g.board.length ? `<section class="xsec"><div class="xsh"><h2>This week's top ${g.board.length === 1 ? 'score' : g.board.length}</h2></div><div class="xlist xboard"><ol>${g.board.map((b, i) => `<li ${b.me ? 'class="me"' : ''}><span class="xrk">${i + 1}</span>${b.me ? 'You' : esc(b.name)}<span class="xsc">${b.score}</span></li>`).join('')}</ol></div></section>` : '')
       + `<section class="xsec"><div class="xsh"><h2>Game library</h2></div><div class="xlist">${g.games.map(x => `<a href="#/play/${x.key}">${gameArt(x.key)}<span class="xtx"><b>${esc(x.title)}${x.key === g.featured ? ' <span class="xchip ro" style="margin-left:4px">This week</span>' : ''}</b><small>${esc(x.blurb)}</small>${g.mine[x.key] ? `<small>Your best this week: ${g.mine[x.key].best}</small>` : ''}</span>${chev()}</a>`).join('')}</div></section>`
@@ -334,13 +334,13 @@
     const meta = g.games.concat(g.daily || []).find(x => x.key === key);
     if (!meta || !window.CC_GAMES[key]) return go('#/play');
     const daily = (g.daily || []).some(x => x.key === key);
-    main.innerHTML = `<a class="back" href="#/play">${I.left}All games</a><section class="panel gpanel"><div class="ghead">${gameArt(key)}<div><h1>${esc(meta.title)}</h1><p class="muted">${esc(daily ? `${fmtDate(ctx.day, { weekday: 'long', month: 'long', day: 'numeric' })}. ${meta.blurb}` : meta.blurb)}</p></div></div><div id="groot" class="groot"></div></section>`;
+    main.innerHTML = `<a class="back" href="#/play">${I.left}All games</a><section class="panel gpanel"><div class="ghead">${gameArt(key)}<div><h1>${esc(meta.title)}</h1><p class="muted">${esc(daily ? `Your puzzle #${ctx.number || 1}. ${meta.blurb}` : meta.blurb)}</p></div></div><div id="groot" class="groot"></div></section>`;
     const root = $('#groot');
-    const fact = () => (ctx.fact ? `<aside class="gfact"><b>Did you know?</b> ${esc(ctx.fact.text)}${ctx.fact.link ? ` <a href="${esc(ctx.fact.link)}" target="_blank" rel="noopener">Learn more</a>` : ''}</aside>` : '');
+    const fact = () => (ctx.fact ? `<aside class="gfact"><b>${ctx.fact.featured ? 'This month at CNB:' : 'Did you know?'}</b> ${esc(ctx.fact.text)}${ctx.fact.link ? ` <a href="${esc(ctx.fact.link)}" target="_blank" rel="noopener">Learn more</a>` : ''}</aside>` : '');
     const nextDaily = () => { const n = (g.daily || []).find(x => x.key !== key && x.today == null); return n ? `<a class="btn red" href="#/play/${n.key}">Next: ${esc(n.title)}</a>` : ''; };
     // Daily puzzles count once: after your first finish, show today's result.
     if (daily && ctx.played != null) {
-      root.innerHTML = `<div class="gdone" tabindex="-1"><div class="gscore"><b>${ctx.played}</b><span>points today</span></div><p><b>You've finished today's ${esc(meta.title)}.</b><br><span class="muted">A new puzzle is ready tomorrow morning.</span></p>${fact()}
+      root.innerHTML = `<div class="gdone" tabindex="-1"><div class="gscore"><b>${ctx.played}</b><span>points today</span></div><p><b>You've finished today's ${esc(meta.title)}.</b><br><span class="muted">Your next one is ready tomorrow.</span></p>${fact()}
         <div class="btnrow">${nextDaily()}<a class="btn ghost" href="#/play">All games</a></div></div>`;
       return;
     }
@@ -363,21 +363,27 @@
   const S_CF = { kind: '', status: '', topic: '', attention: false, q: '' };
   function contentPills(c) {
     const live = c.live ? '<span class="pill ok">In games</span>' : c.status === 'draft' ? '<span class="pill">Draft</span>' : c.status === 'retired' ? '<span class="pill">Retired</span>' : '<span class="pill warn">Not in games</span>';
-    return live + (c.needs_compliance ? (c.reviewed_at ? '<span class="pill ok">Compliance reviewed</span>' : `<span class="pill warn">${c.review_note ? 'Compliance asked for changes' : 'Waiting on Compliance'}</span>`) : '')
+    return (c.featured ? '<span class="pill pri">This month\'s priority</span>' : '') + live + (c.needs_compliance ? (c.reviewed_at ? '<span class="pill ok">Compliance reviewed</span>' : `<span class="pill warn">${c.review_note ? 'Compliance asked for changes' : 'Waiting on Compliance'}</span>`) : '')
       + c.attention.filter(a => a !== 'Waiting on Compliance').map(a => `<span class="pill ${/Expired|overdue|release/.test(a) ? 'bad' : 'warn'}">${esc(a)}</span>`).join('');
   }
   async function vContent() {
     const m = await cmeta();
-    const qs = new URLSearchParams(Object.entries({ kind: S_CF.kind, status: S_CF.status, topic: S_CF.topic, attention: S_CF.attention ? '1' : '', q: S_CF.q }).filter(([, v]) => v)).toString();
+    const qs = new URLSearchParams(Object.entries({ kind: S_CF.kind, status: S_CF.status, topic: S_CF.topic, attention: S_CF.attention ? '1' : '', featured: S_CF.featured ? '1' : '', from601: S_CF.from601 ? '1' : '', q: S_CF.q }).filter(([, v]) => v)).toString();
     const { rows, counts } = await get('/admin/content' + (qs ? '?' + qs : ''));
+    // Bulk actions work on exactly what's shown, so filter first (e.g. "From The 601").
+    const drafts = m.canManage ? rows.filter(c => c.status === 'draft') : [];
+    const waiting = m.canReview ? rows.filter(c => c.needs_compliance && !c.reviewed_at && c.status !== 'retired') : [];
+    const bulkBar = () => (drafts.length || waiting.length) && (S_CF.from601 || S_CF.status || S_CF.kind || S_CF.topic || S_CF.q)
+      ? `<div class="note">${S_CF.from601 && counts.from601_drafts ? `Games written from The 601 start as drafts. Once the answer book is approved, turn them on here. ` : ''}<span class="btnrow" style="display:inline-flex;margin:.4rem 0 0">${drafts.length ? `<button class="btn red" id="clBulkOn">Turn on ${drafts.length} draft${drafts.length === 1 ? '' : 's'} shown</button>` : ''}${waiting.length ? `<button class="btn ghost" id="clBulkOk">Compliance: approve ${waiting.length} shown</button>` : ''}</span></div>` : '';
     const chip = (k, l, n) => `<button class="chip" data-kind="${k}" aria-pressed="${S_CF.kind === k}">${esc(l)}${n != null ? ` <span class="muted">${n}</span>` : ''}</button>`;
     main.innerHTML = `<a class="back" href="#/admin">${I.left}Your tools</a>`
       + band(`<h1>Content library</h1><p>The questions, words, category sets, facts and photos our games use. A game only uses an item that is active, has a source, isn't expired, and has Compliance's OK when it talks about products, rates, fees or deposit insurance.</p>
-        <div class="xstrip"><div><b>${counts.live}</b><small>in games now</small></div><div><b>${counts.attention}</b><small>need attention</small></div><div><b>${counts.compliance}</b><small>waiting on Compliance</small></div></div>`)
+        <div class="xstrip"><div><b>${counts.live}</b><small>in games now</small></div><div><b>${counts.attention}</b><small>need attention</small></div><div><b>${counts.compliance}</b><small>waiting on Compliance</small></div><div><b>${counts.featured}</b><small>this month's priority</small></div></div>`)
       + `<div class="btnrow cl-actions">${m.canManage ? `<label class="sr" for="clAdd">Add an item</label><select class="input" id="clAdd" style="width:auto"><option value="">+ Add an item…</option>${Object.entries(m.kinds).map(([k, v]) => `<option value="${k}">${esc(v.label)}</option>`).join('')}</select>
-          <a class="btn ghost" href="#/admin/content/import">Import a spreadsheet</a>` : ''}<a class="btn ghost" href="#/admin/content/guide">${I.book}Who gathers what</a></div>
+          <a class="btn ghost" href="#/admin/content/import">Import a spreadsheet</a>` : ''}<a class="btn ghost" href="#/admin/content/guide">${I.book}Who gathers what</a><button class="btn ghost" id="clBook">${I.download}Answer book (PDF)</button>${can('the601.view') ? `<a class="btn ghost" href="#/admin/601">${I.org}The 601</a>` : ''}</div>
+        ${bulkBar()}
         <div class="toolbar" role="group" aria-label="Filter by type">${chip('', 'All', counts.all)}${Object.entries(m.kinds).map(([k, v]) => chip(k, v.plural, counts[k])).join('')}</div>
-        <div class="toolbar cl-filters"><button class="chip ${counts.attention ? 'warnchip' : ''}" id="clAtt" aria-pressed="${S_CF.attention}">Needs attention <span class="muted">${counts.attention}</span></button>
+        <div class="toolbar cl-filters"><button class="chip ${counts.attention ? 'warnchip' : ''}" id="clAtt" aria-pressed="${S_CF.attention}">Needs attention <span class="muted">${counts.attention}</span></button><button class="chip" id="clFeat" aria-pressed="${!!S_CF.featured}">This month's priority <span class="muted">${counts.featured}</span></button><button class="chip" id="cl601" aria-pressed="${!!S_CF.from601}">From The 601 <span class="muted">${counts.from601}</span></button>
           <label class="sr" for="clSt">Status</label><select class="input" id="clSt"><option value="">Any status</option>${m.statuses.map(x => `<option ${S_CF.status === x ? 'selected' : ''} value="${x}">${x[0].toUpperCase() + x.slice(1)}</option>`).join('')}</select>
           <label class="sr" for="clTp">Topic</label><select class="input" id="clTp"><option value="">Any topic</option>${Object.entries(m.topics).map(([k, v]) => `<option ${S_CF.topic === k ? 'selected' : ''} value="${k}">${esc(v.label)}</option>`).join('')}</select>
           <form id="clQf" role="search" style="flex:1;min-width:180px"><label class="sr" for="clQ">Search</label><input class="input" id="clQ" type="search" placeholder="Search text, source or owner" value="${esc(S_CF.q)}"></form></div>
@@ -385,6 +391,15 @@
           || `<div class="cl-empty"><span class="xtx"><b>${counts.all ? 'Nothing matches these filters.' : 'The library is empty.'}</b><small>${counts.all ? 'Try another filter.' : 'Start with a spreadsheet: download a template under "Import a spreadsheet", fill it in, and import it. Until then, games use their built-in puzzles.'}</small></span></div>`}</div>`;
     main.querySelectorAll('[data-kind]').forEach(b => b.addEventListener('click', () => { S_CF.kind = b.dataset.kind; vContent(); }));
     $('#clAtt').addEventListener('click', () => { S_CF.attention = !S_CF.attention; vContent(); });
+    $('#clFeat').addEventListener('click', () => { S_CF.featured = !S_CF.featured; vContent(); });
+    $('#clBook').addEventListener('click', () => download('/admin/content/answer-book.pdf', 'CNB Game Answer Book.pdf'));
+    $('#cl601').addEventListener('click', () => { S_CF.from601 = !S_CF.from601; vContent(); });
+    const bulk = async (action, ids, msg) => {
+      if (!(await ask(msg, { yes: action === 'activate' ? 'Turn them on' : 'Approve them', danger: false }))) return;
+      try { const r = await api('POST', '/admin/content/bulk', { action, ids }); toast(`${r.changed} item${r.changed === 1 ? '' : 's'} updated.`); vContent(); } catch (err) { toast(err.message); }
+    };
+    if ($('#clBulkOn')) $('#clBulkOn').addEventListener('click', () => bulk('activate', drafts.map(c => c.id), `Turn on ${drafts.length} draft${drafts.length === 1 ? '' : 's'} shown here? Product and money items still wait for Compliance before they reach a game.`));
+    if ($('#clBulkOk')) $('#clBulkOk').addEventListener('click', () => bulk('approve', waiting.map(c => c.id), `Mark ${waiting.length} item${waiting.length === 1 ? '' : 's'} shown here as Compliance reviewed?`));
     $('#clSt').addEventListener('change', e => { S_CF.status = e.target.value; vContent(); });
     $('#clTp').addEventListener('change', e => { S_CF.topic = e.target.value; vContent(); });
     $('#clQf').addEventListener('submit', e => { e.preventDefault(); S_CF.q = $('#clQ').value.trim(); vContent(); });
@@ -418,6 +433,7 @@
       : (isNew ? '<p class="muted" style="margin:0">Items about products, money, rates, fees, credit or deposit insurance go to Compliance automatically when you save.</p>' : '');
     main.innerHTML = `<a class="back" href="#/admin/content">${I.left}Content library</a><h1>${isNew ? 'New ' + esc(K.label.toLowerCase()) : esc(K.label)}</h1>
       <p class="muted" style="margin:0">Used by: ${esc(K.usedBy)}.</p>
+      ${c.the601_id ? `<div class="note ${c.the601_ok ? '' : 'warn'}" style="max-width:980px"><b>Written from The 601:</b> <a href="#/admin/601/${c.the601_id}">${esc(c.the601_section)} › ${esc(c.the601_title)}</a>, last checked ${fmtDate(String(c.the601_checked).slice(0, 10), { month: 'short', day: 'numeric', year: 'numeric' })}.${c.the601_ok ? '' : ' That item is retired, not settled, or past its recheck, so this stays out of games until the 601 item is rechecked.'}</div>` : ''}
       ${!isNew ? `<div class="cl-pills">${contentPills(c)}</div>` : ''}
       <form class="panel formgrid cl-form" id="clf" style="max-width:980px" novalidate>
         <h2 class="span2">Content</h2>${body}
@@ -429,6 +445,7 @@
         <div class="field"><label for="status">Status</label><select class="input" id="status" name="status" ${ro}>${m.statuses.map(x => `<option value="${x}" ${c.status === x ? 'selected' : ''}>${({ draft: 'Draft (not in games)', active: 'Active', retired: 'Retired (kept for the record)' })[x]}</option>`).join('')}</select></div>
         ${f('review_date', 'Review by', c.review_date ? String(c.review_date).slice(0, 10) : '', { type: 'date', help: 'Leave blank for the default: 6 months for products and money, 12 months for everything else.' })}
         ${f('expires_on', 'Expires on (optional)', c.expires_on ? String(c.expires_on).slice(0, 10) : '', { type: 'date', help: 'After this date, games stop using it automatically.' })}
+        ${c.kind !== 'photo_set' ? `<label class="toggle span2"><input type="checkbox" id="featured" ${c.featured ? 'checked' : ''} ${ro}><span class="sw"></span><small><b>This month's priority.</b> Everyone sees it the next time they play, before anything else (for example, Product of the Month or a campaign). Set an expiry date at the end of the month so it rotates out.</small></label>` : ''}
         <h2 class="span2">Compliance</h2><div class="span2">${comp}</div>
         ${m.canManage ? `<label class="toggle span2"><input type="checkbox" id="stc"><span class="sw"></span><small>Send to Compliance for review even if it isn't flagged</small></label>` : ''}
         <p class="err span2" id="clErr" hidden></p>
@@ -462,7 +479,7 @@
     }
     if (m.canManage) $('#clf').addEventListener('submit', async e => {
       e.preventDefault();
-      const body = { ...formData(e.target), kind: c.kind, send_to_compliance: $('#stc') && $('#stc').checked };
+      const body = { ...formData(e.target), kind: c.kind, send_to_compliance: $('#stc') && $('#stc').checked, featured: !!($('#featured') && $('#featured').checked) };
       if (c.kind === 'photo_set') { body.photo_ids = [...e.target.photoSel]; body.faces = $('#faces').checked; body.consent = $('#consent').checked; if (!body.source) body.source = 'Event photo album: ' + ($('#album_id').selectedOptions[0] || {}).textContent; }
       try {
         const r = await api(isNew ? 'POST' : 'PUT', isNew ? '/admin/content' : '/admin/content/' + which, body);
@@ -540,7 +557,91 @@
         <li><b>Photos need releases.</b> Only published albums can be used, and someone confirms that releases cover everyone recognizable before a photo set goes into Photo Match.</li>
         <li><b>Keep it kind.</b> No customer names or account details, no inside jokes at someone's expense, nothing political or religious.</li></ul></div>
       <div class="panel" style="max-width:1080px"><h2>How the games use it</h2><ul class="cl-rules">${Object.values(m.kinds).map(k => `<li><b>${esc(k.plural)}:</b> ${esc(k.usedBy)}.</li>`).join('')}
-        <li>Daily puzzles alternate: one day from the library, the next from the built-in sets, so there's always a mix of CNB content and just-for-fun puzzles.</li></ul></div>`;
+        <li><b>Everyone works through the library in their own order.</b> Each time someone plays, they get something they haven't seen yet, so a person who plays once a month still gets new content. Nothing repeats for them until they've seen it all.</li>
+        <li>Library and built-in puzzles take turns, so there's always a mix of CNB content and just-for-fun puzzles.</li>
+        <li><b>This month's priority</b> items (Product of the Month, a campaign) jump the line: everyone sees them the next time they play. Give them an expiry date so they rotate out.</li></ul></div>`;
+  }
+
+  // ================= The 601 (CNB information library) =================
+  // Named after CNB's first address, 601 E. Florida. The source for training, games, trivia and
+  // new-employee material. Admin side only: it includes internal Products guide wording.
+  const S_601 = { section: '', status: '', due: false, often: false, q: '' };
+  const d601 = v => (v ? fmtDate(String(v).slice(0, 10), { month: 'short', day: 'numeric', year: 'numeric' }) : '');
+  function pills601(t) {
+    const out = [];
+    if (t.status === 'unsettled') out.push('<span class="pill bad">Not settled: do not use</span>');
+    else if (t.status === 'retired') out.push('<span class="pill">Retired</span>');
+    else if (t.kind !== 'source') {
+      const due = String(t.recheck_on).slice(0, 10), today = new Date().toISOString().slice(0, 10);
+      if (due < today) out.push('<span class="pill bad">Recheck overdue</span>');
+      else if (t.usable && due <= new Date(Date.now() + 30 * 864e5).toISOString().slice(0, 10)) out.push('<span class="pill warn">Recheck due soon</span>');
+    }
+    if (t.changes_often) out.push('<span class="pill">Changes often: 90-day recheck</span>');
+    if (t.internal) out.push('<span class="pill">Internal Products guide</span>');
+    if (t.games) out.push(`<span class="pill ok">${t.games} game item${t.games === 1 ? '' : 's'}</span>`);
+    return out.join('');
+  }
+  async function v601() {
+    const qs = new URLSearchParams(Object.entries({ section: S_601.section, status: S_601.status, due: S_601.due ? '1' : '', often: S_601.often ? '1' : '', q: S_601.q }).filter(([, v]) => v)).toString();
+    const r = await get('/admin/601' + (qs ? '?' + qs : ''));
+    const k = r.counts;
+    // Group rows under their section headings, in library order.
+    const groups = []; let cur = null;
+    for (const t of r.rows) { if (!cur || cur.name !== t.section) groups.push(cur = { name: t.section, rows: [] }); cur.rows.push(t); }
+    const prodStart = r.sections.findIndex(s => s.products);
+    const secOpts = r.sections.map((s, i) => `${i === prodStart ? '<optgroup label="Product library">' : ''}<option value="${esc(s.name)}" ${S_601.section === s.name ? 'selected' : ''}>${esc(s.name)} (${s.n})</option>${s.products && !(r.sections[i + 1] || {}).products ? '</optgroup>' : ''}`).join('');
+    main.innerHTML = `<a class="back" href="#/admin">${I.left}Your tools</a>`
+      + band(`<h1>The 601</h1><p>Everything CNB, from our first address. This is the source for training, games, trivia and new-employee material. If a fact isn't here, ask before using it. No customer information and no interest rates.</p>
+        <div class="xstrip"><div><b>${k.active}</b><small>items in use</small></div><div><b>${k.due}</b><small>recheck due in 30 days</small></div><div><b>${k.unsettled}</b><small>not settled</small></div><div><b>${k.sources}</b><small>sources</small></div></div>`)
+      + `<div class="note">Admin only. Some product wording comes from CNB's internal Products guide, so nothing here goes on a public page. Items marked "changes often" (people, hours, fees, balances) need a recheck every ${r.recheck.often} days; everything else yearly. A game written from an item stops automatically when that item is retired, not settled, or past its recheck.</div>
+        <div class="btnrow cl-actions">${r.canManage ? '<a class="btn red" href="#/admin/601/new">+ Add an item</a>' : ''}<button class="btn ghost" id="t6Games">${I.book}Games written from The 601</button></div>
+        <div class="toolbar cl-filters"><button class="chip ${k.due ? 'warnchip' : ''}" id="t6Due" aria-pressed="${S_601.due}">Recheck due <span class="muted">${k.due}</span></button><button class="chip" id="t6Often" aria-pressed="${S_601.often}">Changes often <span class="muted">${k.often}</span></button>
+          <label class="sr" for="t6Sec">Section</label><select class="input" id="t6Sec"><option value="">All sections</option>${secOpts}</select>
+          <label class="sr" for="t6St">Status</label><select class="input" id="t6St"><option value="">Any status</option>${[['active', 'In use'], ['unsettled', 'Not settled yet'], ['retired', 'Retired']].map(([v, l]) => `<option value="${v}" ${S_601.status === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
+          <form id="t6Qf" role="search" style="flex:1;min-width:180px"><label class="sr" for="t6Q">Search</label><input class="input" id="t6Q" type="search" placeholder="Search The 601" value="${esc(S_601.q)}"></form></div>
+        ${groups.map(g => `<h2 class="t6-sec">${esc(g.name)}${/^Products/.test(g.name) ? ' <span class="pill">Product library</span>' : ''}</h2>
+          <div class="xlist cl-list">${g.rows.map(t => `<a href="#/admin/601/${t.id}"><span class="xtx"><b>${esc(t.title)}</b>${t.body ? `<small class="t6-body">${esc(t.body)}</small>` : ''}<small>${t.kind === 'source' ? 'Source' : 'Last checked ' + d601(t.last_checked) + ' · Recheck by ' + d601(t.recheck_on)}</small><span class="cl-pills">${pills601(t)}</span></span>${chev()}</a>`).join('')}</div>`).join('')
+        || '<div class="cl-empty"><span class="xtx"><b>Nothing matches these filters.</b></span></div>'}`;
+    $('#t6Games').addEventListener('click', () => { Object.assign(S_CF, { kind: '', status: '', topic: '', attention: false, featured: false, q: '', from601: true }); go('#/admin/content'); });
+    $('#t6Due').addEventListener('click', () => { S_601.due = !S_601.due; v601(); });
+    $('#t6Often').addEventListener('click', () => { S_601.often = !S_601.often; v601(); });
+    $('#t6Sec').addEventListener('change', e => { S_601.section = e.target.value; v601(); });
+    $('#t6St').addEventListener('change', e => { S_601.status = e.target.value; v601(); });
+    $('#t6Qf').addEventListener('submit', e => { e.preventDefault(); S_601.q = $('#t6Q').value.trim(); v601(); });
+  }
+
+  async function v601Edit(which) {
+    const isNew = which === 'new';
+    const list = await get('/admin/601');
+    const canManage = list.canManage, ro = canManage ? '' : 'disabled';
+    const { item: t, games } = isNew ? { item: { section: S_601.section || '', title: '', body: '', kind: 'fact', status: 'active', last_checked: new Date().toISOString().slice(0, 10) }, games: [] } : await get('/admin/601/' + which);
+    main.innerHTML = `<a class="back" href="#/admin/601">${I.left}The 601</a><h1>${isNew ? 'Add to The 601' : esc(t.title)}</h1>
+      ${!isNew ? `<div class="cl-pills">${pills601(t)}</div>` : ''}
+      <form class="panel formgrid cl-form" id="t6f" style="max-width:980px" novalidate>
+        <div class="field"><label for="section">Section</label><input class="input" id="section" list="t6secs" value="${esc(t.section)}" maxlength="120" required ${ro}><datalist id="t6secs">${list.sections.map(s => `<option value="${esc(s.name)}">`).join('')}</datalist><small>Product items go in a section that starts with "Products" so the product library stays together.</small></div>
+        <div class="field"><label for="title">Title</label><input class="input" id="title" value="${esc(t.title)}" maxlength="200" required ${ro}></div>
+        <div class="field span2"><label for="body">Details</label><textarea class="input" id="body" rows="${t.kind === 'branch' ? 8 : 4}" maxlength="4000" ${ro}>${esc(t.body)}</textarea><small>Facts only, as checked. No customer information and no interest rates.</small></div>
+        <div class="field"><label for="status">Status</label><select class="input" id="status" ${ro}>${[['active', 'In use'], ['unsettled', 'Not settled yet: do not use'], ['retired', 'Retired (kept for the record)']].map(([v, l]) => `<option value="${v}" ${t.status === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+        <div class="field"><label for="last_checked">Last checked</label><input class="input" id="last_checked" type="date" value="${String(t.last_checked).slice(0, 10)}" ${ro}>${t.checked_by_name ? `<small>By ${esc(t.checked_by_name)}.</small>` : ''}</div>
+        <label class="toggle span2"><input type="checkbox" id="changes_often" ${t.changes_often ? 'checked' : ''} ${ro}><span class="sw"></span><small><b>Changes often</b> (people, hours, fees, balances). Needs a recheck every 90 days instead of yearly.</small></label>
+        <label class="toggle span2"><input type="checkbox" id="internal" ${t.internal ? 'checked' : ''} ${ro}><span class="sw"></span><small>Includes wording from the internal Products guide. Never on a public page.</small></label>
+        <div class="field span2"><label for="note">Admin note (optional)</label><input class="input" id="note" value="${esc(t.note || '')}" maxlength="500" ${ro}></div>
+        <input type="hidden" id="kind" value="${esc(t.kind)}">
+        <p class="err span2" id="t6Err" hidden></p>
+        ${canManage ? `<div class="btnrow span2"><button class="btn red" type="submit">Save</button>${!isNew ? '<button class="btn ghost" type="button" id="t6Chk">Checked today, still correct</button>' : ''}<a class="btn ghost" href="#/admin/601">Cancel</a></div>` : ''}
+      </form>
+      ${!isNew ? `<div class="panel" style="max-width:980px"><h2>Games written from this item</h2>${games.length ? `<div class="xlist cl-list">${games.map(g => `<a href="#/admin/content/${g.id}"><span class="xtx"><b>${esc(g.title)}</b><small>${esc(g.kind.replace('_', ' '))} · ${esc(g.status)}</small></span>${chev()}</a>`).join('')}</div><p class="muted">If you change this item's details, these come up for review in the Content library.</p>` : '<p class="muted">None yet.</p>'}</div>` : ''}`;
+    if (!canManage) return;
+    $('#t6f').addEventListener('submit', async e => {
+      e.preventDefault();
+      const body = { section: $('#section').value, title: $('#title').value, body: $('#body').value, kind: $('#kind').value, status: $('#status').value, last_checked: $('#last_checked').value, changes_often: $('#changes_often').checked, internal: $('#internal').checked, note: $('#note').value };
+      try {
+        const r = await api(isNew ? 'POST' : 'PUT', isNew ? '/admin/601' : '/admin/601/' + which, body);
+        toast(r.flagged ? `Saved. ${r.flagged} game item${r.flagged === 1 ? '' : 's'} flagged for review.` : 'Saved.');
+        go('#/admin/601');
+      } catch (err) { const el = $('#t6Err'); el.textContent = err.message; el.hidden = false; }
+    });
+    if ($('#t6Chk')) $('#t6Chk').addEventListener('click', async () => { try { await api('POST', `/admin/601/${which}/checked`); toast('Marked as checked today.'); v601Edit(which); } catch (err) { toast(err.message); } });
   }
 
   // ================= more =================
@@ -891,6 +992,7 @@
       ['photos.manage', '#/admin/import/photos', 'camera', 'Event photos'],
       ['content.manage', '#/admin/content', 'book', 'Content library'],
       ['content.review', '#/admin/content', 'book', 'Content library'],
+      ['the601.view', '#/admin/601', 'org', 'The 601'],
       ['reports.hours', '#/admin/reports', 'chart', 'Reports'],
       ['reports.hours', '#/admin/reports/build', 'doc', 'Report builder'],
       ['settings.edit', '#/admin/settings', 'gear', 'Settings and audit log']

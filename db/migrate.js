@@ -175,6 +175,43 @@ async function migrate() {
     updated_at timestamptz NOT NULL DEFAULT now(),
     UNIQUE (kind, key))`);
   await pool.query(`CREATE INDEX IF NOT EXISTS content_items_kind_idx ON content_items(kind, status)`);
+  // "This month's priority": featured items everyone sees first (Product of the Month, a campaign).
+  await pool.query(`ALTER TABLE content_items ADD COLUMN IF NOT EXISTS featured boolean NOT NULL DEFAULT false`);
+  // Personal rotation: what each person has seen, and today's puzzle for each daily game.
+  await pool.query(`CREATE TABLE IF NOT EXISTS content_seen (
+    employee_id int NOT NULL REFERENCES employees(id) ON DELETE CASCADE,
+    ref text NOT NULL,
+    seen_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (employee_id, ref))`);
+  await pool.query(`CREATE TABLE IF NOT EXISTS puzzle_assign (
+    employee_id int NOT NULL REFERENCES employees(id) ON DELETE CASCADE,
+    game text NOT NULL,
+    day date NOT NULL,
+    seq int NOT NULL,
+    ref text NOT NULL,
+    PRIMARY KEY (employee_id, game, day))`);
+  // The 601: CNB information library (admin only). Seeded once from data/the601.md.
+  await pool.query(`CREATE TABLE IF NOT EXISTS the601_items (
+    id serial PRIMARY KEY,
+    section text NOT NULL,
+    title text NOT NULL,
+    body text NOT NULL DEFAULT '',
+    kind text NOT NULL DEFAULT 'fact' CHECK (kind IN ('fact','branch','source')),
+    changes_often boolean NOT NULL DEFAULT false,
+    status text NOT NULL DEFAULT 'active' CHECK (status IN ('active','unsettled','retired')),
+    internal boolean NOT NULL DEFAULT false,
+    note text,
+    sort int NOT NULL DEFAULT 0,
+    last_checked date NOT NULL DEFAULT CURRENT_DATE,
+    checked_by int REFERENCES employees(id),
+    created_by int REFERENCES employees(id),
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_by int REFERENCES employees(id),
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    UNIQUE (section, title))`);
+  await pool.query(`ALTER TABLE content_items ADD COLUMN IF NOT EXISTS the601_id int REFERENCES the601_items(id) ON DELETE SET NULL`);
+  await require('../src/the601').seed(pool);
+  await require('../src/the601-games').seed(pool);
   // Daily puzzles: one counted play per person per day.
   await pool.query(`ALTER TABLE game_plays ADD COLUMN IF NOT EXISTS day date`);
   await pool.query(`CREATE INDEX IF NOT EXISTS game_plays_day_idx ON game_plays(day, game) WHERE day IS NOT NULL`);

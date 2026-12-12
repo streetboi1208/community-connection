@@ -1,7 +1,8 @@
 'use strict';
-// Daily puzzles: everyone gets the same puzzle on the same day. Each one is built on the server from
-// the date (as a seed), using items from the Content library when there are enough of them and the
-// built-in sets below otherwise. Every game and every built-in set here is original to CNB.
+// Daily puzzles. Each person works through the puzzles in their own order: a new one each day they play,
+// and nothing repeats until they've seen everything in the pool (see pickRef below and the route in
+// routes/employee.js). A puzzle is built from a "ref": a library item, a built-in set, or a seed for the
+// generated games. Every game and every built-in set here is original to CNB.
 const fs = require('fs');
 const path = require('path');
 
@@ -31,20 +32,16 @@ const DAILY = [
   { key: 'trail', title: 'Trailblazer', blurb: 'Turn the tiles until every trail connects back to the sun.', minutes: 3, max: 100 }
 ];
 
-// Odd days use the Content library (when it has enough), even days use the built-in sets,
-// so there's always a mix of CNB content and just-for-fun puzzles.
-const libraryDay = date => dayNo(date) % 2 === 1;
-
 // ---------- Sunword ----------
-function sunword(date, lib) {
-  const pool = (lib.word || []).map(w => ({ w: up(w.data.word), clue: w.data.clue, id: w.id })).filter(x => x.w.length === 5);
-  let answer, clue = null, from = 'builtin', itemId = null;
-  if (pool.length && libraryDay(date)) {
-    const x = pool[Math.floor(dayNo(date) / 2) % pool.length]; answer = x.w; clue = x.clue || null; from = 'library'; itemId = x.id;
-  } else {
-    const A = words().answers5; answer = A[(hash('sunword') + dayNo(date) * 7919) % A.length].toUpperCase();
+// Refs: "lib:<id>" (a 5-letter word from the library) or "w:<WORD>" (built-in answer list).
+const sunwordLib = lib => (lib.word || []).filter(w => up(w.data.word).length === 5);
+function sunword(ref, lib) {
+  if (ref.startsWith('lib:')) {
+    const x = sunwordLib(lib).find(w => String(w.id) === ref.slice(4));
+    if (!x) return null; // retired or expired since it was picked
+    return { answer: up(x.data.word), clue: x.data.clue || null, from: 'library', itemId: x.id, tries: 6 };
   }
-  return { answer, clue, from, itemId, tries: 6 };
+  return { answer: up(ref.slice(2)), clue: null, from: 'builtin', itemId: null, tries: 6 };
 }
 const sunwordGuesses = lib => words().guess5.concat((lib.word || []).map(w => up(w.data.word).toLowerCase()).filter(w => w.length === 5));
 
@@ -65,19 +62,19 @@ const HUDDLE = [
   [['Ways to help', 'AID ASSIST SUPPORT SERVE'], ['School subjects', 'HISTORY ALGEBRA BIOLOGY SPANISH'], ['Insects', 'BEETLE CRICKET ANT MOTH'], ['Camping gear', 'TENT LANTERN COOLER COMPASS']],
   [['Measures of length', 'INCH FOOT YARD MILE'], ['Snacks', 'PRETZEL POPCORN CHIPS JERKY'], ['Superpowers', 'FLIGHT STRENGTH SPEED INVISIBILITY'], ['Card suits', 'HEARTS CLUBS DIAMONDS SPADES']]
 ].map(groups => ({ groups: groups.map(([name, w]) => ({ name, words: w.split(' ') })) }));
-function huddle(date, lib) {
-  const pool = (lib.category_set || []).map(x => ({ id: x.id, title: x.title, groups: x.data.groups }));
-  const useLib = pool.length && libraryDay(date);
-  const src = useLib ? pool : HUDDLE;
-  const set = src[Math.floor(dayNo(date) / 2) % src.length];
-  const r = rng('huddle' + date);
+// Refs: "lib:<id>" or "b:<index>".
+function huddle(ref, lib) {
+  let set, useLib = ref.startsWith('lib:');
+  if (useLib) { const x = (lib.category_set || []).find(c => String(c.id) === ref.slice(4)); if (!x) return null; set = { id: x.id, groups: x.data.groups }; }
+  else { set = HUDDLE[Number(ref.slice(2))]; if (!set) return null; }
+  const r = rng('huddle' + ref);
   return { groups: set.groups.map(g => ({ name: g.name, words: g.words.map(w => String(w).toUpperCase()) })), order: shuffle(r, set.groups.flatMap(g => g.words.map(w => String(w).toUpperCase()))),
     from: useLib ? 'library' : 'builtin', itemId: useLib ? set.id : null, mistakes: 4 };
 }
 
 // ---------- Sun Spokes ----------
-function spokes(date) {
-  const r = rng('spokes' + date);
+function spokes(seed) {
+  const r = rng('spokes' + seed);
   const common = words().common;
   const seven = common.filter(w => w.length >= 7 && new Set(w).size === 7 && !w.includes('s'));
   for (let tries = 0; tries < 200; tries++) {
@@ -92,7 +89,7 @@ function spokes(date) {
       }
     }
   }
-  throw new Error('No Sun Spokes puzzle for ' + date);
+  return spokes(seed + 'x');
 }
 
 // ---------- Crosstown ----------
@@ -259,10 +256,12 @@ function layout(r, list, want = 7, maxSide = 9) {
   }
   return best;
 }
-function crosstown(date, lib) {
-  const pool = (lib.word || []).filter(w => w.data.clue).map(w => ({ word: up(w.data.word), clue: w.data.clue, id: w.id })).filter(x => x.word.length >= 3 && x.word.length <= 9);
-  const useLib = pool.length >= 8 && libraryDay(date);
-  const r = rng('crosstown' + date);
+const crossLib = lib => (lib.word || []).filter(w => w.data.clue).map(w => ({ word: up(w.data.word), clue: w.data.clue, id: w.id })).filter(x => x.word.length >= 3 && x.word.length <= 9);
+// Ref: "<seed>:lib" builds from library words (when there are at least 8 with clues), "<seed>:b" from the built-in list.
+function crosstown(ref, lib) {
+  const pool = crossLib(lib);
+  const useLib = ref.endsWith(':lib') && pool.length >= 8;
+  const r = rng('crosstown' + ref);
   const L = layout(r, useLib ? pool : CLUES);
   // Number the cells: a number wherever an across or down word starts.
   const starts = [...new Set(L.placed.map(p => p.y * 100 + p.x))].sort((a, b) => a - b);
@@ -288,8 +287,8 @@ function solveCount(g, limit = 2) {
   for (let v = 1; v <= 6 && n < limit; v++) if (okAt(g, i, v)) { g[i] = v; n += solveCount(g, limit - n); g[i] = 0; }
   return n;
 }
-function sixsquare(date) {
-  const r = rng('sixsquare' + date);
+function sixsquare(seed) {
+  const r = rng('sixsquare' + seed);
   const g = Array(36).fill(0);
   (function fill(i) {
     if (i === 36) return true;
@@ -307,8 +306,8 @@ function sixsquare(date) {
 
 // ---------- Trailblazer: a spanning tree of trails on a grid, every tile turned at random ----------
 // Each tile is a bitmask of open sides: 1 = up, 2 = right, 4 = down, 8 = left.
-function trail(date) {
-  const r = rng('trail' + date);
+function trail(seed) {
+  const r = rng('trail' + seed);
   const n = 5, sun = Math.floor(n * n / 2);
   const tiles = Array(n * n).fill(0); const seen = new Set([sun]); const stack = [sun];
   const D = [[0, -1, 1, 4], [1, 0, 2, 8], [0, 1, 4, 1], [-1, 0, 8, 2]];
@@ -321,7 +320,7 @@ function trail(date) {
     const [nx, ny, a, b] = next[0]; const j = ny * n + nx;
     tiles[i] |= a; tiles[j] |= b; seen.add(j); stack.push(j);
   }
-  if (seen.size < n * n) return trail(date + 'x'); // rare: retry until every tile is on a trail
+  if (seen.size < n * n) return trail(seed + 'x'); // rare: retry until every tile is on a trail
   const rot = t => ((t << 1) | (t >> 3)) & 15;
   const turns = tiles.map((t, i) => { let k = Math.floor(r() * 4); if (t === 5 || t === 10) k %= 2; return i === sun ? 0 : k || 1; });
   const start = tiles.map((t, i) => { let s = t; for (let k = 0; k < turns[i]; k++) s = rot(s); return s; });
@@ -330,16 +329,48 @@ function trail(date) {
 }
 
 // ---------- build ----------
-function build(key, date, lib = {}) {
+// Build a puzzle from its ref. Returns null when a library item behind the ref is gone (retired, expired).
+function build(key, ref, lib = {}) {
+  ref = String(ref);
   switch (key) {
-    case 'sunword': return sunword(date, lib);
-    case 'huddle': return huddle(date, lib);
-    case 'spokes': return spokes(date);
-    case 'crosstown': return crosstown(date, lib);
-    case 'sixsquare': return sixsquare(date);
-    case 'trail': return trail(date);
+    case 'sunword': return sunword(ref, lib);
+    case 'huddle': return huddle(ref, lib);
+    case 'spokes': return spokes(ref);
+    case 'crosstown': return crosstown(ref, lib);
+    case 'sixsquare': return sixsquare(ref);
+    case 'trail': return trail(ref);
     default: return null;
   }
 }
 
-module.exports = { DAILY, build, sunwordGuesses, HUDDLE, CLUES, rng, hash, dayNo, layout, solveCount };
+// ---------- personal rotation ----------
+// The next ref for one person. Library and built-in content take turns (odd plays library, even plays
+// built-in) so there's always a mix. Featured library items ("this month's priority") come first for
+// everyone. Within a pool, each person gets their own shuffled order, and nothing repeats until they've
+// seen it all; after that the one they saw longest ago comes back.
+//   seen: Map(ref -> last seen time in ms)
+function pickRef(key, { employeeId, seq, lib = {}, seen = new Map() }) {
+  const own = `${employeeId}-${seq}`;
+  if (key === 'spokes' || key === 'sixsquare' || key === 'trail') return own;
+  if (key === 'crosstown') return `${own}:${seq % 2 === 1 && crossLib(lib).length >= 8 ? 'lib' : 'b'}`;
+  let libItems, builtin;
+  if (key === 'sunword') { libItems = sunwordLib(lib); builtin = words().answers5.map(w => 'w:' + w.toUpperCase()); }
+  else if (key === 'huddle') { libItems = lib.category_set || []; builtin = HUDDLE.map((_, i) => 'b:' + i); }
+  else return own;
+  const featured = libItems.filter(x => x.featured).map(x => 'lib:' + x.id).filter(r => !seen.has(r));
+  if (featured.length) return featured[0];
+  const libRefs = libItems.map(x => 'lib:' + x.id);
+  let side = (seq % 2 === 1 && libRefs.length) || !builtin.length ? libRefs : builtin;
+  const other = side === libRefs ? builtin : libRefs;
+  // If this side is used up but the other still has something new, take the new one.
+  if (side.every(r => seen.has(r)) && other.some(r => !seen.has(r))) side = other;
+  return nextUnseen(side, seen, `${key}:${employeeId}`);
+}
+function nextUnseen(refs, seen, seed) {
+  const order = shuffle(rng(seed), refs);
+  const fresh = order.find(r => !seen.has(r));
+  if (fresh) return fresh;
+  return order.reduce((a, r) => (seen.get(r) < seen.get(a) ? r : a), order[0]);
+}
+
+module.exports = { DAILY, build, pickRef, nextUnseen, sunwordGuesses, HUDDLE, CLUES, rng, hash, dayNo, layout, solveCount };

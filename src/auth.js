@@ -145,6 +145,8 @@ const can = (user, perm) => {
     'photos.manage': ['mkt'],   // event photo albums: Marketing and Administrators
     'content.manage': ['mkt', 'ccm'],  // Content library for games: Marketing and the Culture Committee
     'content.review': ['comp'],        // Compliance marks product and money items reviewed
+    'the601.view': ['mkt', 'ccm', 'comp'],  // The 601 info library: admin side only (has internal Products guide wording)
+    'the601.manage': ['mkt', 'ccm'],        // add, edit, retire, mark checked
     'roles.assign': [],
     'settings.edit': []
   }[perm] || [];

@@ -3,6 +3,7 @@
 // Every item has a source, an owner, a review date, and (when it talks about products, rates, fees or
 // deposit insurance) a Compliance review. Games only ever use items that pass USABLE below.
 const { Bad, str, isoDate, today } = require('./util');
+const T = require('./the601');
 
 const KINDS = {
   question: { label: 'Trivia question', plural: 'Questions', usedBy: 'Community Quiz' },
@@ -32,7 +33,8 @@ const needsCompliance = (topic, text) => topic === 'product' || topic === 'money
 // faces without a confirmed release never reach a game.
 const USABLE = `c.status='active' AND (c.expires_on IS NULL OR c.expires_on >= CURRENT_DATE)
   AND (NOT c.needs_compliance OR c.reviewed_at IS NOT NULL)
-  AND (c.kind <> 'photo_set' OR NOT COALESCE((c.data->>'faces')::boolean, true) OR c.consent_at IS NOT NULL)`;
+  AND (c.kind <> 'photo_set' OR NOT COALESCE((c.data->>'faces')::boolean, true) OR c.consent_at IS NOT NULL)
+  AND (c.the601_id IS NULL OR EXISTS (SELECT 1 FROM the601_items t WHERE t.id=c.the601_id AND ${T.ITEM_OK('t')}))`;
 
 const addMonths = (iso, n) => { const d = new Date(iso + 'T12:00:00Z'); d.setUTCMonth(d.getUTCMonth() + n); return d.toISOString().slice(0, 10); };
 const defaultReview = topic => addMonths(today(), topic === 'product' || topic === 'money' ? 6 : 12);
@@ -47,6 +49,7 @@ function attention(c, t = today()) {
   if (c.review_date && d(c.review_date) < t) out.push('Review overdue');
   else if (c.review_date && d(c.review_date) <= addMonths(t, 1)) out.push('Review due soon');
   if (!c.source) out.push('No source');
+  if (c.the601_id && c.the601_ok === false) out.push('The 601 item needs a recheck or was retired');
   return out;
 }
 const ATTENTION_SQL = `(c.status <> 'retired' AND ((c.expires_on IS NOT NULL AND c.expires_on < CURRENT_DATE) OR (c.needs_compliance AND c.reviewed_at IS NULL)
@@ -125,11 +128,13 @@ function readCommon(b, markets) {
   if (expires_on && expires_on < today()) throw new Bad('The expiry date has already passed.');
   const status = b.status ? String(b.status).trim().toLowerCase() : 'active';
   if (!STATUSES.includes(status)) throw new Bad('Status must be draft, active or retired.');
-  return { topic, market_id, source, owner, review_date, expires_on, status };
+  // "This month's priority": everyone sees it first. Pair it with an expiry date at the end of the month.
+  const featured = b.featured === true || /^(y|yes|true|1|x)$/i.test(String(b.featured || '').trim());
+  return { topic, market_id, source, owner, review_date, expires_on, status, featured };
 }
 
 // ---------- CSV templates ----------
-const COMMON_COLS = ['topic', 'market', 'source', 'owner', 'review_date', 'expires_on'];
+const COMMON_COLS = ['topic', 'market', 'source', 'owner', 'review_date', 'expires_on', 'this_month_priority'];
 const CSV = {
   question: { cols: ['question', 'correct_answer', 'wrong_answer_1', 'wrong_answer_2', 'wrong_answer_3', 'explanation'],
     map: r => ({ question: r.question, answer: r.correct_answer, wrong1: r.wrong_answer_1, wrong2: r.wrong_answer_2, wrong3: r.wrong_answer_3, explanation: r.explanation }),
@@ -146,7 +151,7 @@ const CSV = {
 };
 const templateFor = kind => {
   const t = CSV[kind]; if (!t) return null;
-  return { file: `content-${kind.replace('_', '-')}-template.csv`, head: [...t.cols, ...COMMON_COLS], rows: t.example };
+  return { file: `content-${kind.replace('_', '-')}-template.csv`, head: [...t.cols, ...COMMON_COLS], rows: t.example.map(r => [...r, '']) };
 };
 
 module.exports = { KINDS, TOPICS, STATUSES, USABLE, ATTENTION_SQL, CSV, COMMON_COLS, needsCompliance, attention, readData, readCommon, templateFor, defaultReview };

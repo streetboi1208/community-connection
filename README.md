@@ -45,6 +45,8 @@ On a phone, open the site and choose **Add to Home Screen** to install it like a
 
 Six daily puzzles (Sunword, Huddle, Sun Spokes, Crosstown, Six Square, Trailblazer) plus the weekly game library. Games draw CNB content from the admin Content library, with source, owner, Compliance review and expiry on every item. See [docs/content-library/README.md](docs/content-library/README.md).
 
+Each person works through the whole library in their own order, with no repeats until they've seen it all; "This month's priority" items are shared and shown first. **The 601** (`#/admin/601`, admin only) is CNB's information library that game content is written from; see [docs/the601/README.md](docs/the601/README.md). Regenerate the answer book with `node scripts/answer-book.js out.pdf`, or download the live one from the Content library.
+
 ## Tests
 
 ```bash

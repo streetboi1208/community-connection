@@ -179,3 +179,8 @@
 
 @media (prefers-reduced-motion: reduce){.sw-row .sw-hit,.sw-row .sw-near,.sw-row .sw-miss,.sw-t.sw-typed,.hd-group,.pz-msg.show,.shake{animation:none}.pz-msg.show{opacity:1}}
 .chip[aria-pressed="true"] .muted{color:inherit;opacity:.85}
+.pill.pri{background:#fde3e3;color:#9b0000}
+
+/* The 601 */
+.t6-sec { font-size: 1.05rem; margin: 1.4rem 0 .5rem; display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; }
+.t6-body { white-space: pre-line; color: var(--ink, #1f2937) !important; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }

@@ -6,13 +6,16 @@ const P = require('../src/puzzles');
 const C = require('../src/content');
 
 // ---------- pure puzzle checks (no database needed) ----------
-const days = [...Array(60)].map((_, i) => new Date(Date.UTC(2026, 11, 1) + i * 864e5).toISOString().slice(0, 10));
+const days = [...Array(60)].map((_, i) => `7-${i + 1}`); // seeds, like employee 7's puzzles 1..60
 
-test('daily puzzles are the same for everyone on a day and differ day to day', () => {
-  for (const k of ['sunword', 'huddle', 'spokes', 'crosstown', 'sixsquare', 'trail']) {
-    assert.deepEqual(P.build(k, '2026-12-12'), P.build(k, '2026-12-12'), k);
-    assert.notDeepEqual(P.build(k, '2026-12-12'), P.build(k, '2026-12-14'), k);
+test('a puzzle is the same every time it is built from the same ref, and differs between refs', () => {
+  for (const k of ['spokes', 'crosstown', 'sixsquare', 'trail']) {
+    assert.deepEqual(P.build(k, '7-1:b'), P.build(k, '7-1:b'), k);
+    assert.notDeepEqual(P.build(k, '7-1:b'), P.build(k, '7-2:b'), k);
   }
+  assert.equal(P.build('sunword', 'w:CRANE').answer, 'CRANE');
+  assert.equal(P.build('huddle', 'b:0').groups.length, 4);
+  assert.equal(P.build('huddle', 'lib:99', {}), null, 'retired library item');
 });
 
 test('Six Square always has exactly one solution and matches its answer', () => {
@@ -25,7 +28,7 @@ test('Six Square always has exactly one solution and matches its answer', () => 
 
 test('Crosstown grids have no stray words and every entry crosses another', () => {
   for (const d of days) {
-    const c = P.build('crosstown', d);
+    const c = P.build('crosstown', d + ':b');
     assert.ok(c.entries.length >= 6, `${d}: ${c.entries.length} words`);
     const g = new Map();
     for (const e of c.entries) for (let i = 0; i < e.answer.length; i++) {
@@ -68,14 +71,24 @@ test('Trailblazer is solvable: every tile can be turned to connect with no loose
   }
 });
 
-test('Sunword answers are valid guesses; library days use library words', () => {
+test('personal rotation: no repeats until the whole pool is seen, own order per person, featured first', () => {
+  const lib = { category_set: [1, 2, 3].map(id => ({ id, data: { groups: P.HUDDLE[0].groups } })) };
+  const run = (emp, n, l = lib) => { const seen = new Map(), refs = []; for (let seq = 1; seq <= n; seq++) { const r = P.pickRef('huddle', { employeeId: emp, seq, lib: l, seen }); refs.push(r); seen.set(r, seq); } return refs; };
+  const total = lib.category_set.length + P.HUDDLE.length;
+  const a = run(1, total);
+  assert.equal(new Set(a).size, total, 'every Huddle set once before any repeat');
+  assert.ok(a.slice(0, 6).filter(r => r.startsWith('lib:')).length >= 3 && a.slice(0, 6).some(r => r.startsWith('b:')), 'library and built-in take turns');
+  const again = run(1, total + 2).slice(total);
+  assert.ok(again.every(r => a.slice(0, 4).includes(r)), 'after the whole pool, the ones seen longest ago come back');
+  assert.notDeepEqual(run(2, 6), run(3, 6), 'each person has their own order');
+  const feat = { category_set: [...lib.category_set, { id: 50, featured: true, data: { groups: P.HUDDLE[1].groups } }] };
+  assert.equal(run(4, 1, feat)[0], 'lib:50', "this month's priority comes first");
+  assert.equal(run(4, 3, feat).filter(r => r === 'lib:50').length, 1, 'and only once');
+  // Sunword: hundreds of built-in answers, no repeats over a year of daily play.
+  const sw = new Map(), seenW = []; for (let seq = 1; seq <= 365; seq++) { const r = P.pickRef('sunword', { employeeId: 9, seq, lib: {}, seen: sw }); seenW.push(r); sw.set(r, seq); }
+  assert.equal(new Set(seenW).size, 365);
   const guesses = new Set(P.sunwordGuesses({}));
-  for (const d of days) assert.ok(guesses.has(P.build('sunword', d).answer.toLowerCase()), d);
-  const lib = { word: [{ id: 9, data: { word: 'VAULT', clue: 'Safe room' } }] };
-  const libDays = days.filter(d => P.build('sunword', d, lib).from === 'library');
-  assert.ok(libDays.length >= 25 && libDays.length <= 35, 'about every other day');
-  assert.equal(P.build('sunword', libDays[0], lib).answer, 'VAULT');
-  assert.ok(P.sunwordGuesses(lib).includes('vault'));
+  assert.ok(seenW.every(r => guesses.has(r.slice(2).toLowerCase())), 'answers are valid guesses');
 });
 
 test('product claims are flagged for Compliance whatever the topic', () => {
@@ -212,17 +225,29 @@ test('daily puzzles: one counted play a day, library facts after the game, quiz 
   assert.equal(g.daily.length, 6); assert.ok(g.daily.every(d => d.today === null));
   const t = (await emp.get('/api/games/sunword/today')).data;
   assert.equal(t.day, today()); assert.equal(t.puzzle.answer.length, 5); assert.ok(t.guesses.length > 3000); assert.equal(t.played, null);
+  assert.equal(t.number, 1);
   assert.equal(t.fact.text, 'Pecan is the Texas state tree.');
+  assert.deepEqual((await emp.get('/api/games/sunword/today')).data.puzzle, t.puzzle, 'same puzzle on reload');
   assert.equal((await emp.post('/api/games/sunword/play', { score: 70 })).data.best, 70);
   const again = (await emp.post('/api/games/sunword/play', { score: 100 })).data;
   assert.equal(again.already, true); assert.equal(again.best, 70);
   assert.equal((await emp.get('/api/games/sunword/today')).data.played, 70);
   assert.equal((await emp.get('/api/games')).data.daily.find(d => d.key === 'sunword').today, 70);
+  // Next time they play (here: pretend today's puzzle was yesterday), they get puzzle #2, a new one.
+  await q(`UPDATE puzzle_assign SET day = day - 1 WHERE game='sunword'`); await q(`UPDATE game_plays SET day = day - 1 WHERE game='sunword'`);
+  const t2 = (await emp.get('/api/games/sunword/today')).data;
+  assert.equal(t2.number, 2); assert.notEqual(t2.puzzle.answer, t.puzzle.answer); assert.equal(t2.played, null);
   // Draft questions (from the import) stay out; an active, approved one shows up.
   assert.equal((await emp.get('/api/games/quiz/today')).data.questions.length, 0);
   const qn = await mkt.post('/api/admin/content', { kind: 'question', question: 'Which city is home to CNB headquarters?', answer: 'Midland', wrong1: 'Odessa', wrong2: 'Lubbock', wrong3: 'Dallas', topic: 'cnb', source: 'CNB website' });
   const qs = (await emp.get('/api/games/quiz/today')).data.questions;
   assert.equal(qs.length, 1); assert.equal(qs[0].a[0], 'Midland');
+  // This month's priority: everyone gets it first, even after they've seen the others.
+  const pri = await mkt.post('/api/admin/content', { kind: 'question', question: 'What is our Product of the Month?', answer: 'Mobile deposit', wrong1: 'Lockbox', wrong2: 'Wire', wrong3: 'Coin counter', topic: 'cnb', source: 'Training calendar', featured: true });
+  const q2 = (await emp.get('/api/games/quiz/today')).data.questions;
+  assert.equal(q2[0].q, 'What is our Product of the Month?'); assert.equal(q2[0].featured, true);
+  assert.equal((await mkt.get('/api/admin/content?featured=1')).data.rows.length, 1);
+  await mkt.post(`/api/admin/content/${pri.data.id}/status`, { status: 'retired' });
   await mkt.post(`/api/admin/content/${qn.data.id}/status`, { status: 'retired' });
   assert.equal((await emp.get('/api/games/quiz/today')).data.questions.length, 0);
   assert.equal((await emp.get('/api/games/nope/today')).status, 404);

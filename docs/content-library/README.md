@@ -12,7 +12,9 @@ The games pull from one place: **Your tools > Content library**. This page cover
 | Fact | "Did you know?" after each daily puzzle | One or two true sentences, an optional https link |
 | Photo set | Photo Match | 8 to 40 photos from a published event album |
 
-Daily puzzles switch every day: one day comes from the library, the next from the built-in sets, so there's always a mix of CNB content and just-for-fun puzzles. Sun Spokes, Six Square and Trailblazer are generated fresh each day and need no content.
+**Everyone works through the content in their own order.** Each day someone plays, they get a puzzle they haven't seen; nothing repeats for them until they've seen the whole pool. Someone who plays once a month still gets new content every time. Library and built-in puzzles take turns, so there's always a mix of CNB content and just-for-fun. Sun Spokes, Six Square and Trailblazer are generated per person and never run out.
+
+**This month's priority.** Tick it on an item (or put `yes` in the `this_month_priority` column) and everyone sees it the next time they play, ahead of everything else. Use it for Product of the Month or a campaign, and set an expiry date at month end so it rotates out.
 
 ## Who gathers what (proposal, adjust to fit)
 
