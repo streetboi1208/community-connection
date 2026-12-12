@@ -33,7 +33,7 @@
 
   // ---------- Sun Rush: catch the falling suns, dodge the storm clouds ----------
   function sunrush(root, done) {
-    startScreen(root, 'Sun Rush', ['Slide your finger (or use the arrow keys) to move the basket.', 'Catch suns for 2 points and gold stars for 5.', 'Dodge storm clouds: they take 4 away.', 'You have 30 seconds.'], () => {
+    startScreen(root, 'Sun Rush', ['Slide your finger (or use the arrow keys) to move the basket.', 'Catch CNB suns for 2 points and gold stars for 5.', 'Dodge storm clouds: they take 4 away.', 'You have 30 seconds.'], () => {
       const hud = document.createElement('p'); hud.className = 'ghud'; hud.setAttribute('aria-live', 'polite'); root.appendChild(hud);
       const { cv, ctx, W, H, alive } = makeCanvas(root, 1.3, 'Sun Rush game area');
       const k = H / 520, bw = W * 0.24, by = H - 34 * k;
@@ -45,11 +45,18 @@
       cv.addEventListener('keydown', e => { if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { keys[e.key] = true; e.preventDefault(); } });
       cv.addEventListener('keyup', e => { keys[e.key] = false; });
       cv.focus();
+      // The CNB logo's rising sun, tinted in the logo's gold-to-orange. Falls back to a drawn sun until it loads.
+      const logo = new Image(); let sunArt = null;
+      logo.onload = () => {
+        const c = document.createElement('canvas'); c.width = logo.naturalWidth; c.height = logo.naturalHeight;
+        const x2 = c.getContext('2d'); x2.drawImage(logo, 0, 0); x2.globalCompositeOperation = 'source-in';
+        const g = x2.createLinearGradient(0, 0, 0, c.height); g.addColorStop(0, C.gold); g.addColorStop(0.55, C.sun); g.addColorStop(1, '#e8730c');
+        x2.fillStyle = g; x2.fillRect(0, 0, c.width, c.height); sunArt = c;
+      };
+      logo.src = '/img/sun-white.png';
       const drawSun = (x, y, r) => {
-        ctx.save(); ctx.translate(x, y); ctx.strokeStyle = C.sun; ctx.lineWidth = 2.5 * k; ctx.lineCap = 'round';
-        for (let i = 0; i < 8; i++) { ctx.rotate(Math.PI / 4); ctx.beginPath(); ctx.moveTo(r * 1.2, 0); ctx.lineTo(r * 1.6, 0); ctx.stroke(); }
-        const g = ctx.createRadialGradient(-r * .3, -r * .3, r * .2, 0, 0, r); g.addColorStop(0, C.gold); g.addColorStop(1, C.sun);
-        ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, r, 0, 7); ctx.fill(); ctx.restore();
+        if (sunArt) { const w = r * 3.8, h = w * sunArt.height / sunArt.width; ctx.drawImage(sunArt, x - w / 2, y - h * 0.6, w, h); return; }
+        ctx.save(); ctx.translate(x, y); ctx.fillStyle = C.sun; ctx.beginPath(); ctx.arc(0, 0, r, 0, 7); ctx.fill(); ctx.restore();
       };
       const drawStar = (x, y, r, rot) => {
         ctx.save(); ctx.translate(x, y); ctx.rotate(rot); ctx.fillStyle = C.gold; ctx.strokeStyle = C.sun; ctx.lineWidth = 2 * k; ctx.beginPath();

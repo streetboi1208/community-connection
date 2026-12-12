@@ -99,6 +99,7 @@ test('value parsing: dates, times, hours, names', () => {
   assert.equal(I.normHours('1:30'), 1.5);
   assert.equal(I.normHours('90 min'), 1.5);
   assert.deepEqual(I.splitName('Echols, Alesha'), ['Alesha', 'Echols']);
+  assert.equal(I.properCase('JOHNSON III'), 'Johnson III'); assert.equal(I.properCase("O'NEIL-MCRAE"), "O'Neil-McRae"); assert.equal(I.properCase('DeLeon'), 'DeLeon');
   const rows = readXlsx(xlsx([['Employee ID', 'Name'], [10234, 'A & B'], ['x', 45730]]));
   assert.deepEqual(rows, [['Employee ID', 'Name'], ['10234', 'A & B'], ['x', '2025-03-14']]);
 });
@@ -159,7 +160,9 @@ test('history: volunteer rule, friends and family, duplicates, events, undo', as
   const s = pre.data.summary;
   assert.equal(pre.data.ok, false);
   assert.equal(s.errorCount, 2, JSON.stringify(s.errors)); // Gone Person not on roster; 30 hours
-  assert.equal(s.notVolunteer, 2);
+  assert.equal(s.notVolunteer, 1); // sponsorship
+  assert.equal(s.eventRecords, 1); // Off the Clock: Bowling earns event points, never volunteer hours
+  assert.equal(s.points.social.rows, 1); assert.equal(s.points.social.points, 1);
   assert.equal(s.duplicates, 1);
   assert.equal(s.employeeRecords, 2); assert.equal(s.guestRecords, 1);
   assert.equal(s.inApp['2025'], 2);
@@ -169,6 +172,9 @@ test('history: volunteer rule, friends and family, duplicates, events, undo', as
   assert.equal(done.data.committed, true);
   assert.equal(done.data.result.hoursAdded, 3); // Alesha 3/15, Pat 4/1 (bank), Gone Person 4/3 (added as former)
   assert.equal(done.data.result.guestsAdded, 1);
+  assert.equal(done.data.result.eventHoursAdded, 1);
+  const bowl = await one(`SELECT x.kind, x.minutes, o.otype, o.points_kind FROM event_hours x LEFT JOIN opportunities o ON o.id=x.opp_id WHERE x.import_batch=$1`, [done.data.result.batch]);
+  assert.deepEqual(bowl, { kind: 'social', minutes: 120, otype: 'social', points_kind: 'social' });
   const pat = await one(`SELECT h.otype, o.title, o.otype AS ot FROM hours h JOIN employees e ON e.id=h.employee_id LEFT JOIN opportunities o ON o.id=h.opp_id WHERE e.first_name='Pat'`);
   assert.deepEqual(pat, { otype: 'bank', title: 'Trunk or Treat', ot: 'bank' });
   const gone = await one(`SELECT active, emp_no FROM employees WHERE first_name='Gone'`);
@@ -181,7 +187,7 @@ test('history: volunteer rule, friends and family, duplicates, events, undo', as
   assert.equal(again.data.summary.newRecords, 0);
   // Undo removes what that import added, including the events it made.
   const u = await a.post(`/api/admin/import/batches/${done.data.result.batch}/undo`);
-  assert.equal(u.status, 200); assert.equal(u.data.removed.hours, 3); assert.equal(u.data.removed.guests, 1); assert.ok(u.data.removed.events >= 2);
+  assert.equal(u.status, 200); assert.equal(u.data.removed.hours, 3); assert.equal(u.data.removed.guests, 1); assert.equal(u.data.removed.eventHours, 1); assert.ok(u.data.removed.events >= 3);
   assert.equal((await one(`SELECT count(*)::int n FROM hours WHERE import_key LIKE 'h:%'`)).n, 0);
   assert.equal((await a.post(`/api/admin/import/batches/${done.data.result.batch}/undo`)).status, 400);
 });
@@ -245,4 +251,149 @@ test('clear sample data: fictional people and events go, demo sign-ins stay unle
   assert.equal((await new Client().post('/api/login', { username: 'demo.admin', password: PW })).status, 401);
   // Real people and history are untouched.
   assert.ok(await one(`SELECT 1 FROM hours WHERE import_key='gx-1'`));
+});
+
+test('roster: HR export with no employee numbers matches by work email and cleans up names and branches', async () => {
+  const a = await new Client().login('ana.admin');
+  await q(`INSERT INTO employees (emp_no, first_name, last_name, market_id) VALUES ('G-V900','Rosa','Remote',$1)`, [M.Lubbock]);
+  const file = xlsx([['Employee_Name', 'Branch', 'Position', 'OfficerTitle', 'Work_Email', 'Primary_Phone', 'Market', 'Floor', 'Depatment', 'Culture'],
+    ['ECHOLS, ALESHA', 'Odessa', 'Teller', '', 'Alesha.Echols@CNBTX.COM', '15550001111', 'Permian Basin', 2, 'Branch Ops', 'Y'],
+    ['MCDONALD, KAY', 'Dallas', 'Lender', 'SVP', 'kmcdonald@cnbtx.com', '15550002222', 'DFW', '', 'Lending', ''],
+    ['REMOTE, ROSA', 'Remote - Work from home', 'Analyst', 'BO', 'rremote@cnbtx.com', '15550003333', '', '', 'IT', ''],
+    ['NOBODY, NEW', 'Remote - Work from home', 'Analyst', '', 'nnobody@cnbtx.com', '15550004444', '', '', 'IT', '']]);
+  const body = { file: { name: 'Audit.xlsx', data: file.toString('base64') } };
+  const pre = await a.post('/api/admin/import/roster', body);
+  const s = pre.data.summary;
+  assert.equal(s.errorCount, 1, JSON.stringify(s.errors)); // the brand-new remote person has no market
+  assert.match(s.errors[0].problem, /Market is required/);
+  assert.deepEqual(s.ignoredColumns, ['Primary_Phone', 'Floor']);
+  const al = s.sample.find(x => x.name === 'Alesha Echols');
+  assert.equal(al.action, 'update', 'matched by work email, keeps employee number 10001'); assert.equal(al.emp_no, '10001'); assert.equal(al.branch, 'Odessa HQ');
+  const kay = s.sample.find(x => x.name === 'Kay McDonald');
+  assert.equal(kay.market, 'Dallas'); assert.equal(kay.branch, 'Dallas HQ'); assert.equal(kay.officer_title, 'SVP'); assert.match(kay.emp_no, /^W-KMCDONALD$/);
+  const rosa = s.sample.find(x => x.name === 'Rosa Remote');
+  assert.equal(rosa.action, 'link'); assert.equal(rosa.market, 'Lubbock', 'remote keeps the market they already had'); assert.equal(rosa.officer_title, 'Banking officer');
+  const fixed = xlsx([['Employee_Name', 'Branch', 'OfficerTitle', 'Work_Email', 'Market'],
+    ['ECHOLS, ALESHA', 'Odessa', '', 'alesha.echols@cnbtx.com', 'Permian Basin'], ['MCDONALD, KAY', 'Dallas', 'SVP', 'kmcdonald@cnbtx.com', 'DFW'],
+    ['REMOTE, ROSA', 'Remote - Work from home', 'BO', 'rremote@cnbtx.com', '']]);
+  const ok = await a.post('/api/admin/import/roster', { file: { name: 'Audit.xlsx', data: fixed.toString('base64') }, commit: true });
+  assert.equal(ok.data.committed, true, JSON.stringify(ok.data.summary.errors));
+  const k = await one(`SELECT officer, officer_title, title FROM employees WHERE emp_no='W-KMCDONALD'`);
+  assert.deepEqual(k, { officer: true, officer_title: 'SVP', title: null });
+  assert.ok(await one(`SELECT 1 FROM emp_aliases WHERE alias='G-V900'`));
+  // A later file with real employee numbers takes over the W- record by work email.
+  const later = await a.post('/api/admin/import/roster', { csv: 'emp_no,first_name,last_name,work_email,market\n20001,Kay,McDonald,kmcdonald@cnbtx.com,Dallas', commit: true });
+  assert.equal(later.data.summary.links, 1);
+  assert.equal((await one(`SELECT count(*)::int n FROM employees WHERE last_name='McDonald'`)).n, 1);
+});
+
+test('roster: two Galaxy records for one person are merged into the linked one', async () => {
+  const a = await new Client().login('ana.admin');
+  await q(`INSERT INTO employees (emp_no, first_name, last_name, market_id, active) VALUES ('G-R500','Dee','Double',$1,true), ('G-V501','Dee','Double',$1,false)`, [M['Permian Basin']]);
+  const old = await one(`SELECT id FROM employees WHERE emp_no='G-V501'`);
+  await q(`INSERT INTO hours (employee_id, source, date, minutes, otype, status, import_key) VALUES ($1,'admin','2025-05-01',90,'community','approved','gx-merge')`, [old.id]);
+  const r = await a.post('/api/admin/import/roster', { csv: 'name,work_email,market\n"DOUBLE, DEE",ddouble@cnbtx.com,Permian Basin', commit: true });
+  assert.equal(r.data.summary.links, 1); assert.equal(r.data.summary.merges, 1); assert.equal(r.data.result.merged, 1);
+  const p = await one(`SELECT e.emp_no, (SELECT count(*)::int FROM hours h WHERE h.employee_id=e.id) AS n FROM employees e WHERE e.emp_no='W-DDOUBLE'`);
+  assert.deepEqual(p, { emp_no: 'W-DDOUBLE', n: 1 });
+  assert.ok(await one(`SELECT 1 FROM emp_aliases WHERE alias='G-V501'`));
+  assert.equal((await one(`SELECT active FROM employees WHERE id=$1`, [old.id])).active, false);
+});
+
+test('points: work vs after hours, event caps, and the off-the-clock setting', async () => {
+  const P = require('../src/points');
+  // Thursday 2025-03-13. 4-6 PM: 1 hr work (0.75) + 1 hr after (1).
+  assert.deepEqual(P.volunteer({ date: '2025-03-13', minutes: 120, start: '16:00', end: '18:00' }), { work: 60, after: 60, points: 1.75, when: '1 hr work, 1 hr after' });
+  assert.equal(P.volunteer({ date: '2025-03-13', minutes: 120, start: '18:00', end: '20:00' }).points, 2);
+  assert.equal(P.volunteer({ date: '2025-03-13', minutes: 120, start: '09:00', end: '11:00' }).points, 1.5);
+  assert.equal(P.volunteer({ date: '2025-03-15', minutes: 180, start: '09:00', end: '12:00' }).points, 3, 'Saturday is after work hours');
+  assert.equal(P.volunteer({ date: '2025-03-15', minutes: 180 }).points, 3, 'weekend without times');
+  const nt = P.volunteer({ date: '2025-03-13', minutes: 120 });
+  assert.equal(nt.points, 1.5); assert.equal(nt.when, 'Weekday, time not recorded');
+  assert.equal(P.event({ minutes: 210, kind: 'evening' }, 0.5).points, 1, 'evening: 0.5/hr, 2 hrs max');
+  assert.equal(P.event({ minutes: 90, kind: 'luncheon' }, 0.5).points, 0.38);
+  assert.equal(P.event({ minutes: 180, kind: 'social' }, 0).points, 0);
+
+  const a = await new Client().login('ana.admin');
+  const csv = ['date,event,organization,type,hours,email,first_name,last_name,start_time,end_time',
+    '2026-03-12,Food Bank | Sort,,,2,,Eli,Tester,16:00,18:00',
+    '2026-03-14,Food Bank | Sort,,,3,,Eli,Tester,,',
+    '2026-03-19,Chamber Holiday Luncheon,Midland Chamber,luncheon,1.5,,Eli,Tester,11:30,13:00',
+    '2026-03-20,Chamber Annual Banquet,Midland Chamber,evening event,3.5,,Eli,Tester,18:00,21:30',
+    '2026-03-21,CNB Holiday Dinner,,,4,,Eli,Tester,,'].join('\n');
+  const file = csvFile('2026.csv', csv);
+  const pre = await a.post('/api/admin/import/history', { file });
+  assert.equal(pre.data.ok, true, JSON.stringify(pre.data.summary.errors));
+  const pts = pre.data.summary.points;
+  assert.equal(pts.volunteer.points, 4.75); assert.equal(pts.volunteer.noTime, 1);
+  assert.equal(pts.luncheon.points, 0.38); assert.equal(pts.evening.rows, 2); assert.equal(pts.evening.points, 2);
+  const done = await a.post('/api/admin/import/history', { file, commit: true });
+  assert.equal(done.data.result.hoursAdded, 2); assert.equal(done.data.result.eventHoursAdded, 3);
+  // Events are never volunteer hours.
+  const eli = await one(`SELECT id FROM employees WHERE username='eli.emp'`);
+  assert.equal((await one(`SELECT sum(minutes)::int m FROM hours WHERE employee_id=$1`, [eli.id])).m, 300);
+
+  const e = await new Client().login('eli.emp');
+  const mine = await e.get('/api/points?year=2026');
+  assert.equal(mine.status, 200);
+  assert.equal(mine.data.points, 7.13); assert.equal(mine.data.volunteerPoints, 4.75); assert.equal(mine.data.eventPoints, 2.38);
+  assert.equal(mine.data.lines.length, 5); assert.equal(mine.data.lines[0].date, '2026-03-21');
+  assert.equal((await e.get('/api/home')).data.myPoints, (new Date().getFullYear() === 2026 ? 7.13 : 0));
+  assert.equal((await e.get('/api/admin/points')).status, 403);
+  const all = await a.get('/api/admin/points?year=2026');
+  const row = all.data.rows.find(x => x.id === eli.id);
+  assert.equal(row.points, 7.13); assert.equal(all.data.byKind.evening.points, 2);
+  assert.ok((await a.get(`/api/admin/points/${eli.id}?year=2026`)).data.lines.length === 5);
+  const csvOut = await a.get('/api/admin/points?year=2026&format=csv');
+  assert.equal(csvOut.status, 200, JSON.stringify(csvOut.data)); assert.match(String(csvOut.data), /eli Tester/i);
+  // Off-the-clock setting changes points everywhere.
+  await q(`INSERT INTO settings (key, value) VALUES ('points_social','"none"') ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value`);
+  assert.match((await a.get('/api/admin/points?year=2026')).data.rules[4][1], /No points/);
+  await q(`UPDATE settings SET value='"event"' WHERE key='points_social'`);
+
+  // Remove a year: imported rows go, app-logged rows stay unless "all", Galaxy won't reload it.
+  await q(`INSERT INTO hours (employee_id, source, date, minutes, otype, status) VALUES ($1,'kiosk','2026-04-01',60,'community','approved')`, [eli.id]);
+  const look = await a.get('/api/admin/import/year/2026');
+  assert.equal(look.data.counts.hours.n >= 2, true); assert.equal(look.data.counts.kept.n >= 1, true); assert.equal(look.data.counts.eventHours, 3);
+  assert.equal((await a.post('/api/admin/import/year/2026/remove', { confirm: 'delete 2025' })).status, 400);
+  assert.equal((await e.post('/api/admin/import/year/2026/remove', { confirm: 'DELETE 2026' })).status, 403);
+  const rm = await a.post('/api/admin/import/year/2026/remove', { confirm: 'DELETE 2026' });
+  assert.equal(rm.status, 200, JSON.stringify(rm.data)); assert.equal(rm.data.result.eventHours, 3); assert.ok(rm.data.result.events >= 3);
+  assert.equal((await one(`SELECT count(*)::int n FROM hours WHERE date >= '2026-01-01' AND date < '2027-01-01' AND (import_key IS NOT NULL OR import_batch IS NOT NULL)`)).n, 0);
+  assert.equal((await one(`SELECT count(*)::int n FROM hours WHERE employee_id=$1 AND source='kiosk'`, [eli.id])).n, 1);
+  assert.deepEqual((await one(`SELECT value FROM settings WHERE key='removed_years'`)).value, [2026]);
+  const log = await a.get('/api/admin/import/batches');
+  assert.ok(log.data.rows.some(b => b.kind === 'remove_year'));
+  await q(`DELETE FROM settings WHERE key='removed_years'`);
+});
+
+test('history: a name shared with an old inactive record goes to the current employee', async () => {
+  const a = await new Client().login('ana.admin');
+  await q(`INSERT INTO employees (emp_no, first_name, last_name, market_id, active) VALUES ('G-OLD1','Rosa','Twin',$1,false), ('W-RTWIN','Rosa','Twin',$1,true)`, [M['Permian Basin']]);
+  const file = csvFile('h.csv', 'date,event,hours,first_name,last_name\n2025-05-01,Food Bank | Sort,2,Rosa,Twin\n');
+  const pre = await a.post('/api/admin/import/history', { file });
+  assert.equal(pre.data.summary.errorCount, 0, JSON.stringify(pre.data.summary.errors));
+  assert.equal(pre.data.summary.sample[0].who, 'Rosa Twin');
+  await q(`UPDATE employees SET active=true WHERE emp_no='G-OLD1'`);
+  assert.equal((await a.post('/api/admin/import/history', { file })).data.summary.errorCount, 1, 'two current people with one name still need an id');
+});
+
+test('board service: own hours, never volunteer hours, earns volunteer points unless turned off', async () => {
+  const a = await new Client().login('ana.admin');
+  const file = csvFile('b.csv', 'date,event,type,hours,first_name,last_name,start_time,end_time\n2025-06-05,Greenwood ISD Education Foundation- Flexible,board,2,eli,Tester,18:00,20:00\n');
+  const pre = await a.post('/api/admin/import/history', { file });
+  assert.equal(pre.data.summary.boardRecords, 1); assert.equal(pre.data.summary.employeeRecords, 0); assert.equal(pre.data.summary.points.board.points, 2);
+  assert.equal(pre.data.summary.events, 0);
+  const done = await a.post('/api/admin/import/history', { file, commit: true });
+  assert.equal(done.data.result.boardHoursAdded, 1); assert.equal(done.data.result.hoursAdded, 0); assert.equal(done.data.result.eventsCreated, 0);
+  const eli = await one(`SELECT id FROM employees WHERE username='eli.emp'`);
+  assert.equal((await one(`SELECT count(*)::int n FROM hours WHERE employee_id=$1 AND date='2025-06-05'`, [eli.id])).n, 0);
+  const e = await new Client().login('eli.emp');
+  const mine = await e.get('/api/points?year=2025');
+  assert.equal(mine.data.boardPoints, 2); assert.equal(mine.data.boardHours, 2);
+  await q(`UPDATE settings SET value='"none"' WHERE key='points_board'`);
+  assert.equal((await e.get('/api/points?year=2025')).data.boardPoints, 0);
+  await q(`UPDATE settings SET value='"volunteer"' WHERE key='points_board'`);
+  const u = await a.post(`/api/admin/import/batches/${done.data.result.batch}/undo`);
+  assert.equal(u.data.removed.boardHours, 1);
 });
