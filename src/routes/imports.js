@@ -27,7 +27,7 @@ r.post('/roster', admin, async (req, res) => {
     const p = await I.previewRoster(c, b);
     let deact = 0;
     if (deactivateMissing) {
-      const keepNos = p.recs.map(x => x.emp_no).concat(p.recs.filter(x => x.link_from).map(x => x.link_from));
+      const keepNos = p.recs.map(x => x.emp_no).concat(p.recs.filter(x => x.link_from).map(x => x.link_from), p.recs.flatMap(x => (x.merge || []).map(d => d.emp_no)));
       const keepIds = p.recs.filter(x => x.alias_of).map(x => x.alias_of);
       deact = (await c.query(`SELECT count(*)::int n FROM employees WHERE active AND emp_no NOT LIKE 'D-%' AND NOT (emp_no = ANY($1::text[])) AND NOT (id = ANY($2::int[]))`,
         [keepNos, keepIds])).rows[0].n;

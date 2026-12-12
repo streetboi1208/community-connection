@@ -42,13 +42,14 @@ const ALIASES = {
   work_email: ['work_email', 'email', 'email_address', 'e_mail', 'business_email', 'cnb_email', 'user_email'],
   market: ['market', 'region'],
   branch: ['branch', 'location', 'office', 'branch_name', 'work_location'],
-  department: ['department', 'dept', 'department_name'],
+  department: ['department', 'dept', 'department_name', 'depatment', 'departament'],
   title: ['title', 'job_title', 'position', 'officer_title'],
   officer: ['officer', 'is_officer', 'officer_yes_no'],
+  officer_title: ['officer_title', 'officertitle', 'officer_level', 'officer_rank'],
   hire_date: ['hire_date', 'start_date', 'date_of_hire', 'original_hire_date'],
   active: ['active', 'status', 'employment_status', 'is_active'],
   manager: ['manager', 'manager_name', 'supervisor', 'reports_to'],
-  culture_committee: ['culture_committee', 'committee', 'culture_committee_member'],
+  culture_committee: ['culture_committee', 'committee', 'culture_committee_member', 'culture'],
   previous_id: ['previous_id', 'old_id', 'galaxy_id', 'old_emp_no', 'previous_emp_no'],
   // history
   record_id: ['record_id', 'import_id', 'id', 'row_id', 'entry_id'],
@@ -69,6 +70,9 @@ function columns(headRow, wanted) {
     const i = head.findIndex(h => (ALIASES[k] || [k]).includes(h));
     if (i >= 0) at[k] = i;
   }
+  // Columns in the file that nothing reads (shown in the preview so nobody assumes they were loaded).
+  const used = new Set(Object.values(at));
+  Object.defineProperty(at, 'ignored', { value: headRow.map((h, i) => (used.has(i) || !String(h || '').trim() ? null : String(h).trim())).filter(Boolean) });
   return at;
 }
 const getter = (at, row) => k => (at[k] === undefined ? '' : String(row[at[k]] ?? '').trim());
@@ -129,44 +133,75 @@ function splitName(full) {
 
 // Branch to market (Eddie, Nov 15 2026). Used when a roster row has a branch but no market.
 const BRANCH_MARKET = { 'milwaukee': 'Lubbock', 'lubbock hq': 'Lubbock', 'dallas hq': 'Dallas', 'fort worth hq': 'Dallas' };
+// HR spellings of branch names, mapped to the app's branch list (Eddie, Nov 15 2026).
+const BRANCH_NAMES = { 'odessa': 'Odessa HQ', 'dallas': 'Dallas HQ', 'fort worth': 'Fort Worth HQ', 'lubbock': 'Lubbock HQ', 'midland dr': 'Midland Drive',
+  'midland dr.': 'Midland Drive', 'florida ave': 'Florida', 'remote - work from home': 'Remote', 'work from home': 'Remote', 'remote work': 'Remote' };
+function branchName(v) {
+  const s = String(v || '').replace(/\s+/g, ' ').trim();
+  if (!s) return null;
+  return BRANCH_NAMES[s.toLowerCase()] || s;
+}
+// "AGUERO" -> "Aguero", "MCDONALD" -> "McDonald", "O'NEIL-SMITH" -> "O'Neil-Smith". Mixed-case names are left alone.
+function properCase(v) {
+  const s = String(v || '').trim();
+  if (!s || s !== s.toUpperCase() || !/[A-Z]/.test(s)) return s;
+  return s.toLowerCase().replace(/(^|[\s\-'’.])([a-z])/g, (m, a, b) => a + b.toUpperCase()).replace(/\bMc([a-z])/g, (m, b) => 'Mc' + b.toUpperCase())
+    .replace(/\b(Ii|Iii|Iv|Vi|Vii)\b/g, m => m.toUpperCase());
+}
+const OFFICER_TITLES = { bo: 'Banking officer', 'bank officer': 'Banking officer', 'banking officer': 'Banking officer' };
+const NOT_OFFICER = ['', 'none', 'n/a', 'na', 'no', 'non-officer', 'non officer', 'nonofficer', '-'];
 
 // ================= Roster =================
-const ROSTER_COLS = ['emp_no', 'first_name', 'last_name', 'name', 'work_email', 'market', 'branch', 'department', 'title', 'officer', 'hire_date',
+const ROSTER_COLS = ['emp_no', 'first_name', 'last_name', 'name', 'work_email', 'market', 'branch', 'department', 'title', 'officer', 'officer_title', 'hire_date',
   'active', 'manager', 'culture_committee', 'previous_id'];
 
 async function previewRoster(c, body) {
   const rows = readTable(body);
   const at = columns(rows[0], ROSTER_COLS);
   const missing = [];
-  if (at.emp_no === undefined) missing.push('emp_no (employee number)');
+  // Employee number, or work email when the HR export has no numbers.
+  if (at.emp_no === undefined && at.work_email === undefined) missing.push('emp_no (employee number) or work_email');
   if (at.first_name === undefined && at.name === undefined) missing.push('first_name');
   if (at.last_name === undefined && at.name === undefined) missing.push('last_name');
   if (missing.length) throw new Bad(`Missing column(s): ${missing.join(', ')}. Download the template to see the expected columns.`);
   const markets = Object.fromEntries((await c.query('SELECT id, name FROM markets')).rows.map(m => [m.name.toLowerCase(), m]));
   const branches = Object.fromEntries((await c.query('SELECT b.name, m.name AS market FROM branches b JOIN markets m ON m.id=b.market_id')).rows.map(b => [b.name.toLowerCase(), b]));
-  const existing = new Map((await c.query('SELECT id, emp_no, first_name, last_name, lower(work_email) AS email FROM employees')).rows.map(e => [e.emp_no, e]));
+  const existing = new Map((await c.query('SELECT e.id, e.emp_no, e.first_name, e.last_name, lower(e.work_email) AS email, m.name AS market, e.active, (SELECT count(*)::int FROM hours h WHERE h.employee_id=e.id) AS nh FROM employees e JOIN markets m ON m.id=e.market_id')).rows.map(e => [e.emp_no, e]));
+  const byEmail = new Map([...existing.values()].filter(e => e.email).map(e => [e.email, e]));
   const aliases = new Map((await c.query('SELECT alias, employee_id FROM emp_aliases')).rows.map(a => [a.alias, a.employee_id]));
   // Galaxy placeholder people (G-...) by name, so the HR roster can take them over and keep their history.
+  // Galaxy often has two records for one person (a current sign-up and an older one holding past hours):
+  // the HR row links to the active one (then the one with more hours) and the others are merged into it.
   const placeholders = new Map();
   for (const e of existing.values()) {
     if (!/^G-/.test(e.emp_no)) continue;
     const k = nameKey(e.first_name, e.last_name);
-    placeholders.set(k, placeholders.has(k) ? null : e); // null = two people with that name, don't guess
+    if (!placeholders.has(k)) placeholders.set(k, []);
+    placeholders.get(k).push(e);
   }
-  const errors = []; const warnings = []; const recs = []; const seen = new Set(); const seenEmail = new Set();
+  for (const list of placeholders.values()) list.sort((a, b) => (b.active - a.active) || (b.nh - a.nh) || a.id - b.id);
+  const errors = []; const warnings = []; const recs = []; const seen = new Set(); const seenEmail = new Set(); const linked = new Set();
   rows.slice(1).forEach((r0, i) => {
     const g = getter(at, r0); const line = i + 2;
     let first = g('first_name'), last = g('last_name');
     if ((!first || !last) && g('name')) [first, last] = splitName(g('name'));
+    first = properCase(first); last = properCase(last);
+    const email0 = g('work_email').toLowerCase() || null;
+    const ot = g('officer_title');
+    const officerTitle = NOT_OFFICER.includes(ot.toLowerCase()) ? null : (OFFICER_TITLES[ot.toLowerCase()] || ot);
+    // No employee number: use the person already in the app with this work email, else a stable ID from the email.
+    let empNo = g('emp_no').replace(/\.0$/, '');
+    if (!empNo && email0) empNo = byEmail.has(email0) ? byEmail.get(email0).emp_no : 'W-' + email0.split('@')[0].toUpperCase().replace(/[^A-Z0-9._-]/g, '');
     const rec = {
-      line, emp_no: g('emp_no').replace(/\.0$/, ''), first_name: first, last_name: last, work_email: g('work_email').toLowerCase() || null,
-      branch: g('branch') || null, department: g('department') || null, title: g('title') || null, manager: g('manager') || null,
-      officer: at.officer !== undefined ? yes(g('officer')) : null,
+      line, emp_no: empNo, first_name: first, last_name: last, work_email: email0,
+      branch: branchName(g('branch')), department: g('department') || null, title: g('title') || null, manager: g('manager') || null,
+      officer: at.officer !== undefined ? yes(g('officer')) : at.officer_title !== undefined ? !!officerTitle : null,
+      officer_title: at.officer_title !== undefined ? officerTitle : undefined,
       culture_committee: at.culture_committee !== undefined ? yes(g('culture_committee')) : null,
       active: at.active !== undefined ? !no(g('active')) : true, previous_id: g('previous_id') || null
     };
     const err = msg => errors.push({ line, emp_no: rec.emp_no, name: `${first} ${last}`.trim(), problem: msg });
-    if (!rec.emp_no) return err('Employee number is missing.');
+    if (!rec.emp_no) return err('Employee number (or work email) is missing.');
     if (!first || !last) return err('First and last name are required.');
     if (rec.emp_no.length > 40 || first.length > 60 || last.length > 60) return err('A value is too long.');
     if (seen.has(rec.emp_no)) return err(`Employee number ${rec.emp_no} appears more than once in the file.`);
@@ -176,8 +211,34 @@ async function previewRoster(c, body) {
       if (seenEmail.has(rec.work_email)) return err(`Work email ${rec.work_email} appears more than once in the file.`);
       seenEmail.add(rec.work_email);
     }
+    // Existing person by employee number (or an earlier number), then work email, else a Galaxy placeholder to take over.
+    const ex = existing.get(rec.emp_no);
+    let match = ex || null;
+    if (ex) rec.action = 'update';
+    else if (aliases.has(rec.emp_no)) { rec.action = 'update'; rec.alias_of = aliases.get(rec.emp_no); }
+    else {
+      let link = null;
+      if (rec.work_email && byEmail.has(rec.work_email)) link = byEmail.get(rec.work_email);
+      else if (rec.previous_id && existing.get(rec.previous_id)) link = existing.get(rec.previous_id);
+      else if (!rec.previous_id) {
+        const list = placeholders.get(nameKey(first, last));
+        if (list && list.length) {
+          link = list[0];
+          if (list.length > 1) { rec.merge = list.slice(1).map(x => ({ id: x.id, emp_no: x.emp_no })); }
+        }
+      } else warnings.push({ line, problem: `previous_id ${rec.previous_id} wasn't found. Added as a new person.` });
+      if (link && linked.has(link.id)) { link = null; rec.merge = null; }
+      if (link && link.emp_no !== rec.emp_no) {
+        rec.action = 'link'; rec.link_id = link.id; rec.link_from = link.emp_no; linked.add(link.id); match = link;
+        (rec.merge || []).forEach(x => linked.add(x.id));
+        placeholders.delete(nameKey(link.first_name, link.last_name));
+      }
+      else rec.action = 'add';
+    }
     let mk = g('market');
     if (!mk && rec.branch) mk = (branches[rec.branch.toLowerCase()] || {}).market || BRANCH_MARKET[rec.branch.toLowerCase()] || (rec.branch.toLowerCase() === 'remote' ? '' : 'Permian Basin');
+    // Remote with no market: keep the market the person already has in the app.
+    if (!mk && match) mk = match.market;
     if (!mk) return err('Market is required for Remote employees.');
     const m = markets[mk.toLowerCase()] || (/dfw|dallas|fort worth/i.test(mk) ? markets.dallas : null);
     if (!m) return err(`Market "${mk}" is not one of: ${Object.values(markets).map(x => x.name).join(', ')}.`);
@@ -188,24 +249,11 @@ async function previewRoster(c, body) {
     const hd = normDate(g('hire_date'));
     if (hd === undefined) return err(`Hire date "${g('hire_date')}" isn't a date. Use YYYY-MM-DD or M/D/YYYY.`);
     rec.hire_date = hd;
-    // Existing person by employee number (or an earlier number), else a Galaxy placeholder to take over.
-    const ex = existing.get(rec.emp_no);
-    if (ex) rec.action = 'update';
-    else if (aliases.has(rec.emp_no)) { rec.action = 'update'; rec.alias_of = aliases.get(rec.emp_no); }
-    else {
-      let link = null;
-      if (rec.previous_id && existing.get(rec.previous_id)) link = existing.get(rec.previous_id);
-      else if (!rec.previous_id) {
-        const p = placeholders.get(nameKey(first, last));
-        if (p) link = p;
-        else if (placeholders.get(nameKey(first, last)) === null) warnings.push({ line, problem: `Two Galaxy records are named ${first} ${last}; add a previous_id column to link the right one. Added as a new person for now.` });
-      } else warnings.push({ line, problem: `previous_id ${rec.previous_id} wasn't found. Added as a new person.` });
-      if (link && link.emp_no !== rec.emp_no) { rec.action = 'link'; rec.link_id = link.id; rec.link_from = link.emp_no; placeholders.delete(nameKey(link.first_name, link.last_name)); }
-      else rec.action = 'add';
-    }
     recs.push(rec);
   });
-  return { rows: rows.length - 1, recs, errors, warnings, existingEmpNos: [...existing.keys()] };
+  // Galaxy people who are still active but matched no one in this file (often a nickname vs. legal name).
+  const unmatchedGalaxy = [...existing.values()].filter(e => /^G-/.test(e.emp_no) && !linked.has(e.id)).length;
+  return { rows: rows.length - 1, recs, errors, warnings, ignored: at.ignored, unmatchedGalaxy, existingEmpNos: [...existing.keys()] };
 }
 
 async function commitRoster(c, p, { deactivateMissing, actorId, fileName }) {
@@ -213,7 +261,7 @@ async function commitRoster(c, p, { deactivateMissing, actorId, fileName }) {
     'INSERT INTO branches (name, market_id) VALUES ($1,$2) ON CONFLICT (name) DO UPDATE SET name=EXCLUDED.name RETURNING id', [name, marketId])).rows[0].id : null;
   const deptId = async name => name ? (await c.query(
     'INSERT INTO departments (name) VALUES ($1) ON CONFLICT (name) DO UPDATE SET name=EXCLUDED.name RETURNING id', [name])).rows[0].id : null;
-  const counts = { added: 0, updated: 0, linked: 0, deactivated: 0 };
+  const counts = { added: 0, updated: 0, linked: 0, merged: 0, deactivated: 0 };
   const keep = [];
   for (const x of p.recs) {
     let id = x.alias_of || x.link_id || null;
@@ -221,9 +269,18 @@ async function commitRoster(c, p, { deactivateMissing, actorId, fileName }) {
       // Keep the old number as an alias so later Galaxy files and history imports still find this person.
       await c.query('INSERT INTO emp_aliases (alias, employee_id) VALUES ($1,$2) ON CONFLICT (alias) DO UPDATE SET employee_id=EXCLUDED.employee_id', [x.link_from, id]);
       await c.query('UPDATE employees SET emp_no=$2 WHERE id=$1', [id, x.emp_no]);
+      // Duplicate Galaxy records for the same person: move their history here and retire them.
+      for (const d of x.merge || []) {
+        await c.query('INSERT INTO emp_aliases (alias, employee_id) VALUES ($1,$2) ON CONFLICT (alias) DO UPDATE SET employee_id=EXCLUDED.employee_id', [d.emp_no, id]);
+        await c.query('UPDATE hours SET employee_id=$2 WHERE employee_id=$1', [d.id, id]);
+        await c.query(`UPDATE guest_hours SET host_ids = array_replace(host_ids, $1, $2) WHERE $1 = ANY(host_ids)`, [d.id, id]);
+        await c.query('UPDATE employees SET active=false, updated_at=now() WHERE id=$1', [d.id]);
+        counts.merged++;
+      }
     }
     const vals = [x.emp_no, x.first_name, x.last_name, x.market_id, await branchId(x.branch, x.market_id), await deptId(x.department), x.title,
       x.officer, x.hire_date, x.active, x.manager, x.work_email, x.culture_committee];
+    const setOfficerTitle = async eid => { if (x.officer_title !== undefined) await c.query('UPDATE employees SET officer_title=$2 WHERE id=$1', [eid, x.officer_title]); };
     if (id) {
       // Matched by an earlier number (alias) or just linked: keep the current employee number.
       await c.query(`UPDATE employees SET first_name=$1, last_name=$2, market_id=$3, branch_id=$4, department_id=$5, title=$6,
@@ -240,6 +297,7 @@ async function commitRoster(c, p, { deactivateMissing, actorId, fileName }) {
            culture_committee=COALESCE($13, employees.culture_committee), updated_at=now()
          RETURNING id`, vals)).rows[0].id;
     }
+    await setOfficerTitle(id);
     counts[x.action === 'add' ? 'added' : x.action === 'link' ? 'linked' : 'updated']++;
     keep.push(id);
   }
@@ -259,9 +317,11 @@ function rosterSummary(p, deactivateCount) {
   const n = a => p.recs.filter(x => x.action === a).length;
   return {
     rows: p.rows, valid: p.recs.length, adds: n('add'), updates: n('update'), links: n('link'), deactivations: deactivateCount || 0,
+    merges: p.recs.reduce((n, x) => n + ((x.action === 'link' && x.merge) ? x.merge.length : 0), 0),
+    ignoredColumns: p.ignored || [], unmatchedGalaxy: p.unmatchedGalaxy || 0, withoutEmail: p.recs.filter(x => !x.work_email).length,
     errorCount: p.errors.length, errors: p.errors.slice(0, 200), warnings: p.warnings.slice(0, 100),
     sample: p.recs.slice(0, 15).map(x => ({ line: x.line, emp_no: x.emp_no, name: `${x.first_name} ${x.last_name}`, email: x.work_email, market: x.market,
-      branch: x.branch, department: x.department, title: x.title, active: x.active, action: x.action, link_from: x.link_from || null }))
+      branch: x.branch, department: x.department, title: x.title, officer_title: x.officer_title || null, active: x.active, action: x.action, link_from: x.link_from || null }))
   };
 }
 
@@ -488,5 +548,5 @@ const TEMPLATES = {
 
 module.exports = {
   readTable, previewRoster, commitRoster, rosterSummary, previewHistory, commitHistory, historySummary, undoBatch, TEMPLATES,
-  normDate, normTime, normHours, splitName, nameKey, isEmployeeEmail, EMPLOYEE_DOMAIN
+  normDate, normTime, normHours, splitName, nameKey, properCase, isEmployeeEmail, EMPLOYEE_DOMAIN
 };

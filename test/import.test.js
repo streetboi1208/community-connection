@@ -99,6 +99,7 @@ test('value parsing: dates, times, hours, names', () => {
   assert.equal(I.normHours('1:30'), 1.5);
   assert.equal(I.normHours('90 min'), 1.5);
   assert.deepEqual(I.splitName('Echols, Alesha'), ['Alesha', 'Echols']);
+  assert.equal(I.properCase('JOHNSON III'), 'Johnson III'); assert.equal(I.properCase("O'NEIL-MCRAE"), "O'Neil-McRae"); assert.equal(I.properCase('DeLeon'), 'DeLeon');
   const rows = readXlsx(xlsx([['Employee ID', 'Name'], [10234, 'A & B'], ['x', 45730]]));
   assert.deepEqual(rows, [['Employee ID', 'Name'], ['10234', 'A & B'], ['x', '2025-03-14']]);
 });
@@ -245,4 +246,51 @@ test('clear sample data: fictional people and events go, demo sign-ins stay unle
   assert.equal((await new Client().post('/api/login', { username: 'demo.admin', password: PW })).status, 401);
   // Real people and history are untouched.
   assert.ok(await one(`SELECT 1 FROM hours WHERE import_key='gx-1'`));
+});
+
+test('roster: HR export with no employee numbers matches by work email and cleans up names and branches', async () => {
+  const a = await new Client().login('ana.admin');
+  await q(`INSERT INTO employees (emp_no, first_name, last_name, market_id) VALUES ('G-V900','Rosa','Remote',$1)`, [M.Lubbock]);
+  const file = xlsx([['Employee_Name', 'Branch', 'Position', 'OfficerTitle', 'Work_Email', 'Primary_Phone', 'Market', 'Floor', 'Depatment', 'Culture'],
+    ['ECHOLS, ALESHA', 'Odessa', 'Teller', '', 'Alesha.Echols@CNBTX.COM', '15550001111', 'Permian Basin', 2, 'Branch Ops', 'Y'],
+    ['MCDONALD, KAY', 'Dallas', 'Lender', 'SVP', 'kmcdonald@cnbtx.com', '15550002222', 'DFW', '', 'Lending', ''],
+    ['REMOTE, ROSA', 'Remote - Work from home', 'Analyst', 'BO', 'rremote@cnbtx.com', '15550003333', '', '', 'IT', ''],
+    ['NOBODY, NEW', 'Remote - Work from home', 'Analyst', '', 'nnobody@cnbtx.com', '15550004444', '', '', 'IT', '']]);
+  const body = { file: { name: 'Audit.xlsx', data: file.toString('base64') } };
+  const pre = await a.post('/api/admin/import/roster', body);
+  const s = pre.data.summary;
+  assert.equal(s.errorCount, 1, JSON.stringify(s.errors)); // the brand-new remote person has no market
+  assert.match(s.errors[0].problem, /Market is required/);
+  assert.deepEqual(s.ignoredColumns, ['Primary_Phone', 'Floor']);
+  const al = s.sample.find(x => x.name === 'Alesha Echols');
+  assert.equal(al.action, 'update', 'matched by work email, keeps employee number 10001'); assert.equal(al.emp_no, '10001'); assert.equal(al.branch, 'Odessa HQ');
+  const kay = s.sample.find(x => x.name === 'Kay McDonald');
+  assert.equal(kay.market, 'Dallas'); assert.equal(kay.branch, 'Dallas HQ'); assert.equal(kay.officer_title, 'SVP'); assert.match(kay.emp_no, /^W-KMCDONALD$/);
+  const rosa = s.sample.find(x => x.name === 'Rosa Remote');
+  assert.equal(rosa.action, 'link'); assert.equal(rosa.market, 'Lubbock', 'remote keeps the market they already had'); assert.equal(rosa.officer_title, 'Banking officer');
+  const fixed = xlsx([['Employee_Name', 'Branch', 'OfficerTitle', 'Work_Email', 'Market'],
+    ['ECHOLS, ALESHA', 'Odessa', '', 'alesha.echols@cnbtx.com', 'Permian Basin'], ['MCDONALD, KAY', 'Dallas', 'SVP', 'kmcdonald@cnbtx.com', 'DFW'],
+    ['REMOTE, ROSA', 'Remote - Work from home', 'BO', 'rremote@cnbtx.com', '']]);
+  const ok = await a.post('/api/admin/import/roster', { file: { name: 'Audit.xlsx', data: fixed.toString('base64') }, commit: true });
+  assert.equal(ok.data.committed, true, JSON.stringify(ok.data.summary.errors));
+  const k = await one(`SELECT officer, officer_title, title FROM employees WHERE emp_no='W-KMCDONALD'`);
+  assert.deepEqual(k, { officer: true, officer_title: 'SVP', title: null });
+  assert.ok(await one(`SELECT 1 FROM emp_aliases WHERE alias='G-V900'`));
+  // A later file with real employee numbers takes over the W- record by work email.
+  const later = await a.post('/api/admin/import/roster', { csv: 'emp_no,first_name,last_name,work_email,market\n20001,Kay,McDonald,kmcdonald@cnbtx.com,Dallas', commit: true });
+  assert.equal(later.data.summary.links, 1);
+  assert.equal((await one(`SELECT count(*)::int n FROM employees WHERE last_name='McDonald'`)).n, 1);
+});
+
+test('roster: two Galaxy records for one person are merged into the linked one', async () => {
+  const a = await new Client().login('ana.admin');
+  await q(`INSERT INTO employees (emp_no, first_name, last_name, market_id, active) VALUES ('G-R500','Dee','Double',$1,true), ('G-V501','Dee','Double',$1,false)`, [M['Permian Basin']]);
+  const old = await one(`SELECT id FROM employees WHERE emp_no='G-V501'`);
+  await q(`INSERT INTO hours (employee_id, source, date, minutes, otype, status, import_key) VALUES ($1,'admin','2025-05-01',90,'community','approved','gx-merge')`, [old.id]);
+  const r = await a.post('/api/admin/import/roster', { csv: 'name,work_email,market\n"DOUBLE, DEE",ddouble@cnbtx.com,Permian Basin', commit: true });
+  assert.equal(r.data.summary.links, 1); assert.equal(r.data.summary.merges, 1); assert.equal(r.data.result.merged, 1);
+  const p = await one(`SELECT e.emp_no, (SELECT count(*)::int FROM hours h WHERE h.employee_id=e.id) AS n FROM employees e WHERE e.emp_no='W-DDOUBLE'`);
+  assert.deepEqual(p, { emp_no: 'W-DDOUBLE', n: 1 });
+  assert.ok(await one(`SELECT 1 FROM emp_aliases WHERE alias='G-V501'`));
+  assert.equal((await one(`SELECT active FROM employees WHERE id=$1`, [old.id])).active, false);
 });

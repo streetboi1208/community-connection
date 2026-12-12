@@ -92,6 +92,8 @@ async function migrate() {
   // Real-data import tools (Eddie, Dec 8 2026): work email for matching, old IDs (Galaxy placeholders),
   // import batches (so a history or photo import can be undone), event photo albums and profile photos.
   await pool.query(`ALTER TABLE employees ADD COLUMN IF NOT EXISTS work_email text`);
+  // Officer level from HR (EVP, SVP, VP, AVP, Banking officer...); officer stays the yes/no flag.
+  await pool.query(`ALTER TABLE employees ADD COLUMN IF NOT EXISTS officer_title text`);
   await pool.query(`CREATE UNIQUE INDEX IF NOT EXISTS employees_work_email ON employees(lower(work_email)) WHERE work_email IS NOT NULL`);
   await pool.query(`CREATE TABLE IF NOT EXISTS emp_aliases (
     alias text PRIMARY KEY,

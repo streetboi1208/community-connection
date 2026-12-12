@@ -1017,11 +1017,14 @@
       options: `<label class="toggle"><input type="checkbox" data-opt="deactivateMissing"><span class="sw"></span><small>This is the full roster: mark anyone not in the file as a former employee (they keep their hours; demo sign-ins are not touched)</small></label>`,
       render: (r, done) => {
         const s = r.summary; const A2 = { add: 'New', update: 'Update', link: 'Link to Galaxy record' };
-        return `<div class="note ${s.errorCount ? '' : 'ok'}"><b>${done ? 'Imported.' : 'Check complete.'}</b> ${s.valid} of ${s.rows} rows ready · ${s.adds} new · ${s.updates} updated · ${s.links} linked to Galaxy history${s.deactivations ? ` · ${s.deactivations} will be marked former employees` : ''}${s.errorCount ? ` · <b>${s.errorCount} problem(s) to fix before importing</b>` : ''}</div>
+        return `<div class="note ${s.errorCount ? '' : 'ok'}"><b>${done ? 'Imported.' : 'Check complete.'}</b> ${s.valid} of ${s.rows} rows ready · ${s.adds} new · ${s.updates} updated · ${s.links} linked to Galaxy history${s.merges ? ` (${s.merges} duplicate Galaxy records merged in)` : ''}${s.deactivations ? ` · ${s.deactivations} will be marked former employees` : ''}${s.errorCount ? ` · <b>${s.errorCount} problem(s) to fix before importing</b>` : ''}</div>
+          ${s.ignoredColumns && s.ignoredColumns.length ? `<p class="muted" style="margin:0">Not loaded (the app doesn't use these columns): ${s.ignoredColumns.map(esc).join(', ')}.</p>` : ''}
+          ${s.withoutEmail ? `<p class="muted" style="margin:0">${s.withoutEmail} people have no work email.</p>` : ''}
+          ${s.unmatchedGalaxy ? `<p class="muted" style="margin:0">${s.unmatchedGalaxy} people from the Galaxy history didn't match anyone in this file (they may have left, or go by a different name). ${'Full roster' } marks them as former employees; their past hours still count.</p>` : ''}
           ${s.errorCount ? `<h3>Problems</h3>${problemsTable(s.errors)}<button class="btn sm ghost" id="iprob">Download problems (CSV)</button>` : ''}
           ${s.warnings.length ? `<h3>Please check</h3><ul>${s.warnings.map(w => `<li>Row ${w.line}: ${esc(w.problem)}</li>`).join('')}</ul>` : ''}
           <h3>First rows</h3>${tbl(['Row', 'Emp #', 'Name', 'Work email', 'Market', 'Branch', 'Department', 'Title', 'Active', 'What happens'],
-            s.sample.map(x => `<tr><td class="num">${x.line}</td><td>${esc(x.emp_no)}</td><td>${esc(x.name)}</td><td>${esc(x.email || '')}</td><td>${esc(x.market)}</td><td>${esc(x.branch || '')}</td><td>${esc(x.department || '')}</td><td>${esc(x.title || '')}</td><td>${x.active ? 'Yes' : 'No'}</td><td>${A2[x.action]}${x.link_from ? ` (${esc(x.link_from)})` : ''}</td></tr>`))}`;
+            s.sample.map(x => `<tr><td class="num">${x.line}</td><td>${esc(x.emp_no)}</td><td>${esc(x.name)}</td><td>${esc(x.email || '')}</td><td>${esc(x.market)}</td><td>${esc(x.branch || '')}</td><td>${esc(x.department || '')}</td><td>${esc(x.title || '')}${x.officer_title ? `<br><small class="muted">${esc(x.officer_title)}</small>` : ''}</td><td>${x.active ? 'Yes' : 'No'}</td><td>${A2[x.action]}${x.link_from ? ` (${esc(x.link_from)})` : ''}</td></tr>`))}`;
       }
     });
   }
