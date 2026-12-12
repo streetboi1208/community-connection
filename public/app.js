@@ -131,8 +131,10 @@
   // Five places on a phone: Home, Volunteer, Play, Activity, More. Everything else lives under More.
   function navItems() {
     const items = [['#/', 'Home', I.home], ['#/volunteer', 'Volunteer', I.heart], ['#/play', 'Play', I.game], ['#/activity', 'Activity', I.cal], ['#/more', 'More', I.more]];
+    // Ledger (the AI assistant) sits in the middle when it's turned on (Eddie, Dec 12 2026).
+    if (S.asst) items.splice(2, 0, ['#/ask', S.asst.name, `<span class="xledic">${I.chat}</span>`]);
     // People with a role get one more link on wide screens; on phones their tools are on Home and under More.
-    if (hasAdmin()) items.splice(4, 0, ['#/admin', 'Your tools', I.grid]);
+    if (hasAdmin()) items.splice(items.length - 1, 0, ['#/admin', 'Your tools', I.grid]);
     return items;
   }
   function paintChrome(hash) {
@@ -145,14 +147,15 @@
     const tabs = items.filter(i => i[0] !== '#/admin'); // phones keep five tabs
     const cur = (h, phone) => (h === '#/' ? hash === '#/' || hash === ''
       : h === '#/admin' ? hash.startsWith('#/admin')
-      : h === '#/more' ? ['#/more', '#/profile', '#/resume', '#/password', '#/ask'].some(x => hash.startsWith(x)) || (phone && hash.startsWith('#/admin'))
+      : h === '#/more' ? ['#/more', '#/profile', '#/resume', '#/password'].some(x => hash.startsWith(x)) || (phone && hash.startsWith('#/admin'))
       : hash.startsWith(h));
     const waiting = waitingTotal();
     const badge = waiting ? `<span class="xbdg" aria-label="${waiting} waiting on you">${waiting}</span>` : '';
     // The waiting count sits on Your tools (wide screens) or More (phones).
-    const link = phone => ([h, l, ic]) => `<a href="${h}" ${cur(h, phone) ? 'aria-current="page"' : ''}>${ic}<span>${l}</span>${(phone ? h === '#/more' : h === '#/admin') ? badge : ''}</a>`;
+    const link = phone => ([h, l, ic]) => `<a href="${h}" ${h === '#/ask' ? 'class="xled" ' : ''}${cur(h, phone) ? 'aria-current="page"' : ''}>${ic}<span>${l}</span>${(phone ? h === '#/more' : h === '#/admin') ? badge : ''}</a>`;
     $('#nav').innerHTML = items.map(link(false)).join('');
     tb.innerHTML = tabs.map(link(true)).join('');
+    tb.classList.toggle('six', tabs.length > 5);
     if (hasAdmin() && !S.sum && !S.sumLoading) { S.sumLoading = true; get('/admin/summary').then(x => { S.sum = x; S.sumLoading = false; paintChrome(location.hash); }).catch(() => { S.sumLoading = false; S.sum = {}; }); }
     const av = $('#avBtn');
     av.textContent = (S.me.first_name[0] + S.me.last_name[0]).toUpperCase();
@@ -1927,6 +1930,7 @@
   // ================= chat helper =================
   // Signed-in employees only, and only once an admin has it set up (S.asst is null otherwise).
   const AI_TAG = '<span class="aitag">AI assistant</span>';
+  const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition || null;
   function askCard() {
     if (!S.asst) return '';
     return `<a class="mrow xask" href="#/ask"><span class="xaskic">${I.chat}</span><span class="grow"><b>Ask ${esc(S.asst.name)}${AI_TAG}</b><small>Keeps track of your hours and points and helps you find your way around the bank</small></span>${I.right}</a>`;
@@ -1942,7 +1946,9 @@
       <div id="sugg"></div>
       <form class="chatbar" id="chatf"><label class="sr-only" for="chatq">Your question</label>
         <textarea id="chatq" rows="1" maxlength="500" placeholder="Ask a question" ${S.asst.open ? '' : 'disabled'}></textarea>
+        ${SpeechRec && S.asst.open ? `<button class="btn ghost xmic" type="button" id="chatMic" aria-pressed="false" aria-label="Speak your question">${I.mic}</button>` : ''}
         <button class="btn red" type="submit" aria-label="Send" ${S.asst.open ? '' : 'disabled'}>${I.send}</button></form>
+      <p class="chatfine" id="micNote" hidden></p>
       <p class="chatfine">${name} can make mistakes, so double-check anything important. Questions are saved so admins can improve answers. Never enter customer, account or personal contact details.${S.chat.length ? ' <button class="linkbtn" id="chatClear" type="button">Start over</button>' : ''}</p>`;
     const box = $('#chat');
     const paint = () => {
@@ -1970,7 +1976,26 @@
       const q = $('#chatq'); q.disabled = !S.asst.open; if (S.asst.open) q.focus();
       box.lastElementChild && box.lastElementChild.scrollIntoView({ block: 'nearest' });
     };
-    $('#chatf').addEventListener('submit', e => { e.preventDefault(); send($('#chatq').value); });
+    $('#chatf').addEventListener('submit', e => { e.preventDefault(); stopMic(); send($('#chatq').value); });
+    // Voice to text: the browser's own speech recognition (Safari and Chrome). Words land in the box so people can check them before sending.
+    // Phones without it still have the keyboard's microphone key.
+    let rec = null;
+    const stopMic = () => { if (rec) { try { rec.stop(); } catch (e) { /* already stopped */ } } };
+    const mic = $('#chatMic');
+    if (mic) mic.addEventListener('click', () => {
+      if (rec) return stopMic();
+      const box = $('#chatq'); const before = box.value ? box.value.replace(/\s*$/, ' ') : '';
+      rec = new SpeechRec(); rec.lang = 'en-US'; rec.interimResults = true; rec.continuous = false;
+      rec.onresult = ev => { box.value = (before + [...ev.results].map(r => r[0].transcript).join('')).slice(0, 500); };
+      rec.onerror = ev => {
+        const n = $('#micNote'); n.hidden = false;
+        n.textContent = ev.error === 'not-allowed' || ev.error === 'service-not-allowed' ? 'To talk to ' + S.asst.name + ', allow the microphone for this site in your browser settings. You can also tap the microphone key on your keyboard.' : ev.error === 'no-speech' ? "I didn't hear anything. Tap the microphone and try again." : "Voice isn't working right now. Try the microphone key on your keyboard instead.";
+      };
+      rec.onend = () => { rec = null; mic.setAttribute('aria-pressed', 'false'); mic.classList.remove('on'); box.focus(); };
+      $('#micNote').hidden = true;
+      mic.setAttribute('aria-pressed', 'true'); mic.classList.add('on');
+      try { rec.start(); } catch (e) { rec = null; mic.setAttribute('aria-pressed', 'false'); mic.classList.remove('on'); }
+    });
     $('#chatq').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(e.target.value); } });
     main.addEventListener('click', async e => {
       const sg = e.target.closest('[data-s]'); if (sg) return send(sg.dataset.s);
