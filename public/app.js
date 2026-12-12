@@ -129,51 +129,43 @@
   // ---------- chrome ----------
   // Five places on a phone: Home, Volunteer, Play, Activity, More. Everything else lives under More.
   function navItems() {
-    if (S.admin) {
-      const items = [['#/admin', 'Admin', I.grid]];
-      if (can('opps.create') || can('rosters.view') || can('kiosk.run')) items.push(['#/admin/opps', 'Events', I.list]);
-      if (can('hours.approve') || can('people.edit')) items.push(['#/admin/approvals', 'Approvals', I.check]);
-      if (can('reports.hours')) items.push(['#/admin/reports', 'Reports', I.chart]);
-      if (can('people.view') || can('accounts.reset')) items.push(['#/admin/people', can('people.view') ? 'People' : 'Resets', I.user]);
-      items.push(['#/admin/more', 'More', I.more]);
-      return items;
-    }
-    return [['#/', 'Home', I.home], ['#/volunteer', 'Volunteer', I.heart], ['#/play', 'Play', I.game], ['#/activity', 'Activity', I.cal], ['#/more', 'More', I.more]];
+    const items = [['#/', 'Home', I.home], ['#/volunteer', 'Volunteer', I.heart], ['#/play', 'Play', I.game], ['#/activity', 'Activity', I.cal], ['#/more', 'More', I.more]];
+    // People with a role get one more link on wide screens; on phones their tools are on Home and under More.
+    if (hasAdmin()) items.splice(4, 0, ['#/admin', 'Your tools', I.grid]);
+    return items;
   }
   function paintChrome(hash) {
     const signedIn = !!S.me && !S.me.must_change;
     $('#top').hidden = !signedIn;
-    $('#app').classList.toggle('adminmode', S.admin);
     const tb = $('#tabbar');
     tb.hidden = !signedIn;
     if (!signedIn) return;
     const items = navItems();
-    // Phones get at most 5 tabs; extra admin pages are on the admin More page.
-    const tabs = items.length > 5 ? items.slice(0, 4).concat(items.slice(-1)) : items;
-    const cur = h => (h === '#/' ? hash === '#/' || hash === '' : h === '#/admin' ? hash === '#/admin' : h === '#/more' ? ['#/more', '#/profile', '#/resume', '#/password'].some(x => hash.startsWith(x)) : hash.startsWith(h));
-    const waiting = S.admin && S.sum ? (S.sum.hours || 0) + (S.sum.profiles || 0) + (S.sum.seats || 0) : 0;
-    const link = ([h, l, ic]) => `<a href="${h}" ${cur(h) ? 'aria-current="page"' : ''}>${ic}<span>${l}</span>${h === '#/admin/approvals' && waiting ? `<span class="xbdg" aria-label="${waiting} waiting">${waiting}</span>` : ''}</a>`;
-    $('#aTag').hidden = !S.admin;
-    if (S.admin && !S.sum && !S.sumLoading) { S.sumLoading = true; get('/admin/summary').then(x => { S.sum = x; S.sumLoading = false; paintChrome(location.hash); }).catch(() => { S.sumLoading = false; S.sum = {}; }); }
-    $('#nav').innerHTML = items.map(link).join('');
-    tb.innerHTML = tabs.map(link).join('');
-    const mb = $('#modeBtn');
-    mb.hidden = !hasAdmin();
-    mb.textContent = S.admin ? 'Employee view' : 'Admin view';
+    const tabs = items.filter(i => i[0] !== '#/admin'); // phones keep five tabs
+    const cur = (h, phone) => (h === '#/' ? hash === '#/' || hash === ''
+      : h === '#/admin' ? hash.startsWith('#/admin')
+      : h === '#/more' ? ['#/more', '#/profile', '#/resume', '#/password'].some(x => hash.startsWith(x)) || (phone && hash.startsWith('#/admin'))
+      : hash.startsWith(h));
+    const waiting = waitingTotal();
+    const badge = waiting ? `<span class="xbdg" aria-label="${waiting} waiting on you">${waiting}</span>` : '';
+    // The waiting count sits on Your tools (wide screens) or More (phones).
+    const link = phone => ([h, l, ic]) => `<a href="${h}" ${cur(h, phone) ? 'aria-current="page"' : ''}>${ic}<span>${l}</span>${(phone ? h === '#/more' : h === '#/admin') ? badge : ''}</a>`;
+    $('#nav').innerHTML = items.map(link(false)).join('');
+    tb.innerHTML = tabs.map(link(true)).join('');
+    if (hasAdmin() && !S.sum && !S.sumLoading) { S.sumLoading = true; get('/admin/summary').then(x => { S.sum = x; S.sumLoading = false; paintChrome(location.hash); }).catch(() => { S.sumLoading = false; S.sum = {}; }); }
     const av = $('#avBtn');
     av.textContent = (S.me.first_name[0] + S.me.last_name[0]).toUpperCase();
     if (S.me.has_photo) av.innerHTML = `<img class="avimg" alt="" src="/api/people/${S.me.id}/photo">`;
     av.setAttribute('aria-label', 'You: profile and more');
-    av.href = S.admin ? '#/admin/more' : '#/more';
+    av.href = '#/more';
   }
-  $('#modeBtn').addEventListener('click', () => { go(S.admin ? '#/' : '#/admin'); });
 
   // ---------- router ----------
   const routes = [
     [/^#\/login$/, vLogin], [/^#\/password$/, vPassword],
     [/^#\/?$/, vHome], [/^#\/volunteer$/, vVolunteer], [/^#\/opp\/(\d+)$/, vOpp], [/^#\/activity$/, vActivity],
     [/^#\/log$/, vLog], [/^#\/profile$/, vProfile], [/^#\/resume$/, vResume],
-    [/^#\/play$/, vPlay], [/^#\/play\/([a-z]+)$/, vGame], [/^#\/more$/, vMore], [/^#\/admin\/more$/, vMore],
+    [/^#\/play$/, vPlay], [/^#\/play\/([a-z]+)$/, vGame], [/^#\/more$/, vMore], [/^#\/admin\/more$/, () => go('#/more')],
     [/^#\/admin$/, vAdminHome], [/^#\/admin\/opps$/, vAdminOpps], [/^#\/admin\/opp\/(new|\d+)$/, vAdminOppEdit],
     [/^#\/admin\/roster\/(\d+)$/, vAdminRoster], [/^#\/admin\/approvals$/, vApprovals], [/^#\/admin\/people$/, vPeople],
     [/^#\/admin\/person\/(\d+)$/, vPerson], [/^#\/admin\/import(?:\/([a-z]+))?$/, vImport], [/^#\/admin\/album\/(\d+)$/, vAlbum], [/^#\/admin\/reports$/, vReports], [/^#\/admin\/reports\/build$/, vBuilder],
@@ -191,7 +183,7 @@
       if (S.me && !S.meta && !S.me.must_change) S.meta = await get('/meta');
       S.admin = hash.startsWith('#/admin');
       if (S.admin && !hasAdmin()) return go('#/');
-      if (S.admin && hash.startsWith('#/admin/approvals')) S.sum = null; // refresh the waiting count
+      if (hash.startsWith('#/admin/approvals')) S.sum = null; // refresh the waiting count
       paintChrome(hash);
       const m = routes.find(([re]) => re.test(hash));
       if (!m) return go('#/');
@@ -270,7 +262,8 @@
   // ================= employee =================
   // Home: who you are and what to do next, in that order. One featured game, not the whole library.
   async function vHome() {
-    const [h, g] = await Promise.all([get('/home'), get('/games').catch(() => null)]);
+    const [h, g, sum] = await Promise.all([get('/home'), get('/games').catch(() => null), hasAdmin() ? get('/admin/summary').catch(() => ({})) : null]);
+    if (sum) S.sum = sum;
     const nx = h.next;
     main.innerHTML = band(`<p class="xhello">${helloWord()}, ${esc(S.me.first_name)}</p>
         <div class="xtally"><strong>${n1(h.myHours)}</strong><span>hours you've given in ${h.year}</span></div>
@@ -280,6 +273,7 @@
       + `<div class="xacts"><a class="btn red" href="#/volunteer">${I.heart}Find a way to help</a><a class="btn xout" href="#/log">${I.plus}Log hours</a></div>
       <div id="instSlot">${installCard()}</div>
       ${h.pendingHours ? `<a class="mrow" href="#/activity"><span class="pill warn">Pending</span><span class="grow">${h.pendingHours} hour entr${h.pendingHours > 1 ? 'ies are' : 'y is'} waiting for approval</span>${I.right}</a>` : ''}
+      ${sum ? homeTools(sum) : ''}
       ${nx ? `<section class="xsec"><div class="xsh"><h2>Your next shift</h2><a href="#/activity">My activity</a></div>
         <a class="xtk" href="#/opp/${nx.id}">${stub(nx.date)}<div class="xbd"><span class="xorg">${esc(nx.nonprofit || 'Community National Bank')}</span><h3>${esc(nx.title)}</h3>
           <span class="xmeta">${I.clock}${fmtT(nx.start_time)}${nx.end_time ? ' to ' + fmtT(nx.end_time) : ''}</span><span class="xmeta">${I.pin}${esc(nx.location)}</span>
@@ -345,37 +339,20 @@
     const pv = (v, l, sub, icn, admin) => [`/preview?view=${v}${admin ? '&admin=1' : ''}`, l, sub, icn, 'Preview'];
     const av = S.me.has_photo ? `<img class="avimg" alt="" src="/api/people/${S.me.id}/photo">` : esc((S.me.first_name[0] + S.me.last_name[0]).toUpperCase());
     const tiles = [
-      hasAdmin() ? `<button class="nv" id="mSwitch">${I.lock}${S.admin ? 'Employee view' : 'Admin view'}</button>` : '',
+      hasAdmin() ? `<a class="nv" href="#/admin">${I.grid}Your tools${waitingTotal() ? ` <span class="xbdg" style="position:static;margin-left:auto">${waitingTotal()}</span>` : ''}</a>` : '',
       S.hub ? `<a href="/hub/">${I.chart}Team Hub</a>` : ''  // Only people with Team Hub access see this; the server checks again.
     ].join('');
     const inst = canInstall() ? `<div class="xlist"><button data-install>${ic('download')}<span class="xtx"><b>Install the app</b><small>Add Community Connection to your home screen</small></span>${chev()}</button></div>` : '';
-    let body;
-    if (S.admin) {
-      const t = [
-        ['opps.create', '#/admin/opp/new', 'New opportunity or event', '', 'plus'], ['rosters.view', '#/admin/opps', 'Events and sign-ups', 'Rosters, exports, kiosk', 'list'],
-        ['hours.approve', '#/admin/approvals', 'Approvals', 'Hours and profile changes', 'check'], ['people.view', '#/admin/people', 'People', 'Profiles, sign-ins, resets', 'user'],
-        ['accounts.reset', '#/admin/people', 'Password resets', '', 'key'], ['data.import', '#/admin/import', 'Data imports', 'Roster, past hours, photos, sample data', 'up'], ['photos.manage', '#/admin/import/photos', 'Event photos', 'Upload albums by event', 'camera'],
-        ['reports.hours', '#/admin/reports', 'Reports', 'Participation, hours, impact, CRA', 'chart'], ['reports.hours', '#/admin/reports/build', 'Report builder', 'Any period, group, filter', 'doc'],
-        ['settings.edit', '#/admin/settings', 'Settings and audit log', 'Impact rate, Game of the Week, help desk', 'gear']
-      ].filter(x => can(x[0])); const seen = new Set();
-      body = group('Admin tools', t.filter(x => !seen.has(x[2]) && seen.add(x[2])).map(x => x.slice(1)))
-        + group('Coming next', [pv('dash', 'Dashboard and TV mode', '', 'chart', 1), pv('tickets', 'Ticketed events', 'Tiers and auto-release', 'ticket', 1), pv('raffle', 'Raffles and live drawing', '', 'gift', 1),
-          pv('storeadmin', 'Rewards store back office', '', 'gift', 1), pv('tradmin', 'Training admin', '', 'book', 1), pv('gadmin', 'Games admin', '', 'game', 1),
-          pv('galadmin', 'Photo approvals', '', 'camera', 1), pv('swagadmin', 'Swag back office', '', 'shirt', 1), pv('donations', 'Donations', '', 'heart', 1),
-          pv('cc', 'Culture Committee hub', 'Meetings, budgets, report cards', 'people', 1), pv('notify', 'Notifications', '', 'bell', 1), pv('roles', 'Roles and access', '', 'lock', 1)]);
-    } else {
-      body = group('Volunteer', [['#/volunteer', 'Find opportunities', '', 'heart'], ['#/log', 'Log outside volunteering', '', 'plus'], ['#/activity', 'My activity', '', 'cal'], ['#/resume', 'Volunteer résumé', '', 'doc']])
-        + group('Play and learn', [['#/play', 'Games', '', 'game'], pv('training', 'Training', '', 'book'), pv('rewards', 'Rewards store', '', 'gift'), pv('leaders', 'Leaderboard and badges', '', 'trophy')])
-        + group('Community', [pv('events', 'Events and tickets', '', 'ticket'), pv('gallery', 'Photo gallery', '', 'camera'),
-          pv('inbox', 'Notifications', '', 'bell'), pv('cc', 'Culture Committee hub', '', 'people'), ...(S.me.officer ? [pv('swag', 'Marketing swag', '', 'shirt')] : [])]);
-    }
+    const body = group('Volunteer', [['#/volunteer', 'Find opportunities', '', 'heart'], ['#/log', 'Log outside volunteering', '', 'plus'], ['#/activity', 'My activity', '', 'cal'], ['#/resume', 'Volunteer résumé', '', 'doc']])
+      + group('Play and learn', [['#/play', 'Games', '', 'game'], pv('training', 'Training', '', 'book'), pv('rewards', 'Rewards store', '', 'gift'), pv('leaders', 'Leaderboard and badges', '', 'trophy')])
+      + group('Community', [pv('events', 'Events and tickets', '', 'ticket'), pv('gallery', 'Photo gallery', '', 'camera'),
+        pv('inbox', 'Notifications', '', 'bell'), pv('cc', 'Culture Committee hub', '', 'people'), ...(S.me.officer ? [pv('swag', 'Marketing swag', '', 'shirt')] : [])]);
     main.innerHTML = band(`<div class="xprof"><span class="avatar">${av}</span><div><b>${esc(S.me.first_name + ' ' + S.me.last_name)}</b><small>${esc(S.me.market)}${S.me.branch ? ', ' + esc(S.me.branch) : ''}</small></div></div>
         <a class="btn sm xghost" href="#/profile">Edit profile</a>`)
       + (tiles ? `<div class="xduo">${tiles}</div>` : '') + inst + body
       + `<section class="xsec"><div class="xgrp">Account</div><div class="xlist"><a href="#/password">${ic('key')}<span class="xtx"><b>Change password</b></span>${chev()}</a>
         <button class="xred" id="mOut">${ic('out')}<span class="xtx"><b>Sign out</b></span></button></div></section>
       <p class="xnote">"Preview" items open the full preview: sample data, nothing is saved.</p>`;
-    if ($('#mSwitch')) $('#mSwitch').addEventListener('click', () => go(S.admin ? '#/' : '#/admin'));
     $('#mOut').addEventListener('click', signOut);
   }
   async function signOut() { await api('POST', '/logout').catch(() => {}); S.me = null; S.meta = null; S.sum = null; S.checkinShown = false; go('#/login'); }
@@ -686,12 +663,13 @@
     if (startWithForm) form(); else facts();
   }
 
-  // ================= admin =================
-  async function vAdminHome() {
-    const sum = await get('/admin/summary').catch(() => ({}));
-    S.sum = sum; paintChrome(location.hash);
-    const tiles = [
-      ['rosters.view', '#/admin/opps', 'list', 'Opportunities and sign-ups'],
+  // ================= your tools (role-based, no separate admin view) =================
+  // Everyone uses the same app. People with a role see the tools their permissions allow, on Home and under Your tools.
+  function myTools() {
+    const seen = new Set();
+    return [
+      ['opps.create', '#/admin/opp/new', 'plus', can('opps.createVolunteer') ? 'New opportunity or event' : 'New event'],
+      ['rosters.view', '#/admin/opps', 'list', 'Events and sign-ups'],
       ['kiosk.run', '#/admin/opps', 'ipad', 'Open the kiosk'],
       ['hours.approve', '#/admin/approvals', 'check', 'Approve hours'],
       ['people.edit', '#/admin/approvals', 'people', 'Profile changes'],
@@ -702,15 +680,37 @@
       ['reports.hours', '#/admin/reports', 'chart', 'Reports'],
       ['reports.hours', '#/admin/reports/build', 'doc', 'Report builder'],
       ['settings.edit', '#/admin/settings', 'gear', 'Settings and audit log']
-    ].filter(t => can(t[0]));
-    const seen = new Set();
-    const need = [['hours', 'Hours to approve'], ['profiles', 'Profile changes'], ['seats', 'Board seats']].filter(([k]) => sum[k] != null);
-    const scope = roles().includes('mkta') && !roles().includes('admin') ? ` Showing ${esc(S.me.market)} only.` : '';
-    main.innerHTML = band(`<h1>${helloWord()}, ${esc(S.me.first_name)}</h1><p>${roles().map(r => ROLE[r]).join(', ')}.${scope}</p>
+    ].filter(t => can(t[0]) && !seen.has(t[3]) && seen.add(t[3]));
+  }
+  const NEED = [['hours', 'Hours to approve'], ['profiles', 'Profile changes'], ['seats', 'Board seats']];
+  const waitingTotal = () => (S.sum ? NEED.reduce((a, [k]) => a + (S.sum[k] || 0), 0) : 0);
+  const needTiles = sum => { const n = NEED.filter(([k]) => sum[k] != null); return n.length ? `<div class="xneed">${n.map(([k, l]) => `<a href="#/admin/approvals" class="${sum[k] ? '' : 'zero'}"><b>${sum[k]}</b><small>${l}</small></a>`).join('')}</div>` : ''; };
+  // Home section for people with a role: what's waiting, then their first few tools.
+  function homeTools(sum) {
+    if (!hasAdmin()) return '';
+    const t = myTools(); if (!t.length) return '';
+    const waiting = NEED.some(([k]) => sum[k]);
+    return `<section class="xsec"><div class="xsh"><h2>Your tools</h2>${t.length > 4 ? `<a href="#/admin">All ${t.length} tools</a>` : ''}</div>
+      ${waiting ? needTiles(sum) : ''}
+      <div class="xtools">${t.slice(0, 4).map(x => `<a href="${x[1]}">${I[x[2]]}${x[3]}</a>`).join('')}</div></section>`;
+  }
+  async function vAdminHome() {
+    const sum = await get('/admin/summary').catch(() => ({}));
+    S.sum = sum; paintChrome(location.hash);
+    const t = myTools();
+    const first = t[0] && t[0][0] === 'opps.create' ? t.shift() : null;
+    const scope = roles().includes('mkta') && !roles().includes('admin') ? ` You manage ${esc(S.me.market)}.` : '';
+    const pv = (v, l, icn) => `<a href="/preview?view=${v}&admin=1">${ic(icn)}<span class="xtx"><b>${l}</b></span>${chev()}</a>`;
+    main.innerHTML = band(`<h1>Your tools</h1><p>${roles().map(r => ROLE[r]).join(', ')}.${scope}</p>
         ${sum.month ? `<div class="xstrip"><div><b>${n1(sum.month.hours)}</b><small>hours in ${new Date().toLocaleDateString('en-US', { month: 'long' })}</small></div><div><b>${sum.month.volunteers}</b><small>volunteers this month</small></div><div><b>${sum.participation}%</b><small>participation in ${S.meta.today.slice(0, 4)}</small></div></div>` : ''}`)
-      + (need.length ? `<section class="xsec"><div class="xsh"><h2>Waiting on you</h2></div><div class="xneed">${need.map(([k, l]) => `<a href="#/admin/approvals" class="${sum[k] ? '' : 'zero'}"><b>${sum[k]}</b><small>${l}</small></a>`).join('')}</div></section>` : '')
-      + (can('opps.create') ? `<a class="btn red xwide" href="#/admin/opp/new">${I.plus}New opportunity or event</a>` : '')
-      + `<div class="xtools">${tiles.filter(t => !seen.has(t[3]) && seen.add(t[3])).map(t => `<a href="${t[1]}">${I[t[2]]}${t[3]}</a>`).join('')}</div>`;
+      + (NEED.some(([k]) => sum[k] != null) ? `<section class="xsec"><div class="xsh"><h2>Waiting on you</h2></div>${needTiles(sum)}</section>` : '')
+      + (first ? `<a class="btn red xwide" href="${first[1]}">${I.plus}${first[3]}</a>` : '')
+      + `<div class="xtools">${t.map(x => `<a href="${x[1]}">${I[x[2]]}${x[3]}</a>`).join('')}</div>`
+      + (roles().includes('admin') ? `<section class="xsec"><div class="xlist"><details><summary><span class="xtx"><b>Coming next</b><small>Dashboard, tickets, raffles, store, training and more</small></span><span class="xtag">Preview</span>${chev()}</summary>
+          ${pv('dash', 'Dashboard and TV mode', 'chart')}${pv('tickets', 'Ticketed events', 'ticket')}${pv('raffle', 'Raffles and live drawing', 'gift')}${pv('storeadmin', 'Rewards store back office', 'gift')}
+          ${pv('tradmin', 'Training admin', 'book')}${pv('gadmin', 'Games admin', 'game')}${pv('galadmin', 'Photo approvals', 'camera')}${pv('swagadmin', 'Swag back office', 'shirt')}
+          ${pv('donations', 'Donations', 'heart')}${pv('cc', 'Culture Committee hub', 'people')}${pv('notify', 'Notifications', 'bell')}${pv('roles', 'Roles and access', 'lock')}</details></div>
+          <p class="xnote">Preview screens use sample data and save nothing.</p></section>` : '');
   }
 
   async function vAdminOpps() {
@@ -967,7 +967,7 @@
     const tabs = IMPORT_TABS.filter(t => can(t[2]));
     if (!tabs.length) return go('#/admin');
     if (!tab || !tabs.some(t => t[0] === tab)) tab = tabs[0][0];
-    main.innerHTML = `<a class="back" href="#/admin/more">${I.left}More</a><h1>Data imports</h1>
+    main.innerHTML = `<a class="back" href="#/admin">${I.left}Your tools</a><h1>Data imports</h1>
       <p class="muted" style="margin:0">Load CNB's real employees, past events, hours and photos. Every file is checked first and nothing is saved until you press Import. Importing the same file again won't create duplicates.</p>
       <div class="toolbar" role="tablist">${tabs.map(t => `<a class="chip" role="tab" href="#/admin/import/${t[0]}" aria-pressed="${t[0] === tab}">${esc(t[1])}</a>`).join('')}</div><div id="itab"></div>`;
     const el = $('#itab');
