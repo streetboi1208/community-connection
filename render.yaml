@@ -23,6 +23,21 @@ services:
           property: connectionString
       - key: DEMO_PASSWORD
         sync: false   # you type this in the Render dashboard; it becomes the password for the demo.* accounts
+      # Email from culture@cnbtx.com (see docs/email-setup.md). Type the secret values in the Render dashboard; never in chat or code.
+      - key: MAIL_PROVIDER
+        sync: false   # graph (Microsoft 365) or postmark
+      - key: MAIL_FROM
+        value: culture@cnbtx.com
+      - key: MAIL_LIVE
+        value: "false"  # set to true only after IT finishes DNS and a test email arrived
+      - key: GRAPH_TENANT_ID
+        sync: false
+      - key: GRAPH_CLIENT_ID
+        sync: false
+      - key: GRAPH_CLIENT_SECRET
+        sync: false
+      - key: PUBLIC_BASE_URL
+        sync: false   # e.g. https://wearecnb.com, used for links in emails
 databases:
   - name: community-connection-db
     plan: 0.1c-256mb  # $6/mo, kept permanently (upgraded for go-live Dec 8 2026). Free databases are deleted after 30 days.
