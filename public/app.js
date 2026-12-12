@@ -147,7 +147,7 @@
     const tabs = items.filter(i => i[0] !== '#/admin'); // phones keep five tabs
     const cur = (h, phone) => (h === '#/' ? hash === '#/' || hash === ''
       : h === '#/admin' ? hash.startsWith('#/admin')
-      : h === '#/more' ? ['#/more', '#/profile', '#/resume', '#/password'].some(x => hash.startsWith(x)) || (phone && hash.startsWith('#/admin'))
+      : h === '#/more' ? ['#/more', '#/profile', '#/resume', '#/password', '#/committee'].some(x => hash.startsWith(x)) || (phone && hash.startsWith('#/admin'))
       : hash.startsWith(h));
     const waiting = waitingTotal();
     const badge = waiting ? `<span class="xbdg" aria-label="${waiting} waiting on you">${waiting}</span>` : '';
@@ -175,7 +175,7 @@
     [/^#\/admin\/person\/(\d+)$/, vPerson], [/^#\/admin\/import(?:\/([a-z]+))?$/, vImport], [/^#\/admin\/album\/(\d+)$/, vAlbum], [/^#\/admin\/reports$/, vReports], [/^#\/admin\/reports\/build$/, vBuilder], [/^#\/admin\/points$/, vAdminPoints], [/^#\/admin\/points\/(\d+)$/, vAdminPointsPerson],
     [/^#\/admin\/settings$/, vSettings], [/^#\/admin\/content$/, vContent], [/^#\/admin\/content\/import$/, vContentImport], [/^#\/admin\/content\/guide$/, vContentGuide],
     [/^#\/admin\/content\/(new-[a-z_]+|\d+)$/, vContentEdit], [/^#\/admin\/601$/, v601], [/^#\/admin\/601\/(new|\d+)$/, v601Edit],
-    [/^#\/ask$/, vAsk], [/^#\/admin\/assistant$/, vAdminAssistant]
+    [/^#\/ask$/, vAsk], [/^#\/committee$/, vCommittee], [/^#\/admin\/assistant$/, vAdminAssistant]
   ];
   async function route() {
     const hash = location.hash || '#/';
@@ -286,6 +286,7 @@
         <a class="xtk" href="#/opp/${nx.id}">${stub(nx.date)}<div class="xbd"><span class="xorg">${esc(nx.nonprofit || 'Community National Bank')}</span><h3>${esc(nx.title)}</h3>
           <span class="xmeta">${I.clock}${fmtT(nx.start_time)}${nx.end_time ? ' to ' + fmtT(nx.end_time) : ''}</span><span class="xmeta">${I.pin}${esc(nx.location)}</span>
           <span class="xtags"><span class="xchip n">${I.check}You're signed up</span></span></div></a></section>` : ''}
+      ${h.committeeMeeting ? `<section class="xsec"><div class="xsh"><h2>Next committee meeting</h2><a href="#/committee">All meetings</a></div>${meetingTicket(h.committeeMeeting, h.committeeMeeting.time_confirmed, '#/committee')}</section>` : ''}
       ${g ? `<section class="xsec"><div class="xsh"><h2>Game of the week</h2><a href="#/play">All games</a></div>${gameStrip(g)}${dailyLine(g)}</section>` : ''}
       <section class="xsec"><div class="xsh"><h2>Explore</h2><a href="#/more">See everything</a></div>
         <div class="xgrid4">${EXPLORE.map(([v, l, icn]) => `<a href="/preview?view=${v}">${I[icn]}<span>${l}</span></a>`).join('')}</div>
@@ -700,6 +701,98 @@
       + `<section class="xsec"><div class="xsh"><h2>Points history</h2></div>${r.lines.length ? `<div class="xlist">${r.lines.map(ptsLine).join('')}</div>` : '<p class="muted">No points this year.</p>'}</section>`;
   }
 
+  // ================= Culture Committee meetings =================
+  // Standing meeting (first Wednesday, 10th floor conference room). Admins and the Culture Committee role change or cancel one date at a time.
+  const isCommittee = () => !!(S.me && (S.me.culture_committee || can('meetings.manage')));
+  const WDN = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  const NTH = [[1, 'First'], [2, 'Second'], [3, 'Third'], [4, 'Fourth'], [-1, 'Last']];
+  const mtgTime = (m, ok) => `${fmtT(m.start)} to ${fmtT(m.end)}${ok ? '' : ' (time to be confirmed)'}`;
+  function meetingTicket(m, timeOk, href) {
+    const chips = [m.status === 'cancelled' ? '<span class="xchip ro">Cancelled</span>' : '', m.status === 'changed' ? `<span class="xchip n">${m.date !== m.series_date ? `Moved from ${fmtDate(m.series_date, { month: 'short', day: 'numeric' })}` : 'Changed'}</span>` : ''].join('');
+    const tag = href ? 'a' : 'div';
+    return `<${tag} class="xtk xmtg${m.status === 'cancelled' ? ' off' : ''}" ${href ? `href="${href}"` : ''}>${stub(m.date)}<div class="xbd"><span class="xorg">Culture Committee</span><h3>${fmtDate(m.date, { weekday: 'long', month: 'long', day: 'numeric' })}</h3>
+      ${m.status === 'cancelled' ? `<span class="xmeta">${I.clock}No meeting this month</span>` : `<span class="xmeta">${I.clock}${mtgTime(m, timeOk)}</span><span class="xmeta">${I.pin}${esc(m.location)}</span>`}
+      ${m.notes && m.status !== 'cancelled' ? `<span class="xmeta xnotes">${esc(m.notes)}</span>` : ''}${m.change_note ? `<span class="xmeta xnotes"><b>Why:</b> ${esc(m.change_note)}</span>` : ''}
+      ${chips ? `<span class="xtags">${chips}</span>` : ''}</div></${tag}>`;
+  }
+  async function vCommittee() {
+    if (!isCommittee()) return go('#/more');
+    const d = await get('/committee/meetings?months=6');
+    const s = d.series;
+    if (!s) { main.innerHTML = band('<h1>Culture Committee meetings</h1><p>No standing meeting is set up yet.</p>'); return; }
+    const next = d.meetings.find(m => m.status !== 'cancelled');
+    const row = m => `<div class="xmrow">${meetingTicket(m, s.time_confirmed || (m.status === 'changed' && m.start !== s.start))}
+      ${d.canManage ? `<div class="btnrow xmact"><button class="btn sm ghost" data-mchg="${m.series_date}" type="button">${m.status === 'scheduled' ? 'Change this date' : 'Edit change'}</button>
+        ${m.status !== 'cancelled' ? `<button class="btn sm ghost" data-mcan="${m.series_date}" type="button">Cancel this date</button>` : ''}
+        ${m.changed ? `<button class="btn sm ghost" data-mres="${m.series_date}" type="button">Back to usual</button>` : ''}</div>` : ''}</div>`;
+    main.innerHTML = '<div id="cmP">' + band(`<h1>Culture Committee meetings</h1><p>${esc(s.rule)}, ${s.time_confirmed ? `${fmtT(s.start)} to ${fmtT(s.end)}` : 'time to be confirmed'}, ${esc(s.location)}.</p>`)
+      + (next ? `<section class="xsec"><div class="xsh"><h2>Next meeting</h2></div>${meetingTicket(next, s.time_confirmed || (next.status === 'changed' && next.start !== s.start))}</section>` : '')
+      + `<section class="xsec"><div class="xsh"><h2>Coming up</h2><span class="muted">Next 6 months</span></div><div class="xmlist">${d.meetings.map(row).join('')}</div>
+        ${d.canManage ? '<p class="xnote">Changing or cancelling one date leaves every other meeting as it is.</p>' : ''}</section>`
+      + (d.canManage ? `<section class="xsec"><div class="panel"><details id="mSer"${s.time_confirmed ? '' : ' open'}><summary><b>Usual meeting</b> <span class="muted">${esc(s.rule)}${s.time_confirmed ? '' : ' · time not confirmed yet'}</span></summary>
+        <form id="serF" class="formgrid" style="margin-top:12px">
+          <div class="field"><label for="sNth">Week</label><select class="input" id="sNth" name="nth">${NTH.map(([v, l]) => `<option value="${v}" ${v === s.nth ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+          <div class="field"><label for="sWd">Day</label><select class="input" id="sWd" name="weekday">${WDN.map((l, i) => `<option value="${i}" ${i === s.weekday ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+          <div class="field"><label for="sSt">Starts</label><input class="input" type="time" id="sSt" name="start" value="${s.start}" required></div>
+          <div class="field"><label for="sEn">Ends</label><input class="input" type="time" id="sEn" name="end" value="${s.end}" required></div>
+          <div class="field" style="grid-column:1/-1"><label for="sLoc">Room</label><input class="input" id="sLoc" name="location" maxlength="120" value="${esc(s.location)}" required></div>
+          <div class="field" style="grid-column:1/-1"><label for="sNo">Notes for every meeting (optional)</label><textarea class="input" id="sNo" name="notes" rows="2" maxlength="1000">${esc(s.notes)}</textarea></div>
+          <p class="err" id="sErr" hidden style="grid-column:1/-1"></p>
+          <div class="btnrow" style="grid-column:1/-1"><button class="btn red" type="submit">Save usual meeting</button>${s.time_confirmed ? '' : '<span class="muted">Saving confirms the time for everyone.</span>'}</div>
+        </form>${s.updated_by ? `<p class="muted" style="margin:8px 0 0;font-size:.82rem">Last changed by ${esc(s.updated_by)}.</p>` : ''}</details></div></section>` : '')
+      + `<section class="xsec"><div class="xlist"><a href="/preview?view=cc">${ic('people')}<span class="xtx"><b>Culture Committee hub</b><small>Agenda, ideas, minutes, budgets and more</small></span><span class="xtag">Preview</span>${chev()}</a></div></section></div>`;
+    if (!d.canManage) return;
+    const byDate = Object.fromEntries(d.meetings.map(m => [m.series_date, m]));
+    $('#cmP').addEventListener('click', async e => {
+      const c = e.target.closest('[data-mchg]'), x = e.target.closest('[data-mcan]'), r = e.target.closest('[data-mres]');
+      if (c) meetingModal(s, byDate[c.dataset.mchg], false);
+      if (x) meetingModal(s, byDate[x.dataset.mcan], true);
+      if (r) {
+        if (!(await ask(`Put the ${fmtDate(r.dataset.mres, { month: 'long', day: 'numeric' })} meeting back to the usual day, time and room?`, { yes: 'Yes, back to usual', danger: false }))) return;
+        try { await api('DELETE', '/committee/meetings/' + r.dataset.mres); toast('Back to the usual meeting.'); vCommittee(); } catch (err) { toast(err.message); }
+      }
+    });
+    $('#serF').addEventListener('submit', async e => {
+      e.preventDefault();
+      const f = formData(e.target);
+      try {
+        const out = await api('PUT', '/committee/series', { ...f, nth: Number(f.nth), weekday: Number(f.weekday) });
+        toast(out.dropped ? `Saved. ${out.dropped} one-date change${out.dropped > 1 ? 's' : ''} no longer matched and ${out.dropped > 1 ? 'were' : 'was'} removed.` : 'Saved. Every meeting without its own change uses this.');
+        vCommittee();
+      } catch (err) { showErr($('#sErr'), err); }
+    });
+  }
+  function meetingModal(s, m, cancel) {
+    const wrap = document.createElement('div');
+    wrap.className = 'ccmodal'; wrap.setAttribute('role', 'dialog'); wrap.setAttribute('aria-modal', 'true'); wrap.setAttribute('aria-labelledby', 'mT');
+    const when = fmtDate(m.series_date, { weekday: 'long', month: 'long', day: 'numeric' });
+    wrap.innerHTML = `<div class="ccbox sheet"><h2 id="mT">${cancel ? 'Cancel' : 'Change'} the ${esc(when)} meeting</h2>
+      <p class="muted" style="margin-top:0">Only this date changes. Every other meeting stays the same.</p>
+      <form id="mF" class="formgrid">${cancel ? '' : `
+        <div class="field" style="grid-column:1/-1"><label for="mD">Date</label><input class="input" type="date" id="mD" name="date" value="${m.status === 'cancelled' ? m.series_date : m.date}" min="${S.meta ? S.meta.today : ''}"></div>
+        <div class="field"><label for="mS">Starts</label><input class="input" type="time" id="mS" name="start" value="${m.start}"></div>
+        <div class="field"><label for="mE">Ends</label><input class="input" type="time" id="mE" name="end" value="${m.end}"></div>
+        <div class="field" style="grid-column:1/-1"><label for="mL">Room</label><input class="input" id="mL" name="location" maxlength="120" value="${esc(m.location)}"></div>
+        <div class="field" style="grid-column:1/-1"><label for="mN">Notes for this meeting (optional)</label><textarea class="input" id="mN" name="notes" rows="2" maxlength="1000">${esc(m.notes !== s.notes ? m.notes : '')}</textarea></div>`}
+        <div class="field" style="grid-column:1/-1"><label for="mR">${cancel ? 'Reason (optional, members see it)' : 'What changed and why (optional, members see it)'}</label><input class="input" id="mR" name="reason" maxlength="300" value="${esc(m.change_note)}" placeholder="${cancel ? 'Example: Holiday week' : 'Example: Room booked for the board meeting'}"></div>
+        <p class="err" id="mErr" hidden style="grid-column:1/-1"></p>
+        <button class="btn red" type="submit" style="grid-column:1/-1">${cancel ? 'Cancel this meeting' : 'Save this date'}</button>
+        <button class="btn ghost" type="button" data-x style="grid-column:1/-1">Go back</button></form></div>`;
+    document.body.appendChild(wrap);
+    let restore;
+    const close = () => { wrap.remove(); restore(); };
+    restore = trapFocus(wrap, close);
+    wrap.addEventListener('click', e => { if (e.target === wrap || e.target.closest('[data-x]')) close(); });
+    wrap.querySelector('#mF').addEventListener('submit', async e => {
+      e.preventDefault();
+      try {
+        await api('PUT', '/committee/meetings/' + m.series_date, { ...formData(e.target), cancelled: cancel });
+        close(); toast(cancel ? 'Meeting cancelled. The rest of the series is unchanged.' : 'Saved for this date only.'); vCommittee();
+      } catch (err) { showErr(wrap.querySelector('#mErr'), err); }
+    });
+    wrap.querySelector('input,button').focus();
+  }
+
   // ================= more =================
   // Every module in one place, grouped. Items not yet live open the full preview (sample data).
   function vMore() {
@@ -716,7 +809,7 @@
       + group('Play and learn', [['#/play', 'Games', '', 'game'], ['#/points', 'My points', '', 'star'], pv('training', 'Training', '', 'book'), pv('rewards', 'Rewards store', '', 'gift'), pv('leaders', 'Leaderboard and badges', '', 'trophy')])
       + (S.asst ? group('Help', [['#/ask', `Ask ${S.asst.name}`, '', 'chat', 'AI assistant']]) : '')
       + group('Community', [pv('events', 'Events and tickets', '', 'ticket'), pv('gallery', 'Photo gallery', '', 'camera'),
-        pv('inbox', 'Notifications', '', 'bell'), pv('cc', 'Culture Committee hub', '', 'people'), ...(S.me.officer ? [pv('swag', 'Marketing swag', '', 'shirt')] : [])]);
+        pv('inbox', 'Notifications', '', 'bell'), ...(isCommittee() ? [['#/committee', 'Culture Committee meetings', '', 'cal']] : []), pv('cc', 'Culture Committee hub', '', 'people'), ...(S.me.officer ? [pv('swag', 'Marketing swag', '', 'shirt')] : [])]);
     main.innerHTML = band(`<div class="xprof"><span class="avatar">${av}</span><div><b>${esc(S.me.first_name + ' ' + S.me.last_name)}</b><small>${esc(S.me.market)}${S.me.branch ? ', ' + esc(S.me.branch) : ''}</small></div></div>
         <a class="btn sm xghost" href="#/profile">Edit profile</a>`)
       + (tiles ? `<div class="xduo">${tiles}</div>` : '') + inst + body
@@ -1054,6 +1147,7 @@
       ['reports.hours', '#/admin/reports/build', 'doc', 'Report builder'],
       ['reports.hours', '#/admin/points', 'star', 'Points'],
       ['assistant.review', '#/admin/assistant', 'chat', 'AI assistant'],
+      ['meetings.manage', '#/committee', 'cal', 'Committee meetings'],
       ['settings.edit', '#/admin/settings', 'gear', 'Settings and audit log']
     ].filter(t => can(t[0]) && !seen.has(t[3]) && seen.add(t[3]));
   }

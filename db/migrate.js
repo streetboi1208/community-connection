@@ -286,6 +286,39 @@ async function migrate() {
   await pool.query(`CREATE INDEX IF NOT EXISTS assistant_log_emp_idx ON assistant_log(employee_id, created_at)`);
   await pool.query(`CREATE INDEX IF NOT EXISTS assistant_log_created_idx ON assistant_log(created_at)`);
   await pool.query(`INSERT INTO settings (key, value) VALUES ('assistant_enabled', 'true'), ('assistant_name', '"Ledger"'), ('assistant_cap', '20'), ('assistant_model', '"claude-haiku-5-5"') ON CONFLICT DO NOTHING`);
+  // Culture Committee standing meeting (Eddie, Dec 12 2026): first Wednesday of every month, 10th floor conference room.
+  // One series row, plus one change row per date that was moved, retimed, given notes or cancelled. See src/meetings.js.
+  await pool.query(`CREATE TABLE IF NOT EXISTS committee_meeting_series (
+    id serial PRIMARY KEY,
+    title text NOT NULL,
+    nth int NOT NULL CHECK (nth IN (1,2,3,4,5,-1)),
+    weekday int NOT NULL CHECK (weekday BETWEEN 0 AND 6),
+    start_time time NOT NULL,
+    end_time time NOT NULL,
+    time_confirmed boolean NOT NULL DEFAULT false,
+    location text NOT NULL,
+    notes text NOT NULL DEFAULT '',
+    starts_on date NOT NULL,
+    ends_on date,
+    updated_by int REFERENCES employees(id),
+    updated_at timestamptz NOT NULL DEFAULT now())`);
+  await pool.query(`CREATE TABLE IF NOT EXISTS committee_meeting_changes (
+    series_id int NOT NULL REFERENCES committee_meeting_series(id) ON DELETE CASCADE,
+    series_date date NOT NULL,
+    cancelled boolean NOT NULL DEFAULT false,
+    new_date date,
+    start_time time,
+    end_time time,
+    location text,
+    notes text,
+    reason text NOT NULL DEFAULT '',
+    updated_by int REFERENCES employees(id),
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (series_id, series_date))`);
+  // Placeholder time (noon to 1) until Eddie confirms it; the screen says "time to be confirmed" until an admin saves the series.
+  await pool.query(`INSERT INTO committee_meeting_series (title, nth, weekday, start_time, end_time, location, starts_on)
+    SELECT 'Culture Committee meeting', 1, 3, '12:00', '13:00', '10th floor conference room', '2026-12-01'
+    WHERE NOT EXISTS (SELECT 1 FROM committee_meeting_series)`);
 }
 
 if (require.main === module) {

@@ -57,6 +57,7 @@ function createApp() {
   const assistant = require('./routes/assistant');
   app.use('/api/admin/assistant', assistant.adm);
   app.use('/api/assistant', assistant.emp);
+  app.use('/api/committee', require('./routes/committee'));
   app.use('/api/admin', require('./routes/admin'));
   app.use('/api', require('./routes/employee'));
   app.use('/api', (req, res) => res.status(404).json({ error: 'Not found.' }));
