@@ -7,6 +7,7 @@ const { q, one, many, tx, audit } = require('../db');
 const A = require('../auth');
 const { Bad, str, int, bool, isoDate, toCsv } = require('../util');
 const I = require('../imports');
+const pii = require('../pii');
 
 const r = express.Router();
 const admin = A.requirePerm('data.import');
@@ -212,17 +213,18 @@ r.delete('/photos/:id', photosPerm, async (req, res) => {
 // Match file names to people: "10234.jpg" (employee number), "Jane Example.jpg" or "Example, Jane.jpg".
 r.post('/profile-photos/match', admin, async (req, res) => {
   const names = (Array.isArray(req.body?.names) ? req.body.names : []).slice(0, 3000).map(String);
-  const emps = await many(`SELECT e.id, e.emp_no, e.first_name, e.last_name, e.active, lower(e.work_email) AS email, (p.employee_id IS NOT NULL) AS has_photo
+  const emps = await many(`SELECT e.id, e.emp_no, e.first_name, e.last_name, e.active, e.work_email_hash AS email, (p.employee_id IS NOT NULL) AS has_photo
     FROM employees e LEFT JOIN profile_photos p ON p.employee_id=e.id WHERE e.emp_no NOT LIKE 'D-%'`);
   const byNo = new Map(emps.map(e => [e.emp_no.toLowerCase(), e]));
   for (const a of await many('SELECT alias, employee_id FROM emp_aliases')) { const e = emps.find(x => x.id === a.employee_id); if (e) byNo.set(a.alias.toLowerCase(), e); }
-  const byEmail = new Map(emps.filter(e => e.email).map(e => [e.email.split('@')[0], e]));
+  // Work emails are matched by keyed hash: a file named jane.example.jpg is checked as jane.example@cnbtx.com.
+  const byEmail = new Map(emps.filter(e => e.email).map(e => [e.email, e]));
   const byName = new Map();
   for (const e of emps) { const k = I.nameKey(e.first_name, e.last_name); byName.set(k, byName.has(k) ? null : e); }
   const out = names.map(n => {
     const base = n.replace(/^.*[\\/]/, '').replace(/\.[a-z0-9]+$/i, '').replace(/[_]+/g, ' ').trim();
     const k = base.toLowerCase();
-    let e = byNo.get(k) || byEmail.get(k.replace(/\s+/g, '.'));
+    let e = byNo.get(k) || byEmail.get(pii.emailHash(`${k.replace(/\s+/g, '.')}${I.EMPLOYEE_DOMAIN}`));
     if (!e) {
       const [f, l] = I.splitName(base);
       const m = byName.get(I.nameKey(f, l));

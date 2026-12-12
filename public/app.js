@@ -80,6 +80,22 @@
     });
   }
 
+  // Asks for a 6-digit code from the authenticator app. Resolves to the code, or null if cancelled.
+  function askCode(message = 'Enter the 6-digit code from your authenticator app.') {
+    return new Promise(resolve => {
+      const wrap = document.createElement('div');
+      wrap.className = 'ccmodal'; wrap.setAttribute('role', 'dialog'); wrap.setAttribute('aria-modal', 'true'); wrap.setAttribute('aria-labelledby', 'acT');
+      wrap.innerHTML = `<form class="ccbox sheet"><h2 id="acT">${esc(message)}</h2><input class="input" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" required aria-label="Code"><button class="btn red" type="submit">Continue</button><button class="btn ghost" type="button" data-x>Cancel</button></form>`;
+      document.body.appendChild(wrap);
+      let restore;
+      const end = v => { wrap.remove(); restore(); resolve(v); };
+      restore = trapFocus(wrap, () => end(null));
+      wrap.querySelector('form').addEventListener('submit', e => { e.preventDefault(); end(e.target.code.value.trim() || null); });
+      wrap.querySelector('[data-x]').addEventListener('click', () => end(null));
+      wrap.querySelector('input').focus();
+    });
+  }
+
   // ---------- install (add to home screen) ----------
   const INST = { evt: null };
   const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
@@ -162,14 +178,14 @@
 
   // ---------- router ----------
   const routes = [
-    [/^#\/login$/, vLogin], [/^#\/password$/, vPassword],
+    [/^#\/login$/, vLogin], [/^#\/password$/, vPassword], [/^#\/2step$/, vTwoStep],
     [/^#\/?$/, vHome], [/^#\/volunteer$/, vVolunteer], [/^#\/opp\/(\d+)$/, vOpp], [/^#\/activity$/, vActivity],
     [/^#\/log$/, vLog], [/^#\/profile$/, vProfile], [/^#\/resume$/, vResume],
     [/^#\/play$/, vPlay], [/^#\/play\/([a-z]+)$/, vGame], [/^#\/more$/, vMore], [/^#\/admin\/more$/, () => go('#/more')],
     [/^#\/admin$/, vAdminHome], [/^#\/admin\/opps$/, vAdminOpps], [/^#\/admin\/opp\/(new|\d+)$/, vAdminOppEdit],
     [/^#\/admin\/roster\/(\d+)$/, vAdminRoster], [/^#\/admin\/approvals$/, vApprovals], [/^#\/admin\/people$/, vPeople],
     [/^#\/admin\/person\/(\d+)$/, vPerson], [/^#\/admin\/import(?:\/([a-z]+))?$/, vImport], [/^#\/admin\/album\/(\d+)$/, vAlbum], [/^#\/admin\/reports$/, vReports], [/^#\/admin\/reports\/build$/, vBuilder],
-    [/^#\/admin\/settings$/, vSettings]
+    [/^#\/admin\/settings$/, vSettings], [/^#\/admin\/security$/, vSecurity]
   ];
   async function route() {
     const hash = location.hash || '#/';
@@ -180,6 +196,8 @@
         S.me = r.user; S.perms = r.perms; S.checkin = r.checkin || null; S.hub = !!r.hub;
       }
       if (S.me && S.me.must_change && hash !== '#/password') return go('#/password');
+      // Admin roles: the code step comes right after the password (it can be put off; admin tools stay off until then).
+      if (S.me && !S.me.must_change && S.me.mfa && S.me.mfa.pending && !S.mfaLater && hash !== '#/2step') return go('#/2step');
       if (S.me && !S.meta && !S.me.must_change) S.meta = await get('/meta');
       S.admin = hash.startsWith('#/admin');
       if (S.admin && !hasAdmin()) return go('#/');
@@ -232,7 +250,8 @@
         const r = await api('POST', '/login', formData(e.target));
         main.style.padding = '';
         S.me = null; S.meta = null; S.sum = null;
-        go(r.mustChange ? '#/password' : '#/');
+        S.mfaLater = false;
+        go(r.mustChange ? '#/password' : r.mfa ? '#/2step' : '#/');
       } catch (err) { showErr($('#le'), err); }
     });
   }
@@ -259,6 +278,47 @@
     });
   }
 
+  // ================= two-step sign-in (admin roles) =================
+  async function vTwoStep() {
+    const m = S.me && S.me.mfa;
+    if (!m || !m.pending) return go('#/');
+    const later = '<button class="btn ghost" type="button" id="tsLater">Not now (admin tools stay off)</button>';
+    if (m.pending === 'verify') {
+      main.innerHTML = `<form class="panel" id="tsf" style="max-width:460px"><h1>Two-step sign-in</h1>
+        <p class="muted" style="margin:0">Open your authenticator app and enter the 6-digit code for CNB Community Connection.</p>
+        <div class="field"><label for="tsc">Code</label><input class="input" id="tsc" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="12" required autofocus></div>
+        <details><summary>Lost your phone?</summary><p class="muted" style="margin:6px 0 0">Enter one of your recovery codes (like 7KQ4-M2XD) in the box above. Each works once. No codes left? An Administrator can reset two-step sign-in for you.</p></details>
+        <p class="err" id="tse" hidden></p><div class="btnrow"><button class="btn red" type="submit">Continue</button>${later}</div></form>`;
+      $('#tsf').addEventListener('submit', async e => {
+        e.preventDefault();
+        try { const r = await api('POST', '/mfa/verify', { code: e.target.code.value }); S.me = null; S.sum = null; if (r.recoveryCodesLeft !== undefined && r.recoveryCodesLeft <= 2) toast(`Only ${r.recoveryCodesLeft} recovery codes left. Make new ones on your profile.`); go('#/'); } catch (err) { showErr($('#tse'), err); }
+      });
+    } else {
+      const s = await api('POST', '/mfa/setup');
+      main.innerHTML = `<form class="panel" id="tsf" style="max-width:520px"><h1>Set up two-step sign-in</h1>
+        <p class="muted" style="margin:0">Your admin role can see coworkers' information, so it needs a second step: a code from an app on your phone. It takes about a minute, and you'll enter a code each time you sign in.</p>
+        <ol class="tsteps"><li>Install an authenticator app if you don't have one: Microsoft Authenticator, Google Authenticator or Authy (all free).</li>
+          <li>In the app, add an account and scan this code.</li></ol>
+        <img src="${s.qr}" alt="QR code to add CNB Community Connection to your authenticator app" width="200" height="200" style="display:block;margin:4px auto;background:#fff;padding:6px;border-radius:8px">
+        <small class="muted">Can't scan? Choose "enter a setup key" in the app and type: <span class="pw">${esc(s.secret)}</span></small>
+        <div class="field"><label for="tsc">3. Enter the 6-digit code the app shows</label><input class="input" id="tsc" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" required></div>
+        <p class="err" id="tse" hidden></p><div class="btnrow"><button class="btn red" type="submit">Turn on</button>${later}</div></form>`;
+      $('#tsf').addEventListener('submit', async e => {
+        e.preventDefault();
+        try { const r = await api('POST', '/mfa/enable', { code: e.target.code.value }); showRecovery(r.recoveryCodes, true); } catch (err) { showErr($('#tse'), err); }
+      });
+    }
+    $('#tsLater').addEventListener('click', () => { S.mfaLater = true; go('#/'); });
+  }
+  function showRecovery(codes, first) {
+    main.innerHTML = `<div class="panel" style="max-width:520px"><h1>${first ? 'Two-step sign-in is on' : 'New recovery codes'}</h1>
+      <p style="margin:0">Save these recovery codes somewhere safe (not in a text or email). If you lose your phone, each one signs you in once.${first ? '' : ' Your old codes no longer work.'}</p>
+      <div class="tscodes">${codes.map(c => `<span class="pw">${esc(c)}</span>`).join('')}</div>
+      <small class="muted">These won't be shown again.</small>
+      <div class="btnrow"><button class="btn red" id="tsDone">I saved them</button></div></div>`;
+    $('#tsDone').addEventListener('click', () => { S.me = null; S.sum = null; go(first ? '#/' : '#/profile'); });
+  }
+
   // ================= employee =================
   // Home: who you are and what to do next, in that order. One featured game, not the whole library.
   async function vHome() {
@@ -271,6 +331,7 @@
         <div class="xtwin"><div><b>${Math.round(h.marketHours).toLocaleString('en-US')}</b><small>${esc(h.market)} hours this year</small></div>
           <div title="Community hours × $${h.impactRate} per hour"><b>${compact(h.marketImpact)}</b><small>Value to our communities</small></div></div>`)
       + `<div class="xacts"><a class="btn red" href="#/volunteer">${I.heart}Find a way to help</a><a class="btn xout" href="#/log">${I.plus}Log hours</a></div>
+      ${S.me.mfa && S.me.mfa.pending ? `<a class="mrow" href="#/2step"><span class="pill warn">Admin tools off</span><span class="grow">Finish two-step sign-in to use your admin tools</span>${I.right}</a>` : ''}
       <div id="instSlot">${installCard()}</div>
       ${h.pendingHours ? `<a class="mrow" href="#/activity"><span class="pill warn">Pending</span><span class="grow">${h.pendingHours} hour entr${h.pendingHours > 1 ? 'ies are' : 'y is'} waiting for approval</span>${I.right}</a>` : ''}
       ${sum ? homeTools(sum) : ''}
@@ -526,11 +587,12 @@
         <dt>${I.user}Username</dt><dd>${esc(p.username)}</dd>${p.roles.length ? `<dt>${I.star}Roles</dt><dd>${p.roles.map(r => ROLE[r]).join(', ')}</dd>` : ''}</dl>
         ${S.checkin && S.checkin.pending ? `<div class="note"><span class="pill warn">Waiting for review</span> You asked for a change on ${new Date(S.checkin.pending.created_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}. An admin will update your profile once it's approved.</div>`
           : '<button class="btn ghost sm" id="fixInfo" type="button">Something wrong? Request a change</button>'}
+        ${p.mfa ? `<div class="note">${p.mfa.pending ? `<b>Two-step sign-in:</b> not finished, so your admin tools are off. <a href="#/2step">Finish now</a>` : `<b>Two-step sign-in is on.</b> <button class="btn ghost sm" type="button" id="newRc">New recovery codes</button>`}</div>` : ''}
         <div class="btnrow"><a class="btn ghost" href="#/resume">Volunteer résumé</a><a class="btn ghost" href="#/password">Change password</a><button class="btn ghost" id="so">Sign out</button></div></div>
       <form class="panel" id="prf"><h2>Contact and preferences</h2>
         <div class="field"><label for="pp">Mobile number (optional)</label><input class="input" id="pp" name="phone" type="tel" value="${esc(p.phone || '')}" autocomplete="tel"><small>Only admins see it. Never shown to coworkers.</small></div>
         <label class="toggle" style="align-items:flex-start"><input type="checkbox" name="text_consent" ${p.text_consent_at ? 'checked' : ''}><span class="sw"></span><small>Text me reminders about my shifts. Message and data rates may apply. Reply STOP to end. (Texting turns on in a later phase.)</small></label>
-        <div class="field"><label for="pe2">Personal email (optional)</label><input class="input" id="pe2" name="personal_email" type="email" value="${esc(p.personal_email || '')}" autocomplete="email"></div>
+        ${p.personal_email ? `<div class="field"><label>Personal email</label><p style="margin:0">${esc(p.personal_email)} <button class="btn ghost sm" type="button" id="rmPe">Remove</button></p><small>We no longer collect personal email. You can remove the one on file.</small></div>` : ''}
         <div class="field"><label for="ps">Shirt size</label><select class="input" id="ps" name="shirt_size"><option value="">Not set</option>${S.meta.sizes.map(z => `<option ${p.shirt_size === z ? 'selected' : ''}>${z}</option>`).join('')}</select></div>
         <label class="toggle"><input type="checkbox" name="show_name" ${p.show_name ? 'checked' : ''}><span class="sw"></span><small>Show my name on "Who's going" lists</small></label>
         <p class="err" id="pre" hidden></p>
@@ -539,11 +601,16 @@
     boardSeats();
     $('#so').addEventListener('click', signOut);
     if ($('#fixInfo')) $('#fixInfo').addEventListener('click', () => checkinModal(true));
+    if ($('#rmPe')) $('#rmPe').addEventListener('click', async () => { try { await api('PATCH', '/me', { personal_email: '' }); S.me = null; toast('Removed.'); route(); } catch (err) { toast(err.message); } });
+    if ($('#newRc')) $('#newRc').addEventListener('click', async () => {
+      const code = await askCode(); if (!code) return;
+      try { const r = await api('POST', '/mfa/recovery-codes', { code }); showRecovery(r.recoveryCodes, false); } catch (err) { toast(err.message); }
+    });
     $('#prf').addEventListener('submit', async e => {
       e.preventDefault();
       const f = e.target;
       try {
-        await api('PATCH', '/me', { phone: f.phone.value, personal_email: f.personal_email.value, shirt_size: f.shirt_size.value,
+        await api('PATCH', '/me', { phone: f.phone.value, shirt_size: f.shirt_size.value,
           show_name: f.show_name.checked, text_consent: f.text_consent.checked });
         S.me = null; toast('Saved.'); route();
       } catch (err) { showErr($('#pre'), err); }
@@ -679,7 +746,8 @@
       ['photos.manage', '#/admin/import/photos', 'camera', 'Event photos'],
       ['reports.hours', '#/admin/reports', 'chart', 'Reports'],
       ['reports.hours', '#/admin/reports/build', 'doc', 'Report builder'],
-      ['settings.edit', '#/admin/settings', 'gear', 'Settings and audit log']
+      ['settings.edit', '#/admin/settings', 'gear', 'Settings and audit log'],
+      ['security.view', '#/admin/security', 'lock', 'Security and contact list']
     ].filter(t => can(t[0]) && !seen.has(t[3]) && seen.add(t[3]));
   }
   const NEED = [['hours', 'Hours to approve'], ['profiles', 'Profile changes'], ['seats', 'Board seats']];
@@ -890,12 +958,13 @@
         <label class="toggle"><input type="checkbox" name="officer" ${p.officer ? 'checked' : ''}><span class="sw"></span><small>Bank officer</small></label>
         <label class="toggle"><input type="checkbox" name="active" ${p.active ? 'checked' : ''}><span class="sw"></span><small>Active employee (turning off signs them out)</small></label>
         ${isAdmin ? `<fieldset style="border:0;padding:0;margin:0"><legend class="flabel">Roles</legend>${Object.entries(ROLE).map(([k, l]) => `<label class="toggle"><input type="checkbox" name="role" value="${k}" ${p.roles.includes(k) ? 'checked' : ''}><span class="sw"></span><small>${l}</small></label>`).join('')}<small class="muted">Market admins manage only the market on this person's profile.</small></fieldset>` : ''}
-        ${isAdmin && (p.phone || p.personal_email) ? `<small class="muted">Phone: ${esc(p.phone || '—')} · Email: ${esc(p.personal_email || '—')}</small>` : ''}
+        ${isAdmin && (p.phone || p.personal_email || p.work_email) ? `<div id="ctc"><small class="muted">Work email: ${esc(p.work_email || '—')} · Mobile: ${esc(p.phone || '—')}${p.personal_email ? ` · Personal email: ${esc(p.personal_email)}` : ''}</small> <button class="btn ghost sm" type="button" id="ctcShow">Show (logged)</button></div>` : ''}
         <p class="err" id="ee" hidden></p><button class="btn red" type="submit">Save</button></form>
       <div style="display:flex;flex-direction:column;gap:16px">
         <div class="panel"><h2>Sign-in</h2>
           ${p.has_account ? `<p style="margin:0">Username <b>${esc(p.username)}</b>${p.must_change ? ' · <span class="pill warn">Temporary password</span>' : ''}${p.locked_until && new Date(p.locked_until) > new Date() ? ' · <span class="pill">Locked</span>' : ''}</p>` : '<p class="muted" style="margin:0">No sign-in yet.</p>'}
-          ${can('people.edit') ? `<button class="btn ghost" id="acct">${p.has_account ? 'Reset password' : 'Create sign-in'}</button>` : ''}<div id="acctOut"></div></div>
+          ${can('people.edit') ? `<button class="btn ghost" id="acct">${p.has_account ? 'Reset password' : 'Create sign-in'}</button>` : ''}<div id="acctOut"></div>
+          ${p.roles.length && p.has_account ? `<p style="margin:8px 0 0">Two-step sign-in: ${p.mfa_enrolled ? '<span class="pill ok">On</span>' : '<span class="pill warn">Not set up yet</span>'}</p>${isAdmin && p.mfa_enrolled && p.id !== S.me.id ? '<button class="btn ghost sm" id="mfaReset" type="button">Reset two-step (lost phone)</button>' : ''}` : ''}</div>
         ${can('hours.approve') ? `<form class="panel" id="ahf"><h2>Add hours</h2><div class="formgrid">
           <div class="field"><label>Date</label><input class="input" type="date" name="date" max="${S.meta.today}" required></div>
           <div class="field"><label>Hours</label><input class="input" type="number" name="hours" min="0.25" max="16" step="0.25" required></div>
@@ -911,6 +980,18 @@
       if (isAdmin) { body.market_id = Number(f.market_id.value); body.roles = [...f.querySelectorAll('[name=role]:checked')].map(x => x.value); }
       if (isAdmin && body.market_id !== p.market_id) body.branch_id = null;
       try { await api('PATCH', '/admin/people/' + id, body); toast('Saved.'); vPerson(id); } catch (err) { showErr($('#ee'), err); }
+    });
+    const cs = $('#ctcShow');
+    if (cs) cs.addEventListener('click', async () => {
+      try {
+        const c = await api('POST', `/admin/people/${id}/contact`);
+        $('#ctc').innerHTML = `<small>Work email: ${esc(c.work_email || '—')} · Mobile: ${esc(c.phone || '—')}${c.personal_email ? ` · Personal email: ${esc(c.personal_email)}` : ''}</small>`;
+      } catch (err) { toast(err.message); }
+    });
+    const mr = $('#mfaReset');
+    if (mr) mr.addEventListener('click', async () => {
+      if (!await ask(`Reset two-step sign-in for ${p.first_name}? Do this only after confirming it's really them (call them back at a number on file with HR). They'll set it up again at their next sign-in.`)) return;
+      try { await api('POST', `/admin/people/${id}/mfa-reset`); toast('Two-step sign-in reset.'); vPerson(id); } catch (err) { toast(err.message); }
     });
     const ab = $('#acct');
     if (ab) ab.addEventListener('click', async () => {
@@ -1508,6 +1589,49 @@
     $('#stf').addEventListener('submit', async e => {
       e.preventDefault();
       try { await api('PUT', '/admin/settings', { impact_rate: Number(e.target.impact_rate.value), helpdesk_email: e.target.helpdesk_email.value, profile_check_months: Number(e.target.profile_check_months.value), featured_game: e.target.featured_game.value }); S.meta = await get('/meta'); toast('Saved.'); } catch (err) { toast(err.message); }
+    });
+  }
+
+  // ================= Security (Administrators) =================
+  const ALERT = { failed_logins: 'Failed sign-ins', failed_logins_ip: 'Failed sign-ins (one address)', large_export: 'Large export', contact_export: 'Contact list export',
+    mfa_lockout: 'Two-step lockout', mfa_enrolled: 'Two-step set up', mfa_reset: 'Two-step reset', mfa_recovery_used: 'Recovery code used', role_granted: 'Role given' };
+  async function vSecurity() {
+    const s = await get('/admin/security');
+    const e = s.encryption;
+    const when = x => new Date(x).toLocaleString('en-US', { dateStyle: 'short', timeStyle: 'short' });
+    main.innerHTML = `<h1>Security</h1>
+      <div class="detail even"><div class="panel"><h2>Protection status</h2>
+        <dl class="facts">
+          <dt>${I.lock}Contact details</dt><dd>${e.on ? `<span class="pill ok">Encrypted</span> ${e.plain ? `<span class="pill warn">${e.plain} not yet encrypted (restart the app)</span>` : ''}` : '<span class="pill warn">Not encrypted</span> Add PII_KEY in the hosting dashboard.'}</dd>
+          <dt>${I.people}On file</dt><dd>${e.work} work emails · ${e.phone} mobile numbers${e.personal ? ` · ${e.personal} personal emails (no longer collected)` : ''}</dd>
+          <dt>${I.key}Two-step sign-in</dt><dd>${s.adminsWithoutTwoStep.length ? `<span class="pill warn">${s.adminsWithoutTwoStep.length} with a role haven't set it up</span>` : '<span class="pill ok">Everyone with a role has it on</span>'}</dd>
+          <dt>${I.bell}Alerts sent outside the app</dt><dd>${s.webhook ? '<span class="pill ok">Yes (webhook)</span>' : 'Not set up. Add ALERT_WEBHOOK_URL to post alerts to a Teams or Slack channel.'}</dd>
+        </dl>
+        ${s.adminsWithoutTwoStep.length ? `<small class="muted">Not set up yet: ${s.adminsWithoutTwoStep.map(x => `<a href="#/admin/person/${x.id}">${esc(x.name)}</a>`).join(', ')}. Their admin tools stay off until they do.</small>` : ''}</div>
+      <form class="panel" id="cxf"><h2>Contact list for a mail merge</h2>
+        <p class="muted" style="margin:0">The only way to see everyone's contact details at once. Each export is logged with your reason and raises a security alert. Delete the file when you're done.</p>
+        <div class="field"><label for="cxp">Why do you need it?</label><input class="input" id="cxp" name="purpose" maxlength="200" required placeholder="e.g. Mailing volunteer award letters"></div>
+        <div class="formgrid"><div class="field"><label for="cxm">Market</label><select class="input" id="cxm" name="market_id"><option value="">All markets</option>${S.meta.markets.map(m => `<option value="${m.id}">${esc(m.name)}</option>`).join('')}</select></div>
+          <div class="field"><label for="cxw">Include</label><select class="input" id="cxw" name="fields"><option value="all">Emails and mobile numbers</option><option value="work_email">Emails only</option><option value="phone">Mobile numbers only</option></select></div></div>
+        <label class="toggle"><input type="checkbox" name="text_ok_only"><span class="sw"></span><small>Only people who agreed to texts</small></label>
+        <p class="err" id="cxe" hidden></p><button class="btn red" type="submit">Export CSV</button></form></div>
+      <div class="panel"><div class="btnrow" style="justify-content:space-between"><h2>Alerts${s.unseen ? ` <span class="pill warn">${s.unseen} new</span>` : ''}</h2>${s.unseen ? '<button class="btn ghost sm" id="seen">Mark all as seen</button>' : ''}</div>
+        <div class="tablewrap"><table class="stbl tight"><thead><tr><th>When</th><th>Type</th><th>What happened</th><th>Seen</th></tr></thead><tbody>
+        ${s.alerts.map(x => `<tr><td>${when(x.at)}</td><td>${esc(ALERT[x.kind] || x.kind)}</td><td>${esc(x.message)}</td><td>${x.seen_at ? esc(x.seen_by || '') : '<span class="pill warn">New</span>'}</td></tr>`).join('') || '<tr><td colspan="4" class="muted">No alerts.</td></tr>'}
+        </tbody></table></div></div>`;
+    if ($('#seen')) $('#seen').addEventListener('click', async () => { try { await api('POST', '/admin/security/alerts/seen'); vSecurity(); } catch (err) { toast(err.message); } });
+    $('#cxf').addEventListener('submit', async ev => {
+      ev.preventDefault();
+      const f = ev.target;
+      try {
+        const r = await fetch('/api/admin/contacts/export', { method: 'POST', credentials: 'same-origin', headers: { 'X-Requested-With': 'cc', 'Content-Type': 'application/json' },
+          body: JSON.stringify({ purpose: f.purpose.value, market_id: f.market_id.value || null, fields: f.fields.value, text_ok_only: f.text_ok_only.checked }) });
+        if (!r.ok) { let d = {}; try { d = await r.json(); } catch (x) { /* */ } throw new Error(d.error || 'Export failed.'); }
+        const url = URL.createObjectURL(await r.blob());
+        const a = document.createElement('a'); a.href = url; a.download = `contact-list-${S.meta.today}.csv`; document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        toast('Exported. This was logged.'); vSecurity();
+      } catch (err) { showErr($('#cxe'), err); }
     });
   }
 

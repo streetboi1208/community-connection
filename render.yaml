@@ -23,6 +23,10 @@ services:
           property: connectionString
       - key: DEMO_PASSWORD
         sync: false   # you type this in the Render dashboard; it becomes the password for the demo.* accounts
+      - key: PII_KEY
+        sync: false   # encryption key for emails and phone numbers. Generate it yourself; type it only into the Render dashboard. Never commit it.
+      - key: ALERT_WEBHOOK_URL
+        sync: false   # optional: Teams or Slack incoming-webhook address that receives security alerts
 databases:
   - name: community-connection-db
     plan: 0.1c-256mb  # $6/mo, kept permanently (upgraded for go-live Dec 8 2026). Free databases are deleted after 30 days.

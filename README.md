@@ -81,15 +81,22 @@ Templates: download from each tab (`/api/admin/import/templates/roster` and `/hi
 
 ## Security notes
 
-- Passwords hashed with scrypt; sessions are random tokens stored hashed, in HttpOnly SameSite cookies, 12-hour lifetime.
+- Passwords hashed with scrypt (N=2^14, r=8, p=5); older hashes upgrade at next sign-in. Sessions are random tokens stored hashed, in HttpOnly SameSite cookies, 12-hour lifetime.
+- No self-registration: every sign-in is created by an admin (or a Team Hub access manager) and starts with a one-time temporary password.
+- **Two-step sign-in for every admin role** (authenticator app, RFC 6238). Until the code step is done the session has employee access only. One-time recovery codes; only an Administrator can reset someone's two-step. Codes can't be replayed; 5 wrong codes lock the account and raise an alert.
+- **Contact details encrypted at rest** (work email, personal email, mobile, authenticator secrets): AES-256-GCM with the key in the `PII_KEY` environment variable, never in the database. Imports and text opt-outs match by keyed hash (HMAC-SHA256), so nothing is decrypted to match. Rotate with `PII_KEY_OLD`. See `src/pii.js`.
+- Work email accepts only `name@cnbtx.com`. Personal email is no longer collected (an existing one can be removed).
+- Contact details are masked on screens; a full view is an Administrator-only, logged click. The only bulk view is the Administrator-only **contact list export** (Your tools > Security), which requires a reason, is logged and raises an alert.
+- **Security alerts** (Your tools > Security, the server log as `[SECURITY ALERT]`, and `ALERT_WEBHOOK_URL` if set): failed sign-in bursts (all accounts, and per address), large exports, contact exports, two-step lockouts/resets/recovery-code use, and role grants.
 - Login rate limiting and account lockout; generic error messages.
 - CSRF: every state-changing request needs an `X-Requested-With: cc` header plus SameSite cookies.
 - Strict Content-Security-Policy (no inline scripts), HSTS in production, no API caching.
-- Parameterized SQL everywhere; CSV exports neutralize spreadsheet formulas.
-- Audit log of sign-ins, approvals, role changes, account resets, imports, kiosk activity and settings.
-- Phone numbers and personal email are visible only to Administrators.
+- Parameterized SQL everywhere; CSV exports neutralize spreadsheet formulas and are logged.
+- Audit log of sign-ins, approvals, role changes, account resets, imports, exports, contact views, kiosk activity and settings. Expired sessions are deleted.
 
-Before real data: independent penetration test, ISO review of hosting, two-step verification for admin roles (planned), backups and monitoring, and Privacy Guide sign-off.
+**Setting the encryption key:** generate it on your own computer with `node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"`, paste it into Render > Environment as `PII_KEY`, and keep a copy in the bank's password vault. Losing it means the encrypted contact details can't be read. The app encrypts existing rows on the next start.
+
+Before real data: independent penetration test, ISO review of hosting, backups and monitoring, and Privacy Guide sign-off.
 
 ## Team Hub (private)
 

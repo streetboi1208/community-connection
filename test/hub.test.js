@@ -19,6 +19,7 @@ const { migrate } = require('../db/migrate');
 const { seedHub } = require('../db/hub-seed');
 const { hashPassword } = require('../src/auth');
 const { createApp } = require('../src/server');
+const { passTwoStep } = require('./_two-step');
 
 let base, server;
 class Client {
@@ -38,7 +39,7 @@ class Client {
   put(p, b) { return this.req('PUT', p, b || {}); }
   patch(p, b) { return this.req('PATCH', p, b || {}); }
   del(p) { return this.req('DELETE', p); }
-  async login(u) { const r = await this.post('/api/login', { username: u, password: PW }); assert.equal(r.status, 200, `${u}: ${JSON.stringify(r.data)}`); return this; }
+  async login(u) { const r = await this.post('/api/login', { username: u, password: PW }); assert.equal(r.status, 200, `${u}: ${JSON.stringify(r.data)}`); await passTwoStep(this, u, r.data, { one, q }); return this; }
 }
 const as = u => new Client().login(u);
 const id = async u => (await one('SELECT id FROM employees WHERE username=$1', [u])).id;
