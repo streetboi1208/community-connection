@@ -53,6 +53,7 @@ test('ideas box: anonymous ideas keep no author; agenda from ideas; publish show
   assert.equal((await one('SELECT author_id FROM cc_ideas WHERE id=$1', [anon.data.id])).author_id, null, 'no author stored');
   const ideas = (await C.pat.get('/api/cc/meetings')).data.ideas;
   assert.equal(ideas.find(i => i.id === anon.data.id).by, null);
+  assert.match(ideas[0].at, /^\d{4}-\d{2}-\d{2}$/, 'date the browser can show');
   assert.equal((await C.pat.post(`/api/cc/meetings/${nextDate}/publish`)).status, 400, 'empty agenda');
   assert.equal((await C.pat.post(`/api/cc/meetings/${nextDate}/agenda`, { title: 'Welcome and quorum check', who: 'Pat', minutes: 5 })).status, 200);
   assert.equal((await C.pat.post(`/api/cc/meetings/${nextDate}/agenda`, { idea_id: ideas.find(i => i.text.startsWith('Ugly')).id })).status, 200);

@@ -146,10 +146,10 @@ r.get('/cc/meetings', member, async (req, res) => {
   }
   const pastOut = [];
   for (const p of past.slice(0, 12)) pastOut.push({ ...p, ...(await detail(p.date, req.cc)) });
-  const ideas = (await many(`SELECT i.id, i.text, i.anonymous, i.status, i.created_at, CASE WHEN i.anonymous THEN NULL ELSE e.first_name || ' ' || e.last_name END AS by,
+  const ideas = (await many(`SELECT i.id, i.text, i.anonymous, i.status, i.created_at, to_char(i.created_at AT TIME ZONE 'America/Chicago','YYYY-MM-DD') AS d, CASE WHEN i.anonymous THEN NULL ELSE e.first_name || ' ' || e.last_name END AS by,
       i.author_id = $1 AS mine
     FROM cc_ideas i LEFT JOIN employees e ON e.id=i.author_id ORDER BY (i.status='New') DESC, i.created_at DESC LIMIT 200`, [req.user.id]))
-    .map(i => ({ id: i.id, text: i.text, anonymous: i.anonymous, status: i.status, at: i.created_at, by: i.by, mine: !!i.mine }));
+    .map(i => ({ id: i.id, text: i.text, anonymous: i.anonymous, status: i.status, at: i.d, by: i.by, mine: !!i.mine }));
   res.json({ role: req.cc, next: nx, past: pastOut, ideas, quorum: QUORUM, members: req.cc.run ? await voting() : undefined, today: today() });
 });
 
