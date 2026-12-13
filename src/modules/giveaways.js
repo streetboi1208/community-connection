@@ -2,7 +2,7 @@
 // Giveaway boards (Eddie, Dec 13 2026): e.g. the 50-hour club shirt giveaway. Employees with 50+ approved volunteer
 // hours in the year qualify automatically. Admins set shirt stock by size, drop each person into a size bucket, and
 // mark shirts handed out. The board keeps a live count of what's left per size and refuses to over-assign a size.
-// Who: Administrators and Marketing (swag back office).
+// Who: Administrators and Marketing (swag back office). Employees only see the names at #/club (no sizes).
 const express = require('express');
 const { q, one, many, tx, audit } = require('../db');
 const { Bad, str, int, today, toCsv } = require('../util');
@@ -40,6 +40,24 @@ async function migrate(pool) {
 const allowed = user => !!user && ((user.roles || []).includes('admin') || (user.roles || []).includes('mkt'));
 async function perms(user) { return allowed(user) ? ['giveaways.manage'] : []; }
 const r = express.Router();
+
+// Employee view (Eddie, Dec 13 2026): everyone sees WHO made the club, names and market only.
+// No shirt sizes, hours or stock here; those stay on the admin board.
+r.get('/club', async (req, res) => {
+  if (!req.user) return res.status(401).json({ error: 'Please sign in.' });
+  const year = Number(today().slice(0, 4));
+  const g = await one(`SELECT id, title, year, min_hours FROM giveaways WHERE year=$1 ORDER BY closed_at IS NOT NULL, id DESC LIMIT 1`, [year]);
+  const min = g ? Number(g.min_hours) : 50;
+  const people = await many(`WITH h AS (SELECT employee_id, sum(minutes)::numeric / 60 AS hrs FROM hours WHERE status='approved' AND date BETWEEN $1 AND $2 GROUP BY employee_id)
+    SELECT e.id, e.first_name || ' ' || e.last_name AS name, m.name AS market
+    FROM employees e JOIN markets m ON m.id=e.market_id LEFT JOIN h ON h.employee_id=e.id
+    WHERE e.emp_no NOT LIKE 'D-%' AND ((e.active AND COALESCE(h.hrs, 0) >= $3)
+      OR ($4::int IS NOT NULL AND EXISTS (SELECT 1 FROM giveaway_people p WHERE p.giveaway_id=$4 AND p.employee_id=e.id)))
+    ORDER BY e.first_name, e.last_name`, [`${year}-01-01`, `${year}-12-31`, min, g ? g.id : null]);
+  res.json({ year, min_hours: min, title: `${year} 50-Hour Club`, meIn: people.some(p => p.id === req.user.id),
+    people: people.map(p => ({ name: p.name, market: p.market, me: p.id === req.user.id })) });
+});
+
 const gate = (req, res, next) => {
   if (!req.user) return res.status(401).json({ error: 'Please sign in.' });
   if (!allowed(req.user)) return res.status(403).json({ error: 'Administrators and Marketing run giveaways.' });
