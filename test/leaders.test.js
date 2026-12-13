@@ -48,6 +48,14 @@ test.before(async () => {
 });
 test.after(async () => { server.close(); await pool.end(); });
 
+test('2026 is open (Dec 8 party passed); 2027 has a Dec 15 placeholder', async () => {
+  await migrate();
+  const v = (await one(`SELECT value FROM settings WHERE key='lb_reveal'`)).value;
+  assert.equal(v['2026'].at, '2026-12-08T19:30');
+  assert.equal(v['2027'].at, '2027-12-15T00:00');
+  await q(`DELETE FROM settings WHERE key='lb_reveal'`);
+});
+
 test('before the reveal: employees get no hours and no top-10 names; they see their own rank', async () => {
   const r = await C.eve.get('/api/leaders?k=hrs');
   assert.equal(r.status, 200);
