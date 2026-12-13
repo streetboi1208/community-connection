@@ -7,6 +7,7 @@ const { Bad, str, int, bool, isoDate, hhmm, oneOf, today, parseCsv, toCsv } = re
 const { promoteWaitlist, SPOTS } = require('../waitlist');
 const pii = require('../pii');
 const security = require('../security');
+const U = require('../usernames');
 const r = express.Router();
 
 // Every admin route needs a signed-in user with at least one role.
@@ -424,20 +425,29 @@ r.post('/people/:id/account', A.requirePerm('people.edit', 'accounts.reset'), as
   // reset can't be used to take over a more powerful account.
   if (e.roles.length && !req.user.roles.includes('admin')) throw new Bad('Only an Administrator can reset the sign-in for someone with an admin role.', 403);
   if (e.id === req.user.id) throw new Bad('Use Change password on your own profile.', 400);
-  const active = await one('SELECT active FROM employees WHERE id=$1', [e.id]);
-  if (!active.active) throw new Bad("That person is marked inactive. An admin must reactivate them first.", 409);
+  const cur = await one('SELECT active, work_email, first_name, last_name, id FROM employees WHERE id=$1', [e.id]);
+  if (!cur.active) throw new Bad("That person is marked inactive. An admin must reactivate them first.", 409);
+  // Username: the one the admin typed, else the one they already have, else from their work email (emontoya@cnbtx.com -> emontoya).
+  const typedName = String(req.body?.username || '').trim().toLowerCase();
   let username = e.username;
-  if (!username) {
-    const base = `${e.first_name}.${e.last_name}`.toLowerCase().normalize('NFD').replace(/[^a-z.]/g, '').slice(0, 40) || `user${e.id}`;
-    username = base;
-    for (let i = 2; await one('SELECT 1 FROM employees WHERE lower(username)=$1', [username]); i++) username = `${base}${i}`;
+  if (typedName) {
+    if (!U.RULE.test(typedName)) throw new Bad(U.RULE_TEXT);
+    if (await U.taken(typedName, e.id)) throw new Bad(`The username ${typedName} is already taken.`, 409);
+    username = typedName;
+  } else if (!username) username = await U.unique(U.suggested(cur), e.id);
+  // Temporary password: the one the admin typed, else a random readable one.
+  const typedPw = String(req.body?.password || '');
+  if (typedPw) {
+    const prob = A.passwordProblem(typedPw, username);
+    if (prob) throw new Bad(`Temporary password: ${prob}`);
   }
-  const temp = A.tempPassword();
-  await q(`UPDATE employees SET username=$2, pass_hash=$3, must_change=true, failed_logins=0, locked_until=NULL, updated_at=now() WHERE id=$1`,
+  const temp = typedPw || A.tempPassword();
+  await q(`UPDATE employees SET username=$2, pass_hash=$3, must_change=true, starter_until=NULL, failed_logins=0, locked_until=NULL, updated_at=now() WHERE id=$1`,
     [e.id, username, A.hashPassword(temp)]);
   await q('DELETE FROM sessions WHERE employee_id=$1', [e.id]);
-  await audit(req.user.id, e.username ? 'account.reset' : 'account.created', `employee:${e.id}`);
-  res.json({ ok: true, username, tempPassword: temp });
+  await audit(req.user.id, e.username ? 'account.reset' : 'account.created', `employee:${e.id}`, { typed_password: !!typedPw, typed_username: !!typedName });
+  // A password the admin typed is never sent back; they already know it.
+  res.json({ ok: true, username, tempPassword: typedPw ? null : temp, typed: !!typedPw });
 });
 
 // ================= Roster import (all employees, for participation %) =================

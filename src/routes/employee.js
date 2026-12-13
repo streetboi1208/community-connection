@@ -76,7 +76,8 @@ r.post('/me/password', async (req, res) => {
   const prob = A.passwordProblem(pw, u.username);
   if (prob) throw new Bad(prob);
   if (A.checkPassword(pw, u.pass_hash)) throw new Bad('Choose a password different from the current one.');
-  await q('UPDATE employees SET pass_hash=$2, must_change=false, updated_at=now() WHERE id=$1', [req.user.id, A.hashPassword(pw)]);
+  if (await require('../modules/signins').isStarter(pw)) throw new Bad('Choose your own password, not the starter password everyone got.');
+  await q('UPDATE employees SET pass_hash=$2, must_change=false, starter_until=NULL, updated_at=now() WHERE id=$1', [req.user.id, A.hashPassword(pw)]);
   // sign out other devices
   await q('DELETE FROM sessions WHERE employee_id=$1 AND token_hash<>$2', [req.user.id, req.user.token_hash]);
   await audit(req.user.id, 'password.changed', `employee:${req.user.id}`);

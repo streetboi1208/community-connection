@@ -1768,7 +1768,7 @@
       <div style="display:flex;flex-direction:column;gap:16px">
         <div class="panel"><h2>Sign-in</h2>
           ${p.has_account ? `<p style="margin:0">Username <b>${esc(p.username)}</b>${p.must_change ? ' · <span class="pill warn">Temporary password</span>' : ''}${p.locked_until && new Date(p.locked_until) > new Date() ? ' · <span class="pill">Locked</span>' : ''}</p>` : '<p class="muted" style="margin:0">No sign-in yet.</p>'}
-          ${can('people.edit') ? `<button class="btn ghost" id="acct">${p.has_account ? 'Reset password' : 'Create sign-in'}</button>` : ''}<div id="acctOut"></div>
+          ${can('people.edit') ? `<div class="btnrow"><button class="btn ghost" id="acct">${p.has_account ? 'Reset password' : 'Create sign-in'}</button>${p.username ? '<button class="btn ghost" type="button" id="unEdit">Change username</button>' : ''}</div>` : ''}<div id="acctOut"></div>
           ${can('viewas.use') && p.active && p.id !== S.me.id ? `<button class="btn ghost" type="button" id="viewAs">👁 View as ${esc(p.first_name)}</button><small class="muted">See the app exactly as ${esc(p.first_name)} does. Logged; passwords and sign-in can't be changed.</small>` : ''}
           ${p.roles.length && p.has_account ? `<p style="margin:8px 0 0">Two-step sign-in: ${p.mfa_enrolled ? '<span class="pill ok">On</span>' : '<span class="pill warn">Not set up yet</span>'}</p>${isAdmin && p.mfa_enrolled && p.id !== S.me.id ? '<button class="btn ghost sm" id="mfaReset" type="button">Reset two-step (lost phone)</button>' : ''}` : ''}</div>
         ${can('hours.approve') ? `<form class="panel" id="ahf"><h2>Add hours</h2><div class="formgrid">
@@ -1822,14 +1822,16 @@
       try { await api('POST', `/admin/people/${id}/mfa-reset`); toast('Two-step sign-in reset.'); vPerson(id); } catch (err) { toast(err.message); }
     });
     const ab = $('#acct');
-    if (ab) ab.addEventListener('click', async () => {
-      if (p.has_account && !await ask('Reset this password? They will be signed out everywhere.')) return;
-      try {
-        const r = await api('POST', `/admin/people/${id}/account`);
-        $('#acctOut').innerHTML = `<p style="margin:8px 0 4px">Give these to ${esc(p.first_name)} in person or by phone. The password works once; they'll set their own at first sign-in.</p>
-          <div>Username: <span class="pw">${esc(r.username)}</span></div><div style="margin-top:6px">Temporary password: <span class="pw">${esc(r.tempPassword)}</span></div>
-          <small class="muted">This password won't be shown again.</small>`;
-      } catch (err) { toast(err.message); }
+    if (ab) ab.addEventListener('click', () => acctForm(id, p, ab));
+    const un = $('#unEdit');
+    if (un) un.addEventListener('click', () => {
+      $('#acctOut').innerHTML = `<form id="unf" class="formgrid" style="margin-top:8px"><div class="field span"><label for="unv">New username</label><input class="input" id="unv" name="username" value="${esc(p.username || '')}" maxlength="40" autocapitalize="none" autocomplete="off" spellcheck="false" required></div>
+        <p class="err span" id="une" hidden></p><div class="btnrow span"><button class="btn red" type="submit">Save username</button></div></form>
+        <small class="muted">Their password stays the same. If they already use the app, tell them the new username.</small>`;
+      $('#unf').addEventListener('submit', async e => {
+        e.preventDefault();
+        try { const r = await api('POST', `/admin/people/${id}/username`, { username: $('#unv').value }); toast(`Username is now ${r.username}.`); vPerson(id); } catch (err) { showErr($('#une'), err); }
+      });
     });
     const ah = $('#ahf');
     if (ah) ah.addEventListener('submit', async e => {
@@ -1849,13 +1851,35 @@
     const vf = $('#vf'), ab = $('#acct');
     if (!vf) return;
     vf.addEventListener('change', () => { ab.disabled = !vf.checked; });
-    ab.addEventListener('click', async () => {
+    ab.addEventListener('click', () => acctForm(id, p, ab));
+  }
+
+  // Create sign-in / Reset password: username pre-filled from their work email (emontoya@cnbtx.com -> emontoya),
+  // and an optional temporary password the admin types. Blank = the app makes a random one.
+  async function acctForm(id, p, btn) {
+    const out = $('#acctOut');
+    let sug = { username: p.username || '', fromEmail: false };
+    try { sug = await get(`/admin/people/${id}/username-suggestion`); } catch { /* keep what we have */ }
+    out.innerHTML = `<form id="acf" class="formgrid" style="margin-top:8px">
+      <div class="field span"><label for="acu">Username</label><input class="input" id="acu" value="${esc(sug.username)}" maxlength="40" autocapitalize="none" autocomplete="off" spellcheck="false" required>
+        <small class="muted">${sug.current ? 'Their current username. Change it only if you need to.' : sug.fromEmail ? 'From their work email. You can type a different one.' : 'No CNB work email on file, so this is first.last. You can type a different one.'}</small></div>
+      <div class="field span"><label for="acp">Temporary password (optional)</label><input class="input" id="acp" type="text" maxlength="200" autocomplete="off" spellcheck="false" placeholder="Leave blank and the app makes one">
+        <small class="muted">At least 10 characters with two kinds (letters, numbers, symbols). Works until they sign in and choose their own.</small></div>
+      <p class="err span" id="ace" hidden></p>
+      <div class="btnrow span"><button class="btn red" type="submit">${p.has_account ? 'Reset password' : 'Create sign-in'}</button><button class="btn ghost" type="button" id="acx">Cancel</button></div></form>`;
+    btn.style.display = 'none';
+    $('#acx').addEventListener('click', () => { out.innerHTML = ''; btn.style.display = ''; });
+    $('#acf').addEventListener('submit', async e => {
+      e.preventDefault();
+      if (p.has_account && !await ask('Reset this password? They will be signed out everywhere.')) return;
+      const username = $('#acu').value.trim();
       try {
-        const r = await api('POST', `/admin/people/${id}/account`);
-        ab.disabled = true;
-        $('#acctOut').innerHTML = `<p style="margin:8px 0 4px">Give these to ${esc(p.first_name)} by phone or in person, not by email. They'll set their own password at sign-in.</p>
-          <div>Username: <span class="pw">${esc(r.username)}</span></div><div style="margin-top:6px">Temporary password: <span class="pw">${esc(r.tempPassword)}</span></div><small class="muted">This password won't be shown again.</small>`;
-      } catch (err) { toast(err.message); }
+        const r = await api('POST', `/admin/people/${id}/account`, { username: username === (sug.current || '') ? '' : username, password: $('#acp').value });
+        out.innerHTML = `<p style="margin:8px 0 4px">Give these to ${esc(p.first_name)} in person or by phone, not by email. They'll choose their own password at first sign-in.</p>
+          <div>Username: <span class="pw">${esc(r.username)}</span></div>
+          <div style="margin-top:6px">Temporary password: ${r.typed ? '<b>the one you typed</b>' : `<span class="pw">${esc(r.tempPassword)}</span>`}</div>
+          ${r.typed ? '' : '<small class="muted">This password won\'t be shown again.</small>'}`;
+      } catch (err) { showErr($('#ace'), err); }
     });
   }
 

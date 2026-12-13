@@ -130,7 +130,7 @@ async function login(req, res) {
   const password = String(req.body?.password || '');
   const generic = { error: 'That username and password combination is not right.' };
   if (!username || !password) return res.status(400).json(generic);
-  const u = await one('SELECT id, pass_hash, failed_logins, locked_until, active, must_change, roles, totp_enabled_at FROM employees WHERE lower(username)=$1', [username]);
+  const u = await one('SELECT id, pass_hash, failed_logins, locked_until, active, must_change, roles, totp_enabled_at, starter_until FROM employees WHERE lower(username)=$1', [username]);
   if (!u || !u.active) {
     checkPassword(password, 'scrypt$AAAA$AAAA');
     await audit(null, 'login.failed', `username:${username.slice(0, 60)}`, { ip: req.ip, unknown: true });
@@ -152,8 +152,22 @@ async function login(req, res) {
     await security().failedSignIn(req.ip);
     return res.status(401).json(generic);
   }
+  // Launch starter password (src/modules/signins.js): shared, so it only opens accounts that have never been used,
+  // never opens an admin-role account, and stops working after the admin-set number of days.
+  if (u.starter_until) {
+    await q('UPDATE employees SET failed_logins=0 WHERE id=$1', [u.id]);
+    if (u.roles.length) {
+      await audit(u.id, 'login.starter_refused', `employee:${u.id}`, { ip: req.ip, why: 'admin role' });
+      return res.status(403).json({ error: 'The starter password can\'t be used on an account with admin tools. Ask an Administrator for your own temporary password.' });
+    }
+    if (new Date(u.starter_until) < new Date()) {
+      await audit(u.id, 'login.starter_refused', `employee:${u.id}`, { ip: req.ip, why: 'expired' });
+      return res.status(401).json({ error: 'Your starter password has expired. Ask an admin or the IT help desk for a new temporary password.' });
+    }
+  }
   await q('UPDATE employees SET failed_logins=0, locked_until=NULL WHERE id=$1', [u.id]);
-  if (needsRehash(u.pass_hash)) await q('UPDATE employees SET pass_hash=$2 WHERE id=$1', [u.id, hashPassword(password)]);
+  if (u.starter_until) await audit(u.id, 'login.starter', `employee:${u.id}`, { ip: req.ip });
+  if (!u.starter_until && needsRehash(u.pass_hash)) await q('UPDATE employees SET pass_hash=$2 WHERE id=$1', [u.id, hashPassword(password)]);
   const needsMfa = u.roles.length > 0;
   await createSession(res, req, u.id, { mfaOk: !needsMfa });
   await audit(u.id, 'login.ok', `employee:${u.id}`, { ip: req.ip, mfa: needsMfa ? 'pending' : 'not required' });
