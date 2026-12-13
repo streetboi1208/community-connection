@@ -286,6 +286,38 @@ async function migrate() {
   await pool.query(`CREATE INDEX IF NOT EXISTS assistant_log_emp_idx ON assistant_log(employee_id, created_at)`);
   await pool.query(`CREATE INDEX IF NOT EXISTS assistant_log_created_idx ON assistant_log(created_at)`);
   await pool.query(`INSERT INTO settings (key, value) VALUES ('assistant_enabled', 'true'), ('assistant_name', '"Ledger"'), ('assistant_cap', '20'), ('assistant_model', '"claude-haiku-5-5"') ON CONFLICT DO NOTHING`);
+  // Email from culture@cnbtx.com (Eddie, Dec 12 2026). See src/mail.js. The recipient log keeps employee ids
+  // and results only, never email addresses.
+  await pool.query(`ALTER TABLE employees ADD COLUMN IF NOT EXISTS email_optout_at timestamptz`);
+  await pool.query(`ALTER TABLE employees ADD COLUMN IF NOT EXISTS email_token text`);
+  await pool.query(`CREATE UNIQUE INDEX IF NOT EXISTS employees_email_token ON employees(email_token) WHERE email_token IS NOT NULL`);
+  await pool.query(`CREATE TABLE IF NOT EXISTS email_messages (
+    id serial PRIMARY KEY,
+    subject text NOT NULL,
+    body text NOT NULL,
+    button_label text,
+    button_url text,
+    audience jsonb NOT NULL DEFAULT '{}',
+    status text NOT NULL DEFAULT 'draft' CHECK (status IN ('draft','sending','sent')),
+    provider text,
+    recipient_count int,
+    created_by int REFERENCES employees(id),
+    updated_by int REFERENCES employees(id),
+    sent_by int REFERENCES employees(id),
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    sent_at timestamptz,
+    finished_at timestamptz)`);
+  await pool.query(`CREATE TABLE IF NOT EXISTS email_recipients (
+    id serial PRIMARY KEY,
+    message_id int NOT NULL REFERENCES email_messages(id) ON DELETE CASCADE,
+    employee_id int NOT NULL REFERENCES employees(id) ON DELETE CASCADE,
+    status text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','sent','failed','skipped')),
+    error text,
+    provider_id text,
+    sent_at timestamptz,
+    UNIQUE (message_id, employee_id))`);
+  await pool.query(`CREATE INDEX IF NOT EXISTS email_recipients_pending ON email_recipients(id) WHERE status='pending'`);
   // Culture Committee standing meeting (Eddie, Dec 12 2026): first Wednesday of every month, 10th floor conference room.
   // One series row, plus one change row per date that was moved, retimed, given notes or cancelled. See src/meetings.js.
   await pool.query(`CREATE TABLE IF NOT EXISTS committee_meeting_series (

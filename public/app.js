@@ -175,7 +175,8 @@
     [/^#\/admin\/person\/(\d+)$/, vPerson], [/^#\/admin\/import(?:\/([a-z]+))?$/, vImport], [/^#\/admin\/album\/(\d+)$/, vAlbum], [/^#\/admin\/reports$/, vReports], [/^#\/admin\/reports\/build$/, vBuilder], [/^#\/admin\/points$/, vAdminPoints], [/^#\/admin\/points\/(\d+)$/, vAdminPointsPerson],
     [/^#\/admin\/settings$/, vSettings], [/^#\/admin\/content$/, vContent], [/^#\/admin\/content\/import$/, vContentImport], [/^#\/admin\/content\/guide$/, vContentGuide],
     [/^#\/admin\/content\/(new-[a-z_]+|\d+)$/, vContentEdit], [/^#\/admin\/601$/, v601], [/^#\/admin\/601\/(new|\d+)$/, v601Edit],
-    [/^#\/ask$/, vAsk], [/^#\/committee$/, vCommittee], [/^#\/admin\/assistant$/, vAdminAssistant]
+    [/^#\/ask$/, vAsk], [/^#\/committee$/, vCommittee], [/^#\/admin\/assistant$/, vAdminAssistant],
+    [/^#\/admin\/email$/, vAdminEmail], [/^#\/admin\/email\/(new|\d+)$/, vAdminEmailEdit]
   ];
   async function route() {
     const hash = location.hash || '#/';
@@ -998,8 +999,8 @@
         <label class="toggle"><input type="checkbox" name="show_name" ${p.show_name ? 'checked' : ''}><span class="sw"></span><small>Show my name on "Who's going" lists</small></label>
         <p class="err" id="pre" hidden></p>
         <button class="btn red" type="submit">Save</button></form></div>
-      <div class="panel" id="seats"></div>`;
-    boardSeats();
+      <div class="panel" id="seats"></div><div class="panel" id="emailpref" hidden></div>`;
+    boardSeats(); emailPrefs();
     $('#so').addEventListener('click', signOut);
     if ($('#fixInfo')) $('#fixInfo').addEventListener('click', () => checkinModal(true));
     $('#prf').addEventListener('submit', async e => {
@@ -1147,6 +1148,8 @@
       ['reports.hours', '#/admin/reports/build', 'doc', 'Report builder'],
       ['reports.hours', '#/admin/points', 'star', 'Points'],
       ['assistant.review', '#/admin/assistant', 'chat', 'AI assistant'],
+      ['email.draft', '#/admin/email', 'mail', 'Email from the bank'],
+      ['email.send', '#/admin/email', 'mail', 'Email from the bank'],
       ['meetings.manage', '#/committee', 'cal', 'Committee meetings'],
       ['settings.edit', '#/admin/settings', 'gear', 'Settings and audit log']
     ].filter(t => can(t[0]) && !seen.has(t[3]) && seen.add(t[3]));
@@ -2158,6 +2161,136 @@
         await api('PUT', '/admin/assistant/settings', { enabled: t.enabled.checked, name: t.name.value, cap: Number(t.cap.value), model: t.model.value });
         const r = await get('/assistant'); S.asst = r.assistant; toast('Saved.'); vAdminAssistant();
       } catch (err) { toast(err.message); }
+    });
+  }
+
+  // ================= email from the bank (culture@cnbtx.com) =================
+  // Writers (Culture Committee, Marketing) save drafts. Administrators send a test to themselves, then send.
+  // Emails stay drafts until the sending service is set up and turned on in Render.
+  const EST = { draft: '<span class="pill">Draft</span>', sending: '<span class="pill warn">Sending</span>', sent: '<span class="pill ok">Sent</span>' };
+  function emailService(sv) {
+    if (sv.live) return `<span class="pill ok">Live from ${esc(sv.from)}</span>`;
+    if (sv.configured) return '<span class="pill warn">Set up, not turned on</span>';
+    return '<span class="pill warn">Drafts only</span>';
+  }
+  function emailServiceNote(sv) {
+    if (sv.live) return `Emails go out through ${esc(sv.providerLabel)} from <b>${esc(sv.fromName)} &lt;${esc(sv.from)}&gt;</b>, to CNB work email only (${sv.domains.map(esc).join(', ')}).`;
+    if (sv.configured) return `${esc(sv.providerLabel)} is connected. Administrators can send a test to their own work email to check that it arrives. Sending to employees turns on when an administrator sets <code>MAIL_LIVE</code> to <code>true</code> in Render.`;
+    return `You can write and save drafts now. Nothing is sent until IT finishes the email setup for ${esc(sv.from)} and an administrator adds the service keys in Render${sv.missing.length ? ` (still missing: ${sv.missing.map(k => `<code>${esc(k)}</code>`).join(', ')})` : ''}. Keys are never shown here.`;
+  }
+  const reachLine = r => `<b>${r.reach}</b> of ${r.total} ${r.total === 1 ? 'person' : 'people'} can get this email${r.noEmail ? ` · ${r.noEmail} have no CNB work email on file` : ''}${r.optedOut ? ` · ${r.optedOut} stopped these emails` : ''}${r.otherDomain ? ` · ${r.otherDomain} have a non-CNB address (skipped)` : ''}`;
+
+  async function vAdminEmail() {
+    const d = await get('/admin/email');
+    const e = d.everyone;
+    main.innerHTML = `<a class="back" href="#/admin">${I.left}Your tools</a><h1>Email from the bank ${emailService(d.service)}</h1>
+      <div class="formgrid">
+      <div class="panel"><h2>Sending</h2><p style="margin:0">${emailServiceNote(d.service)}</p></div>
+      <div class="panel"><h2>Who email reaches</h2><p style="margin:0">${reachLine(e)}.</p>
+        <p class="muted" style="margin:6px 0 0">Work emails come from the roster import. Many employees don't check their CNB email, so post important news on Home too.</p></div>
+      </div>
+      <a class="btn red xwide" href="#/admin/email/new">${I.plus}New email</a>
+      <div class="panel"><h2>Emails</h2><div class="tablewrap"><table class="stbl tight"><thead><tr><th>Subject</th><th>Status</th><th>People</th><th>Who</th><th>When</th></tr></thead><tbody>
+      ${d.rows.map(m => `<tr><td><a href="#/admin/email/${m.id}">${esc(m.subject)}</a></td><td>${EST[m.status]}</td>
+        <td>${m.status === 'draft' ? '—' : `${m.n_sent} sent${m.n_pending ? `, ${m.n_pending} to go` : ''}${m.n_failed ? `, ${m.n_failed} failed` : ''}`}</td>
+        <td>${esc(m.status === 'draft' ? m.created_name : m.sent_name || '')}</td>
+        <td>${new Date(m.sent_at || m.updated_at).toLocaleString('en-US', { dateStyle: 'short', timeStyle: 'short' })}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">No emails yet.</td></tr>'}
+      </tbody></table></div></div>`;
+  }
+
+  async function vAdminEmailEdit(id) {
+    const isNew = id === 'new';
+    const [o, d] = await Promise.all([get('/admin/email/options'), isNew ? null : get('/admin/email/' + id)]);
+    const m = d ? d.message : { subject: '', body: 'Hi {first_name},\n\n', button_label: '', button_url: '', audience: {}, status: 'draft' };
+    const sv = d ? d.service : (await get('/admin/email')).service;
+    const canSend = d ? d.canSend : can('email.send');
+    const a = { markets: [], departments: [], branches: [], groups: [], ...(m.audience || {}) };
+    const draft = m.status === 'draft';
+    const ro = draft ? '' : 'disabled';
+    const checks = (name, list, sel) => `<div class="chips" style="display:flex;flex-wrap:wrap;gap:6px">${list.map(x => `<label class="chip" style="display:inline-flex;gap:6px;align-items:center"><input type="checkbox" name="${name}" value="${x.id}" ${sel.includes(x.id) ? 'checked' : ''} ${ro}>${esc(x.name)}</label>`).join('')}</div>`;
+    const groups = o.groups.map(([k, l]) => ({ id: k, name: l }));
+    main.innerHTML = `<a class="back" href="#/admin/email">${I.left}Email from the bank</a><h1>${isNew ? 'New email' : esc(m.subject)} ${EST[m.status]} ${emailService(sv)}</h1>
+      ${!draft ? `<div class="panel"><h2>Sent</h2><p style="margin:0">Sent by ${esc(m.sent_name || '')} on ${new Date(m.sent_at).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' })} through ${esc(m.provider || '')}.
+        <b>${m.n_sent}</b> sent${m.n_pending ? `, ${m.n_pending} still going out` : ''}${m.n_failed ? `, <b>${m.n_failed}</b> failed` : ''}${m.n_skipped ? `, ${m.n_skipped} skipped (stopped emails or no work email)` : ''}.</p>
+        ${d.failures.length ? `<ul>${d.failures.map(f => `<li>${esc(f.who)}: ${esc(f.error)}</li>`).join('')}</ul>` : ''}</div>` : ''}
+      <form class="panel" id="emf" style="max-width:980px"><h2>Message</h2>
+        <div class="field"><label for="ems">Subject</label><input class="input" id="ems" name="subject" maxlength="150" value="${esc(m.subject)}" required ${ro}></div>
+        <div class="field"><label for="emb">Message</label><textarea class="input" id="emb" name="body" rows="12" maxlength="20000" required ${ro}>${esc(m.body)}</textarea>
+          <small>Plain text. A blank line starts a new paragraph. **Two stars** make bold. Links must start with https://. {first_name} becomes each person's first name. Don't include customer information or anything confidential.</small></div>
+        <div class="formgrid"><div class="field"><label for="ebl">Button text (optional)</label><input class="input" id="ebl" name="button_label" maxlength="40" value="${esc(m.button_label || '')}" placeholder="Sign up" ${ro}></div>
+          <div class="field"><label for="ebu">Button link (optional)</label><input class="input" id="ebu" name="button_url" maxlength="500" value="${esc(m.button_url || '')}" placeholder="https://…" ${ro}><small>Leave empty to link to the app.</small></div></div>
+        <h2>Who gets it</h2><p class="muted" style="margin-top:0">Leave a section empty to include everyone. Picks in different sections narrow the list.</p>
+        <div class="field"><label>Market</label>${checks('markets', o.markets, a.markets)}</div>
+        <div class="field"><label>Department</label>${checks('departments', o.departments, a.departments)}</div>
+        <div class="field"><label>Branch</label>${checks('branches', o.branches, a.branches)}</div>
+        <div class="field"><label>Group</label>${checks('groups', groups, a.groups)}</div>
+        <div class="field"><label for="eop">Signed up for an event</label><select class="input" id="eop" name="opp" ${ro}><option value="">Any (not limited to an event)</option>${o.opps.map(x => `<option value="${x.id}" ${Number(a.opp) === x.id ? 'selected' : ''}>${esc(x.title)} (${fmtDate(x.date)})</option>`).join('')}</select></div>
+        <p id="emr" class="note" style="background:var(--surface-2);color:var(--fg)">${d && d.reach ? reachLine(d.reach) : 'Counting…'}</p>
+        <p class="err" id="eme" hidden></p>
+        ${draft ? `<div class="btnrow"><button class="btn ${canSend ? 'ghost' : 'red'}" type="submit">Save draft</button>
+          ${!isNew ? '<button class="btn ghost" type="button" id="emdel">Delete draft</button>' : ''}
+          ${!isNew && canSend && sv.configured ? '<button class="btn ghost" type="button" id="emtest">Send me a test</button>' : ''}
+          ${!isNew && canSend ? `<button class="btn red" type="button" id="emsend" ${sv.live ? '' : 'disabled'}>${I.send}Send</button>` : ''}</div>
+          <p class="muted" id="emnote">${!canSend ? 'An administrator reviews and sends it.' : !sv.live ? 'Send turns on when the sending service is set up and turned on. Until then this stays a draft.' : 'Save first. Then send yourself a test before sending to everyone.'}</p>` : ''}
+      </form>
+      ${d ? `<div class="panel" style="max-width:680px"><h2>Preview</h2><p class="muted" style="margin-top:0">What ${esc(S.me.first_name)} would see (saved version).</p>
+        <iframe id="emprev" title="Email preview" sandbox="allow-same-origin" style="width:100%;height:520px;border:1px solid var(--line);border-radius:8px;background:#fff"></iframe></div>` : ''}`;
+    if (d) $('#emprev').srcdoc = d.preview;
+    const f = $('#emf');
+    const read = () => ({
+      subject: f.subject.value, body: f.body.value, button_label: f.button_label.value, button_url: f.button_url.value,
+      audience: { markets: [...f.querySelectorAll('[name=markets]:checked')].map(x => Number(x.value)), departments: [...f.querySelectorAll('[name=departments]:checked')].map(x => Number(x.value)),
+        branches: [...f.querySelectorAll('[name=branches]:checked')].map(x => Number(x.value)), groups: [...f.querySelectorAll('[name=groups]:checked')].map(x => x.value), opp: f.opp.value ? Number(f.opp.value) : null }
+    });
+    let lastReach = d && d.reach ? d.reach.reach : null;
+    let dirty = false;
+    const recount = async () => { try { const r = await api('POST', '/admin/email/reach', { audience: read().audience }); lastReach = r.reach; $('#emr').innerHTML = reachLine(r); } catch (err) { $('#emr').textContent = err.message; } };
+    if (draft) {
+      f.addEventListener('change', e => { dirty = true; if (e.target.closest('[name=markets],[name=departments],[name=branches],[name=groups],[name=opp]')) recount(); });
+      f.addEventListener('input', () => { dirty = true; });
+      if (isNew) recount();
+      f.addEventListener('submit', async e => {
+        e.preventDefault();
+        try {
+          if (isNew) { const r = await api('POST', '/admin/email', read()); toast('Draft saved.'); go('#/admin/email/' + r.id); }
+          else { await api('PUT', '/admin/email/' + id, read()); toast('Draft saved.'); vAdminEmailEdit(id); }
+        } catch (err) { showErr($('#eme'), err); }
+      });
+    }
+    const del = $('#emdel');
+    if (del) del.addEventListener('click', async () => {
+      if (!(await ask('Delete this draft?', { yes: 'Delete' }))) return;
+      try { await api('DELETE', '/admin/email/' + id); toast('Draft deleted.'); go('#/admin/email'); } catch (err) { showErr($('#eme'), err); }
+    });
+    const tb = $('#emtest');
+    if (tb) tb.addEventListener('click', async () => {
+      if (dirty) return showErr($('#eme'), new Error('Save the draft first, so the test matches.'));
+      tb.disabled = true;
+      try { const r = await api('POST', '/admin/email/' + id + '/test'); toast('Test sent.'); $('#emnote').textContent = r.message; } catch (err) { showErr($('#eme'), err); }
+      tb.disabled = false;
+    });
+    const sb = $('#emsend');
+    if (sb) sb.addEventListener('click', async () => {
+      if (dirty) return showErr($('#eme'), new Error('Save the draft first.'));
+      if (!lastReach) return showErr($('#eme'), new Error('No one in this audience can get email.'));
+      if (!(await ask(`Send "${m.subject}" to ${lastReach} ${lastReach === 1 ? 'person' : 'people'} from ${sv.from}? This can't be undone.`, { yes: `Send to ${lastReach}` }))) return;
+      sb.disabled = true;
+      try {
+        const r = await api('POST', '/admin/email/' + id + '/send', { expected: lastReach });
+        toast(`Sending to ${r.people}. About ${r.minutes} minute${r.minutes === 1 ? '' : 's'}.`); vAdminEmailEdit(id);
+      } catch (err) { sb.disabled = false; showErr($('#eme'), err); }
+    });
+  }
+
+  // Profile: turn Community Connection emails on or off.
+  async function emailPrefs() {
+    const box = $('#emailpref'); if (!box) return;
+    const p = await get('/email-prefs').catch(() => null);
+    if (!p || !p.hasWorkEmail) return;
+    box.hidden = false;
+    box.innerHTML = `<h2>Email</h2><label class="toggle" style="align-items:flex-start"><input type="checkbox" id="emon" ${p.on ? 'checked' : ''}><span class="sw"></span><small>Send Community Connection news from ${esc(p.from)} to my CNB work email</small></label>`;
+    $('#emon').addEventListener('change', async e => {
+      try { await api('PUT', '/email-prefs', { on: e.target.checked }); toast(e.target.checked ? 'Emails are on.' : 'Emails are off.'); } catch (err) { e.target.checked = !e.target.checked; toast(err.message); }
     });
   }
 
