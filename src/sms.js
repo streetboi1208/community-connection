@@ -1,35 +1,31 @@
 'use strict';
-// Text messages (SMS) through Twilio.
+// Text messages (SMS). Vendor-neutral: consent, opt-outs, quiet hours, daily cap, the message log, mass texts.
+// The vendor lives in src/sms-providers/<name>.js (Twilio today; SolutionsByText planned), picked by SMS_PROVIDER.
 //
-// Credentials come only from environment variables (set in Render > Environment, never in the code):
-//   TWILIO_ACCOUNT_SID            starts with AC
-//   TWILIO_AUTH_TOKEN             secret; also used to check that inbound webhooks really come from Twilio
-//   TWILIO_MESSAGING_SERVICE_SID  starts with MG (preferred: the A2P 10DLC campaign is attached to it)
-//   TWILIO_FROM_NUMBER            +1432XXXXXXX (used when there is no Messaging Service)
-//   SMS_LIVE=true                 turn on real sending, only after the 10DLC brand and campaign are approved
-//   PUBLIC_BASE_URL               optional, e.g. https://community-connection-pilot.onrender.com (webhook signature check)
+// Environment (Render > Environment, never in code):
+//   SMS_PROVIDER     twilio (default). Each provider file lists the keys it needs.
+//   SMS_LIVE=true    turn on real sending, only after the vendor confirms carrier registration is approved
+//   PUBLIC_BASE_URL  the site's https address (delivery receipts and webhook checks)
 //
-// Until SMS_LIVE=true, every text is written to the message log with status "logged" and nothing is sent.
-// That keeps the app working (and lets admins see what would have gone out) before carrier approval.
-const crypto = require('crypto');
+// Until the vendor is set up AND SMS_LIVE=true, every text is written to the message log as "Logged only"
+// and nothing is sent. Admins can still compose texts and see exactly who would get them.
 const { q, one, many, audit, setting } = require('./db');
 const { TZ } = require('./util');
+const pii = require('./pii');
 
-const env = () => ({
-  sid: process.env.TWILIO_ACCOUNT_SID || '',
-  token: process.env.TWILIO_AUTH_TOKEN || '',
-  service: process.env.TWILIO_MESSAGING_SERVICE_SID || '',
-  from: process.env.TWILIO_FROM_NUMBER || '',
-  live: String(process.env.SMS_LIVE || '').toLowerCase() === 'true',
-  base: (process.env.PUBLIC_BASE_URL || '').replace(/\/+$/, '')
-});
+const PROVIDERS = { twilio: () => require('./sms-providers/twilio') };
+function provider() {
+  const name = String(process.env.SMS_PROVIDER || 'twilio').toLowerCase();
+  return PROVIDERS[name] ? PROVIDERS[name]() : null;
+}
+const live = () => String(process.env.SMS_LIVE || '').toLowerCase() === 'true';
+const baseUrl = () => (process.env.PUBLIC_BASE_URL || '').replace(/\/+$/, '');
 
-// off: no Twilio credentials. ready: credentials saved, waiting for approval (log only). live: really sending.
+// off: vendor not set up. ready: keys saved, waiting for approval (log only). live: really sending.
 function mode() {
-  const e = env();
-  const configured = /^AC[0-9a-f]{32}$/i.test(e.sid) && !!e.token && (/^MG[0-9a-f]{32}$/i.test(e.service) || !!toE164(e.from));
-  if (!configured) return 'off';
-  return e.live ? 'live' : 'ready';
+  const p = provider();
+  if (!p || !p.configured()) return 'off';
+  return live() ? 'live' : 'ready';
 }
 
 // US numbers only. Returns +1XXXXXXXXXX or null.
@@ -89,15 +85,18 @@ function finalBody(text) {
   return b;
 }
 
+// Opt-outs are kept by a keyed hash of the number (and the number itself only encrypted), never in plain text.
 async function optedOut(phone) {
-  return !!(await one('SELECT 1 FROM sms_optouts WHERE phone=$1', [phone]));
+  return !!(await one('SELECT 1 FROM sms_optouts WHERE phone_hash=$1', [pii.phoneHash(phone)]));
 }
+// Employee phone numbers are encrypted at rest (src/pii.js).
+const empPhone = emp => (emp && emp.phone ? toE164(pii.decrypt(emp.phone)) : null);
 
 // Why someone can't get a text right now (or null if they can).
 async function blocker(emp) {
   if (!emp || !emp.active) return 'not_active';
   if (!emp.text_consent_at) return 'no_consent';
-  const phone = toE164(emp.phone);
+  const phone = empPhone(emp);
   if (!phone) return 'no_phone';
   if (await optedOut(phone)) return 'opted_out';
   return null;
@@ -112,64 +111,54 @@ async function sentToday(employeeId) {
   return r.n;
 }
 
-// Send through Twilio's REST API (no SDK needed).
-async function twilioSend(to, body) {
-  const e = env();
-  const form = new URLSearchParams({ To: to, Body: body });
-  if (e.service) form.set('MessagingServiceSid', e.service); else form.set('From', toE164(e.from));
-  if (e.base) form.set('StatusCallback', e.base + '/sms/twilio/status');
-  const r = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${encodeURIComponent(e.sid)}/Messages.json`, {
-    method: 'POST',
-    headers: { authorization: 'Basic ' + Buffer.from(`${e.sid}:${e.token}`).toString('base64'), 'content-type': 'application/x-www-form-urlencoded' },
-    body: form, signal: AbortSignal.timeout(15000)
-  });
-  const data = await r.json().catch(() => ({}));
-  if (!r.ok) return { ok: false, code: data.code ? String(data.code) : String(r.status), message: data.message || 'Twilio error' };
-  return { ok: true, sid: data.sid, status: data.status };
-}
-
 // Deliver one stored message row now (or log it when not live).
-async function deliver(row, { force = false } = {}) {
+async function deliver(row, phone, { force = false } = {}) {
   const m = mode();
   if (m !== 'live' && !(force && m === 'ready')) {
-    await q(`UPDATE sms_messages SET status='logged', reason=$2, sent_at=now() WHERE id=$1`, [row.id, m === 'off' ? 'Twilio not set up yet' : 'Waiting for carrier approval (SMS_LIVE is off)']);
+    await q(`UPDATE sms_messages SET status='logged', reason=$2, sent_at=now() WHERE id=$1`, [row.id, m === 'off' ? 'Texting vendor not set up yet' : 'Waiting for carrier approval (SMS_LIVE is off)']);
     return { status: 'logged' };
   }
   let res;
-  try { res = await twilioSend(row.to_phone, row.body); } catch (err) { res = { ok: false, code: 'network', message: err.message }; }
+  const p = provider();
+  const statusUrl = baseUrl() ? `${baseUrl()}/sms/${p.name}/status` : undefined;
+  try { res = await p.send(phone, row.body, { statusUrl }); } catch (err) { res = { ok: false, code: 'network', message: err.message }; }
   if (res.ok) {
-    await q(`UPDATE sms_messages SET status='sent', twilio_sid=$2, sent_at=now(), reason=NULL WHERE id=$1`, [row.id, res.sid]);
+    await q(`UPDATE sms_messages SET status='sent', provider=$3, provider_id=$2, sent_at=now(), reason=NULL WHERE id=$1`, [row.id, res.id, p.name]);
     return { status: 'sent' };
   }
   await q(`UPDATE sms_messages SET status='failed', error_code=$2, reason=$3, sent_at=now() WHERE id=$1`, [row.id, res.code, String(res.message).slice(0, 300)]);
   // 21610: the person texted STOP to this number. Keep our records in step.
-  if (res.code === '21610') await recordOptOut(row.to_phone, 'twilio_21610');
+  if (res.optedOut) await recordOptOut(phone, `${p.name}_opted_out`);
   return { status: 'failed', code: res.code, message: res.message };
 }
 
 // Queue a text for an employee. Checks consent, opt-outs, the daily cap and quiet hours.
 // dedupeKey makes repeats safe (a second call with the same key does nothing).
-async function sendToEmployee(employeeId, text, { kind = 'general', dedupeKey = null, urgent = false, createdBy = null, test = false } = {}) {
+async function sendToEmployee(employeeId, text, { kind = 'general', dedupeKey = null, urgent = false, createdBy = null, test = false, defer = false } = {}) {
   const emp = await one('SELECT id, phone, text_consent_at, active FROM employees WHERE id=$1', [employeeId]);
   const why = await blocker(emp);
-  const phone = emp ? toE164(emp.phone) : null;
+  const phone = empPhone(emp);
   const body = finalBody(text);
+  // The log keeps only the last 4 digits; the full number is read from the (encrypted) profile at send time.
   const ins = async (status, reason, sendAfter) => one(
-    `INSERT INTO sms_messages (employee_id, to_phone, body, kind, dedupe_key, status, reason, send_after, created_by)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT (dedupe_key) WHERE dedupe_key IS NOT NULL DO NOTHING RETURNING *`,
-    [employeeId, phone, body, test ? 'test' : kind, dedupeKey, status, reason, sendAfter || null, createdBy]);
+    `INSERT INTO sms_messages (employee_id, to_last4, body, kind, dedupe_key, status, reason, send_after, created_by, urgent)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) ON CONFLICT (dedupe_key) WHERE dedupe_key IS NOT NULL DO NOTHING RETURNING *`,
+    [employeeId, phone ? phone.slice(-4) : null, body, test ? 'test' : kind, dedupeKey, status, reason, sendAfter || null, createdBy, !!urgent]);
   if (why) { const r = await ins('skipped', why); return { status: r ? 'skipped' : 'duplicate', reason: why }; }
   const s = await settings();
   if (!test && !urgent && (await sentToday(employeeId)) >= s.sms_daily_cap) {
     const r = await ins('skipped', 'daily_cap'); return { status: r ? 'skipped' : 'duplicate', reason: 'daily_cap' };
   }
-  if (!test && !urgent && inQuiet(nowParts().hm, s.sms_quiet_start, s.sms_quiet_end)) {
+  // Quiet hours apply to every text except an admin's own test, urgent ones included.
+  if (!test && inQuiet(nowParts().hm, s.sms_quiet_start, s.sms_quiet_end)) {
     const r = await ins('queued', 'Held for quiet hours', quietEndsAt(s.sms_quiet_end));
     return { status: r ? 'queued' : 'duplicate' };
   }
+  // Big sends are queued and sent by the background worker, so the admin's request returns right away.
+  if (defer) { const r = await ins('queued', 'Sending shortly', new Date()); return { status: r ? 'queued' : 'duplicate' }; }
   const row = await ins('sending', null);
   if (!row) return { status: 'duplicate' };
-  return deliver(row, { force: test });
+  return deliver(row, phone, { force: test });
 }
 
 // Send texts held for quiet hours once quiet hours end. Re-checks consent and the cap at send time.
@@ -182,8 +171,8 @@ async function releaseHeld() {
     const why = await blocker(emp);
     if (why) { await q(`UPDATE sms_messages SET status='skipped', reason=$2 WHERE id=$1`, [row.id, why]); continue; }
     const s = await settings();
-    if ((await sentToday(row.employee_id)) >= s.sms_daily_cap) { await q(`UPDATE sms_messages SET status='skipped', reason='daily_cap' WHERE id=$1`, [row.id]); continue; }
-    await deliver(claimed);
+    if (!row.urgent && (await sentToday(row.employee_id)) >= s.sms_daily_cap) { await q(`UPDATE sms_messages SET status='skipped', reason='daily_cap' WHERE id=$1`, [row.id]); continue; }
+    await deliver(claimed, empPhone(emp));
   }
 }
 
@@ -207,6 +196,40 @@ async function shiftReminders() {
   return rows.length;
 }
 
+// ---------- mass texts ----------
+// Audience: { type: 'all', market_id? } = every active employee (optionally one market);
+//           { type: 'opp', opp_id, shift_id? } = everyone signed up for an opportunity (optionally one shift).
+// Only people who agreed to texts and haven't replied STOP actually get one; the rest are counted, not texted.
+async function audienceIds(a) {
+  if (a.type === 'opp') {
+    return (await many(`SELECT DISTINCT su.employee_id AS id FROM signups su JOIN shifts s ON s.id=su.shift_id
+                         WHERE s.opp_id=$1 AND ($2::int IS NULL OR s.id=$2)`, [a.opp_id, a.shift_id || null])).map(r => r.id);
+  }
+  return (await many(`SELECT id FROM employees WHERE active AND ($1::int IS NULL OR market_id=$1)`, [a.market_id || null])).map(r => r.id);
+}
+async function audiencePreview(a) {
+  const ids = await audienceIds(a);
+  const out = { total: ids.length, reachable: 0, no_consent: 0, no_phone: 0, opted_out: 0, not_active: 0 };
+  if (!ids.length) return out;
+  const emps = await many('SELECT id, phone, text_consent_at, active FROM employees WHERE id = ANY($1::int[])', [ids]);
+  for (const e of emps) { const why = await blocker(e); if (why) out[why] = (out[why] || 0) + 1; else out.reachable++; }
+  return out;
+}
+async function broadcast(a, text, { urgent = false, createdBy = null, label = '' } = {}) {
+  const ids = await audienceIds(a);
+  const b = await one(`INSERT INTO sms_broadcasts (audience, label, body, urgent, created_by, total) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,
+    [JSON.stringify(a), label, finalBody(text), !!urgent, createdBy, ids.length]);
+  const tally = {};
+  for (const id of ids) {
+    const r = await sendToEmployee(id, text, { kind: 'broadcast', dedupeKey: `bcast:${b.id}:${id}`, urgent, createdBy, defer: mode() === 'live' });
+    const k = r.status === 'skipped' ? r.reason : r.status;
+    tally[k] = (tally[k] || 0) + 1;
+  }
+  await q('UPDATE sms_broadcasts SET results=$2 WHERE id=$1', [b.id, JSON.stringify(tally)]);
+  if (tally.queued) releaseHeld().catch(err => console.error('sms broadcast:', err.message));
+  return { id: b.id, total: ids.length, results: tally };
+}
+
 async function tick() {
   await releaseHeld();
   await shiftReminders();
@@ -221,86 +244,93 @@ function startWorker() {
 }
 
 // ---------- opt-outs ----------
-// Match employees by the last 10 digits, however the number was typed.
-const PHONE_MATCH = `right(regexp_replace(COALESCE(phone,''), '\\D', '', 'g'), 10) = right($1, 10)`;
+// Employees are matched by employees.phone_hash (keyed hash of the last 10 digits), so no number is decrypted to search.
 async function recordOptOut(phone, source) {
-  await q(`INSERT INTO sms_optouts (phone, source) VALUES ($1,$2) ON CONFLICT (phone) DO UPDATE SET source=EXCLUDED.source, opted_out_at=now()`, [phone, source]);
-  const emps = await many(`UPDATE employees SET text_consent_at=NULL, updated_at=now() WHERE ${PHONE_MATCH} AND text_consent_at IS NOT NULL RETURNING id`, [phone]);
-  await q(`UPDATE sms_messages SET status='skipped', reason='opted_out' WHERE to_phone=$1 AND status='queued'`, [phone]);
+  const h = pii.phoneHash(phone);
+  if (!h) return 0;
+  await q(`INSERT INTO sms_optouts (phone_hash, phone_enc, source) VALUES ($1,$2,$3)
+           ON CONFLICT (phone_hash) DO UPDATE SET source=EXCLUDED.source, opted_out_at=now()`, [h, pii.encrypt(phone), source]);
+  const emps = await many(`UPDATE employees SET text_consent_at=NULL, updated_at=now() WHERE phone_hash=$1 AND text_consent_at IS NOT NULL RETURNING id`, [h]);
+  await q(`UPDATE sms_messages SET status='skipped', reason='opted_out' WHERE status='queued' AND employee_id IN (SELECT id FROM employees WHERE phone_hash=$1)`, [h]);
   for (const e of emps) await audit(null, 'texts.stopped', `employee:${e.id}`, { via: source, phone: last4(phone) });
   return emps.length;
 }
 async function recordOptIn(phone, source) {
-  await q('DELETE FROM sms_optouts WHERE phone=$1', [phone]);
+  const h = pii.phoneHash(phone);
+  if (!h) return;
+  await q('DELETE FROM sms_optouts WHERE phone_hash=$1', [h]);
   if (source === 'reply_start') {
     // Texting START is the person's own request to get texts again.
-    const emps = await many(`UPDATE employees SET text_consent_at=now(), updated_at=now() WHERE ${PHONE_MATCH} AND text_consent_at IS NULL RETURNING id`, [phone]);
+    const emps = await many(`UPDATE employees SET text_consent_at=now(), updated_at=now() WHERE phone_hash=$1 AND text_consent_at IS NULL RETURNING id`, [h]);
     for (const e of emps) await audit(null, 'texts.consented', `employee:${e.id}`, { via: source, phone: last4(phone) });
   }
 }
 
 // ---------- webhooks ----------
-// Twilio signs each webhook: HMAC-SHA1 of the full URL plus the sorted POST fields, keyed with the auth token.
-function validSignature(req) {
-  const { token, base } = env();
-  const sig = req.get('x-twilio-signature');
-  if (!token || !sig) return false;
-  const url = (base || `${req.protocol}://${req.get('host')}`) + req.originalUrl;
-  const params = req.body || {};
-  const data = url + Object.keys(params).sort().map(k => k + params[k]).join('');
-  const expect = crypto.createHmac('sha1', token).update(Buffer.from(data, 'utf8')).digest('base64');
-  const a = Buffer.from(expect), b = Buffer.from(String(sig));
-  return a.length === b.length && crypto.timingSafeEqual(a, b);
-}
-
-const EMPTY_TWIML = '<?xml version="1.0" encoding="UTF-8"?><Response></Response>';
+// Each vendor posts inbound replies to /sms/<vendor>/inbound and delivery receipts to /sms/<vendor>/status.
+// Requests are refused unless the vendor's signature checks out.
 function mountWebhooks(app, express) {
-  const form = express.urlencoded({ extended: false, limit: '20kb' });
-  const guard = (req, res, next) => (validSignature(req) ? next() : res.status(403).type('text/plain').send('Forbidden'));
+  const parsers = [express.urlencoded({ extended: false, limit: '20kb' }), express.json({ limit: '20kb' })];
+  const pick = (req, res, next) => {
+    const make = PROVIDERS[req.params.vendor];
+    if (!make) return res.status(404).type('text/plain').send('Not found');
+    req.smsProvider = make();
+    return req.smsProvider.verify(req) ? next() : res.status(403).type('text/plain').send('Forbidden');
+  };
 
-  // Inbound texts. Twilio sends the STOP/START/HELP replies itself (customize them in the Messaging Service's
-  // Opt-Out Management); the app only records the change and answers with an empty response so nobody gets two replies.
-  app.post('/sms/twilio/inbound', form, guard, async (req, res, next) => {
+  app.post('/sms/:vendor/inbound', parsers, pick, async (req, res, next) => {
     try {
-      const from = toE164(req.body.From);
-      const kw = keyword(req.body.Body) || ({ STOP: 'stop', START: 'start', HELP: 'help' }[String(req.body.OptOutType || '').toUpperCase()] || null);
+      const p = req.smsProvider;
+      const m = p.parseInbound(req.body || {});
+      const from = toE164(m.from);
+      const kw = keyword(m.text) || m.keyword || null;
       if (from) {
-        const emp = await one(`SELECT id FROM employees WHERE ${PHONE_MATCH} ORDER BY active DESC, id LIMIT 1`, [from]);
-        await q('INSERT INTO sms_inbound (from_phone, employee_id, keyword, body) VALUES ($1,$2,$3,$4)', [from, emp ? emp.id : null, kw, String(req.body.Body || '').slice(0, 320)]);
+        const emp = await one(`SELECT id FROM employees WHERE phone_hash=$1 ORDER BY active DESC, id LIMIT 1`, [pii.phoneHash(from)]);
+        // Keyword replies keep no message text; other replies keep up to 320 characters.
+        await q('INSERT INTO sms_inbound (from_last4, employee_id, keyword, body) VALUES ($1,$2,$3,$4)', [from.slice(-4), emp ? emp.id : null, kw, kw ? null : String(m.text || '').slice(0, 320)]);
         if (kw === 'stop') await recordOptOut(from, 'reply_stop');
         if (kw === 'start') await recordOptIn(from, 'reply_start');
       }
-      res.type('text/xml').send(EMPTY_TWIML);
+      res.type(p.inboundReply.type).send(p.inboundReply.body);
     } catch (err) { next(err); }
   });
 
-  // Delivery receipts.
-  app.post('/sms/twilio/status', form, guard, async (req, res, next) => {
+  app.post('/sms/:vendor/status', parsers, pick, async (req, res, next) => {
     try {
-      const st = String(req.body.MessageStatus || '').toLowerCase();
-      if (req.body.MessageSid && ['sent', 'delivered', 'undelivered', 'failed'].includes(st)) {
-        await q(`UPDATE sms_messages SET status=$2, error_code=COALESCE($3, error_code) WHERE twilio_sid=$1`,
-          [req.body.MessageSid, st, req.body.ErrorCode ? String(req.body.ErrorCode) : null]);
-        if (String(req.body.ErrorCode) === '21610' && req.body.To) { const p = toE164(req.body.To); if (p) await recordOptOut(p, 'twilio_21610'); }
+      const p = req.smsProvider;
+      const st = p.parseStatus(req.body || {});
+      if (st.id && ['sent', 'delivered', 'undelivered', 'failed'].includes(st.status)) {
+        await q(`UPDATE sms_messages SET status=$3, error_code=COALESCE($4, error_code) WHERE provider=$1 AND provider_id=$2`, [p.name, st.id, st.status, st.errorCode]);
       }
+      if (st.optedOut && st.to) { const ph = toE164(st.to); if (ph) await recordOptOut(ph, `${p.name}_opted_out`); }
       res.status(204).end();
     } catch (err) { next(err); }
   });
 }
 
+// Runs from db/migrate.js after pii.protectStoredData: re-encrypts and re-hashes opt-outs when PII_KEY changes,
+// so a STOP is never forgotten after a key rotation.
+async function protectOptOuts(pool) {
+  const rows = (await pool.query('SELECT phone_hash, phone_enc FROM sms_optouts')).rows;
+  let changed = 0;
+  for (const r of rows) {
+    let plain = null; try { plain = pii.decrypt(r.phone_enc); } catch { plain = null; }
+    if (!plain) continue;
+    const h = pii.phoneHash(plain);
+    if (h === r.phone_hash && pii.isCurrent(r.phone_enc)) continue;
+    await pool.query(`DELETE FROM sms_optouts WHERE phone_hash=$1 AND phone_hash<>$2`, [h, r.phone_hash]);
+    await pool.query('UPDATE sms_optouts SET phone_hash=$2, phone_enc=$3 WHERE phone_hash=$1', [r.phone_hash, h, pii.encrypt(plain)]);
+    changed++;
+  }
+  return changed;
+}
+
 function status() {
-  const e = env();
-  return {
-    mode: mode(),
-    sender: e.service ? `Messaging Service …${e.service.slice(-4)}` : (toE164(e.from) ? `Number ${toE164(e.from).replace(/^\+1(\d{3})(\d{3})(\d{4})$/, '($1) $2-$3')}` : null),
-    account: e.sid ? `…${e.sid.slice(-4)}` : null,
-    has_token: !!e.token,
-    live_flag: e.live,
-    webhook_base: e.base || null
-  };
+  const p = provider();
+  return { mode: mode(), provider: p ? p.label : (process.env.SMS_PROVIDER || null), ...(p ? p.describe() : {}), live_flag: live(), webhook_base: baseUrl() || null };
 }
 
 module.exports = {
   mode, status, settings, DEFAULTS, toE164, keyword, finalBody, inQuiet, nowParts, quietEndsAt,
-  sendToEmployee, releaseHeld, shiftReminders, tick, startWorker, recordOptOut, recordOptIn, mountWebhooks, validSignature, last4
+  sendToEmployee, releaseHeld, shiftReminders, tick, startWorker, recordOptOut, recordOptIn, protectOptOuts, mountWebhooks, last4, provider, audienceIds, audiencePreview, broadcast
 };

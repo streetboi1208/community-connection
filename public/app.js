@@ -81,6 +81,22 @@
     });
   }
 
+  // Asks for a 6-digit code from the authenticator app. Resolves to the code, or null if cancelled.
+  function askCode(message = 'Enter the 6-digit code from your authenticator app.') {
+    return new Promise(resolve => {
+      const wrap = document.createElement('div');
+      wrap.className = 'ccmodal'; wrap.setAttribute('role', 'dialog'); wrap.setAttribute('aria-modal', 'true'); wrap.setAttribute('aria-labelledby', 'acT');
+      wrap.innerHTML = `<form class="ccbox sheet"><h2 id="acT">${esc(message)}</h2><input class="input" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" required aria-label="Code"><button class="btn red" type="submit">Continue</button><button class="btn ghost" type="button" data-x>Cancel</button></form>`;
+      document.body.appendChild(wrap);
+      let restore;
+      const end = v => { wrap.remove(); restore(); resolve(v); };
+      restore = trapFocus(wrap, () => end(null));
+      wrap.querySelector('form').addEventListener('submit', e => { e.preventDefault(); end(e.target.code.value.trim() || null); });
+      wrap.querySelector('[data-x]').addEventListener('click', () => end(null));
+      wrap.querySelector('input').focus();
+    });
+  }
+
   // ---------- install (add to home screen) ----------
   const INST = { evt: null };
   const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
@@ -166,16 +182,17 @@
 
   // ---------- router ----------
   const routes = [
-    [/^#\/login$/, vLogin], [/^#\/password$/, vPassword],
+    [/^#\/login$/, vLogin], [/^#\/password$/, vPassword], [/^#\/2step$/, vTwoStep],
     [/^#\/?$/, vHome], [/^#\/volunteer$/, vVolunteer], [/^#\/opp\/(\d+)$/, vOpp], [/^#\/activity$/, vActivity],
     [/^#\/log$/, vLog], [/^#\/profile$/, vProfile], [/^#\/resume$/, vResume], [/^#\/points$/, vPoints],
     [/^#\/play$/, vPlay], [/^#\/play\/([a-z]+)$/, vGame], [/^#\/more$/, vMore], [/^#\/admin\/more$/, () => go('#/more')],
     [/^#\/admin$/, vAdminHome], [/^#\/admin\/opps$/, vAdminOpps], [/^#\/admin\/opp\/(new|\d+)$/, vAdminOppEdit],
     [/^#\/admin\/roster\/(\d+)$/, vAdminRoster], [/^#\/admin\/approvals$/, vApprovals], [/^#\/admin\/people$/, vPeople],
     [/^#\/admin\/person\/(\d+)$/, vPerson], [/^#\/admin\/import(?:\/([a-z]+))?$/, vImport], [/^#\/admin\/album\/(\d+)$/, vAlbum], [/^#\/admin\/reports$/, vReports], [/^#\/admin\/reports\/build$/, vBuilder], [/^#\/admin\/points$/, vAdminPoints], [/^#\/admin\/points\/(\d+)$/, vAdminPointsPerson],
-    [/^#\/admin\/settings$/, vSettings], [/^#\/admin\/content$/, vContent], [/^#\/admin\/content\/import$/, vContentImport], [/^#\/admin\/content\/guide$/, vContentGuide],
+    [/^#\/admin\/settings$/, vSettings], [/^#\/admin\/security$/, vSecurity], [/^#\/admin\/content$/, vContent], [/^#\/admin\/content\/import$/, vContentImport], [/^#\/admin\/content\/guide$/, vContentGuide],
     [/^#\/admin\/content\/(new-[a-z_]+|\d+)$/, vContentEdit], [/^#\/admin\/601$/, v601], [/^#\/admin\/601\/(new|\d+)$/, v601Edit],
-    [/^#\/ask$/, vAsk], [/^#\/committee$/, vCommittee], [/^#\/admin\/assistant$/, vAdminAssistant], [/^#\/admin\/texting$/, vTexting]
+    [/^#\/ask$/, vAsk], [/^#\/committee$/, vCommittee], [/^#\/admin\/assistant$/, vAdminAssistant],
+    [/^#\/admin\/email$/, vAdminEmail], [/^#\/admin\/email\/(new|\d+)$/, vAdminEmailEdit], [/^#\/admin\/texting$/, vTexting], [/^#\/admin\/texting\/opp\/(\d+)$/, vTexting]
   ];
   async function route() {
     const hash = location.hash || '#/';
@@ -186,6 +203,8 @@
         S.me = r.user; S.perms = r.perms; S.checkin = r.checkin || null; S.hub = !!r.hub; S.asst = r.assistant || null;
       }
       if (S.me && S.me.must_change && hash !== '#/password') return go('#/password');
+      // Admin roles: the code step comes right after the password (it can be put off; admin tools stay off until then).
+      if (S.me && !S.me.must_change && S.me.mfa && S.me.mfa.pending && !S.mfaLater && hash !== '#/2step') return go('#/2step');
       if (S.me && !S.meta && !S.me.must_change) S.meta = await get('/meta');
       S.admin = hash.startsWith('#/admin');
       if (S.admin && !hasAdmin()) return go('#/');
@@ -238,7 +257,8 @@
         const r = await api('POST', '/login', formData(e.target));
         main.style.padding = '';
         S.me = null; S.meta = null; S.sum = null;
-        go(r.mustChange ? '#/password' : '#/');
+        S.mfaLater = false;
+        go(r.mustChange ? '#/password' : r.mfa ? '#/2step' : '#/');
       } catch (err) { showErr($('#le'), err); }
     });
   }
@@ -265,6 +285,47 @@
     });
   }
 
+  // ================= two-step sign-in (admin roles) =================
+  async function vTwoStep() {
+    const m = S.me && S.me.mfa;
+    if (!m || !m.pending) return go('#/');
+    const later = '<button class="btn ghost" type="button" id="tsLater">Not now (admin tools stay off)</button>';
+    if (m.pending === 'verify') {
+      main.innerHTML = `<form class="panel" id="tsf" style="max-width:460px"><h1>Two-step sign-in</h1>
+        <p class="muted" style="margin:0">Open your authenticator app and enter the 6-digit code for CNB Community Connection.</p>
+        <div class="field"><label for="tsc">Code</label><input class="input" id="tsc" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="12" required autofocus></div>
+        <details><summary>Lost your phone?</summary><p class="muted" style="margin:6px 0 0">Enter one of your recovery codes (like 7KQ4-M2XD) in the box above. Each works once. No codes left? An Administrator can reset two-step sign-in for you.</p></details>
+        <p class="err" id="tse" hidden></p><div class="btnrow"><button class="btn red" type="submit">Continue</button>${later}</div></form>`;
+      $('#tsf').addEventListener('submit', async e => {
+        e.preventDefault();
+        try { const r = await api('POST', '/mfa/verify', { code: e.target.code.value }); S.me = null; S.sum = null; if (r.recoveryCodesLeft !== undefined && r.recoveryCodesLeft <= 2) toast(`Only ${r.recoveryCodesLeft} recovery codes left. Make new ones on your profile.`); go('#/'); } catch (err) { showErr($('#tse'), err); }
+      });
+    } else {
+      const s = await api('POST', '/mfa/setup');
+      main.innerHTML = `<form class="panel" id="tsf" style="max-width:520px"><h1>Set up two-step sign-in</h1>
+        <p class="muted" style="margin:0">Your admin role can see coworkers' information, so it needs a second step: a code from an app on your phone. It takes about a minute, and you'll enter a code each time you sign in.</p>
+        <ol class="tsteps"><li>Install an authenticator app if you don't have one: Microsoft Authenticator, Google Authenticator or Authy (all free).</li>
+          <li>In the app, add an account and scan this code.</li></ol>
+        <img src="${s.qr}" alt="QR code to add CNB Community Connection to your authenticator app" width="200" height="200" style="display:block;margin:4px auto;background:#fff;padding:6px;border-radius:8px">
+        <small class="muted">Can't scan? Choose "enter a setup key" in the app and type: <span class="pw">${esc(s.secret)}</span></small>
+        <div class="field"><label for="tsc">3. Enter the 6-digit code the app shows</label><input class="input" id="tsc" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" required></div>
+        <p class="err" id="tse" hidden></p><div class="btnrow"><button class="btn red" type="submit">Turn on</button>${later}</div></form>`;
+      $('#tsf').addEventListener('submit', async e => {
+        e.preventDefault();
+        try { const r = await api('POST', '/mfa/enable', { code: e.target.code.value }); showRecovery(r.recoveryCodes, true); } catch (err) { showErr($('#tse'), err); }
+      });
+    }
+    $('#tsLater').addEventListener('click', () => { S.mfaLater = true; go('#/'); });
+  }
+  function showRecovery(codes, first) {
+    main.innerHTML = `<div class="panel" style="max-width:520px"><h1>${first ? 'Two-step sign-in is on' : 'New recovery codes'}</h1>
+      <p style="margin:0">Save these recovery codes somewhere safe (not in a text or email). If you lose your phone, each one signs you in once.${first ? '' : ' Your old codes no longer work.'}</p>
+      <div class="tscodes">${codes.map(c => `<span class="pw">${esc(c)}</span>`).join('')}</div>
+      <small class="muted">These won't be shown again.</small>
+      <div class="btnrow"><button class="btn red" id="tsDone">I saved them</button></div></div>`;
+    $('#tsDone').addEventListener('click', () => { S.me = null; S.sum = null; go(first ? '#/' : '#/profile'); });
+  }
+
   // ================= employee =================
   // Home: who you are and what to do next, in that order. One featured game, not the whole library.
   async function vHome() {
@@ -278,6 +339,7 @@
         <div class="xtwin"><div><b>${Math.round(h.marketHours).toLocaleString('en-US')}</b><small>${esc(h.market)} hours this year</small></div>
           <div title="Community hours × $${h.impactRate} per hour"><b>${compact(h.marketImpact)}</b><small>Value to our communities</small></div></div>`)
       + `<div class="xacts"><a class="btn red" href="#/volunteer">${I.heart}Find a way to help</a><a class="btn xout" href="#/log">${I.plus}Log hours</a></div>
+      ${S.me.mfa && S.me.mfa.pending ? `<a class="mrow" href="#/2step"><span class="pill warn">Admin tools off</span><span class="grow">Finish two-step sign-in to use your admin tools</span>${I.right}</a>` : ''}
       <div id="instSlot">${installCard()}</div>
       ${askCard()}
       ${h.pendingHours ? `<a class="mrow" href="#/activity"><span class="pill warn">Pending</span><span class="grow">${h.pendingHours} hour entr${h.pendingHours > 1 ? 'ies are' : 'y is'} waiting for approval</span>${I.right}</a>` : ''}
@@ -989,24 +1051,30 @@
         <dt>${I.user}Username</dt><dd>${esc(p.username)}</dd>${p.roles.length ? `<dt>${I.star}Roles</dt><dd>${p.roles.map(r => ROLE[r]).join(', ')}</dd>` : ''}</dl>
         ${S.checkin && S.checkin.pending ? `<div class="note"><span class="pill warn">Waiting for review</span> You asked for a change on ${new Date(S.checkin.pending.created_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}. An admin will update your profile once it's approved.</div>`
           : '<button class="btn ghost sm" id="fixInfo" type="button">Something wrong? Request a change</button>'}
+        ${p.mfa ? `<div class="note">${p.mfa.pending ? `<b>Two-step sign-in:</b> not finished, so your admin tools are off. <a href="#/2step">Finish now</a>` : `<b>Two-step sign-in is on.</b> <button class="btn ghost sm" type="button" id="newRc">New recovery codes</button>`}</div>` : ''}
         <div class="btnrow"><a class="btn ghost" href="#/resume">Volunteer résumé</a><a class="btn ghost" href="#/password">Change password</a><button class="btn ghost" id="so">Sign out</button></div></div>
       <form class="panel" id="prf"><h2>Contact and preferences</h2>
         <div class="field"><label for="pp">Mobile number (optional)</label><input class="input" id="pp" name="phone" type="tel" value="${esc(p.phone || '')}" autocomplete="tel"><small>Only admins see it. Never shown to coworkers.</small></div>
         <label class="toggle" style="align-items:flex-start"><input type="checkbox" name="text_consent" ${p.text_consent_at ? 'checked' : ''}><span class="sw"></span><small>Text me reminders about my shifts from CNB Community Connection. Up to 1 text a day, never late at night. Message and data rates may apply. Reply HELP for help or STOP to end at any time. Agreeing is not required to volunteer.</small></label>
-        <div class="field"><label for="pe2">Personal email (optional)</label><input class="input" id="pe2" name="personal_email" type="email" value="${esc(p.personal_email || '')}" autocomplete="email"></div>
+        ${p.personal_email ? `<div class="field"><label>Personal email</label><p style="margin:0">${esc(p.personal_email)} <button class="btn ghost sm" type="button" id="rmPe">Remove</button></p><small>We no longer collect personal email. You can remove the one on file.</small></div>` : ''}
         <div class="field"><label for="ps">Shirt size</label><select class="input" id="ps" name="shirt_size"><option value="">Not set</option>${S.meta.sizes.map(z => `<option ${p.shirt_size === z ? 'selected' : ''}>${z}</option>`).join('')}</select></div>
         <label class="toggle"><input type="checkbox" name="show_name" ${p.show_name ? 'checked' : ''}><span class="sw"></span><small>Show my name on "Who's going" lists</small></label>
         <p class="err" id="pre" hidden></p>
         <button class="btn red" type="submit">Save</button></form></div>
-      <div class="panel" id="seats"></div>`;
-    boardSeats();
+      <div class="panel" id="seats"></div><div class="panel" id="emailpref" hidden></div>`;
+    boardSeats(); emailPrefs();
     $('#so').addEventListener('click', signOut);
     if ($('#fixInfo')) $('#fixInfo').addEventListener('click', () => checkinModal(true));
+    if ($('#rmPe')) $('#rmPe').addEventListener('click', async () => { try { await api('PATCH', '/me', { personal_email: '' }); S.me = null; toast('Removed.'); route(); } catch (err) { toast(err.message); } });
+    if ($('#newRc')) $('#newRc').addEventListener('click', async () => {
+      const code = await askCode(); if (!code) return;
+      try { const r = await api('POST', '/mfa/recovery-codes', { code }); showRecovery(r.recoveryCodes, false); } catch (err) { toast(err.message); }
+    });
     $('#prf').addEventListener('submit', async e => {
       e.preventDefault();
       const f = e.target;
       try {
-        await api('PATCH', '/me', { phone: f.phone.value, personal_email: f.personal_email.value, shirt_size: f.shirt_size.value,
+        await api('PATCH', '/me', { phone: f.phone.value, shirt_size: f.shirt_size.value,
           show_name: f.show_name.checked, text_consent: f.text_consent.checked });
         S.me = null; toast('Saved.'); route();
       } catch (err) { showErr($('#pre'), err); }
@@ -1145,11 +1213,14 @@
       ['the601.view', '#/admin/601', 'org', 'The 601'],
       ['reports.hours', '#/admin/reports', 'chart', 'Reports'],
       ['reports.hours', '#/admin/reports/build', 'doc', 'Report builder'],
-      ['settings.edit', '#/admin/texting', 'bell', 'Text messages'],
+      ['texts.send', '#/admin/texting', 'bell', 'Text messages'],
       ['reports.hours', '#/admin/points', 'star', 'Points'],
       ['assistant.review', '#/admin/assistant', 'chat', 'AI assistant'],
+      ['email.draft', '#/admin/email', 'mail', 'Email from the bank'],
+      ['email.send', '#/admin/email', 'mail', 'Email from the bank'],
       ['meetings.manage', '#/committee', 'cal', 'Committee meetings'],
-      ['settings.edit', '#/admin/settings', 'gear', 'Settings and audit log']
+      ['settings.edit', '#/admin/settings', 'gear', 'Settings and audit log'],
+      ['security.view', '#/admin/security', 'lock', 'Security and contact list']
     ].filter(t => can(t[0]) && !seen.has(t[3]) && seen.add(t[3]));
   }
   const NEED = [['hours', 'Hours to approve'], ['profiles', 'Profile changes'], ['seats', 'Board seats'], ['content', 'Content to review', '#/admin/content']];
@@ -1273,7 +1344,7 @@
     const byShift = {};
     rows.forEach(r => { (byShift[r.shift_id] = byShift[r.shift_id] || { s: r, people: [] }); if (r.employee_id) byShift[r.shift_id].people.push(r); });
     main.innerHTML = `<a class="back" href="#/admin/opps">${I.left}Opportunities</a>
-      <div class="btnrow" style="justify-content:space-between"><h1>${esc(opp.title)}: sign-ups</h1><button class="btn ghost" id="csv">Export CSV</button></div>
+      <div class="btnrow" style="justify-content:space-between"><h1>${esc(opp.title)}: sign-ups</h1><div class="btnrow">${can('texts.send') ? `<a class="btn ghost" href="#/admin/texting/opp/${id}">${I.bell}Text these volunteers</a>` : ''}<button class="btn ghost" id="csv">Export CSV</button></div></div>
       ${Object.values(byShift).map(({ s, people }) => `<div class="panel"><h2>${fmtDate(s.date)}, ${fmtT(s.start)} – ${fmtT(s.end)} ${s.label ? '· ' + esc(s.label) : ''}</h2>
         <p class="muted" style="margin:0">${people.reduce((a, p) => a + 1 + (p.guests || []).length, 0)} of ${s.capacity} spots filled${people.some(p => (p.guests || []).length) ? ` · ${people.length} employee${people.length === 1 ? '' : 's'}, ${people.reduce((a, p) => a + (p.guests || []).length, 0)} guest${people.reduce((a, p) => a + (p.guests || []).length, 0) === 1 ? '' : 's'}` : ''}</p>
         ${people.length ? `<div class="tablewrap"><table class="stbl tight"><thead><tr><th>Name</th><th>Branch</th><th>Shirt</th></tr></thead><tbody>${people.map(p => `<tr><td>${esc(p.first_name + ' ' + p.last_name)}</td><td>${esc(p.branch || '')}</td><td>${esc(p.shirt_size || '')}</td></tr>${(p.guests || []).map(g => `<tr class="guestrow"><td>${esc(g.name)} <span class="pill">Guest of ${esc(p.first_name)}</span></td><td></td><td>${esc(g.size || '')}</td></tr>`).join('')}`).join('')}</tbody></table></div>` : ''}
@@ -1360,12 +1431,13 @@
         <label class="toggle"><input type="checkbox" name="officer" ${p.officer ? 'checked' : ''}><span class="sw"></span><small>Bank officer</small></label>
         <label class="toggle"><input type="checkbox" name="active" ${p.active ? 'checked' : ''}><span class="sw"></span><small>Active employee (turning off signs them out)</small></label>
         ${isAdmin ? `<fieldset style="border:0;padding:0;margin:0"><legend class="flabel">Roles</legend>${Object.entries(ROLE).map(([k, l]) => `<label class="toggle"><input type="checkbox" name="role" value="${k}" ${p.roles.includes(k) ? 'checked' : ''}><span class="sw"></span><small>${l}</small></label>`).join('')}<small class="muted">Market admins manage only the market on this person's profile.</small></fieldset>` : ''}
-        ${isAdmin && (p.phone || p.personal_email) ? `<small class="muted">Phone: ${esc(p.phone || '—')} · Email: ${esc(p.personal_email || '—')}</small>` : ''}
+        ${isAdmin && (p.phone || p.personal_email || p.work_email) ? `<div id="ctc"><small class="muted">Work email: ${esc(p.work_email || '—')} · Mobile: ${esc(p.phone || '—')}${p.personal_email ? ` · Personal email: ${esc(p.personal_email)}` : ''}</small> <button class="btn ghost sm" type="button" id="ctcShow">Show (logged)</button></div>` : ''}
         <p class="err" id="ee" hidden></p><button class="btn red" type="submit">Save</button></form>
       <div style="display:flex;flex-direction:column;gap:16px">
         <div class="panel"><h2>Sign-in</h2>
           ${p.has_account ? `<p style="margin:0">Username <b>${esc(p.username)}</b>${p.must_change ? ' · <span class="pill warn">Temporary password</span>' : ''}${p.locked_until && new Date(p.locked_until) > new Date() ? ' · <span class="pill">Locked</span>' : ''}</p>` : '<p class="muted" style="margin:0">No sign-in yet.</p>'}
-          ${can('people.edit') ? `<button class="btn ghost" id="acct">${p.has_account ? 'Reset password' : 'Create sign-in'}</button>` : ''}<div id="acctOut"></div></div>
+          ${can('people.edit') ? `<button class="btn ghost" id="acct">${p.has_account ? 'Reset password' : 'Create sign-in'}</button>` : ''}<div id="acctOut"></div>
+          ${p.roles.length && p.has_account ? `<p style="margin:8px 0 0">Two-step sign-in: ${p.mfa_enrolled ? '<span class="pill ok">On</span>' : '<span class="pill warn">Not set up yet</span>'}</p>${isAdmin && p.mfa_enrolled && p.id !== S.me.id ? '<button class="btn ghost sm" id="mfaReset" type="button">Reset two-step (lost phone)</button>' : ''}` : ''}</div>
         ${can('hours.approve') ? `<form class="panel" id="ahf"><h2>Add hours</h2><div class="formgrid">
           <div class="field"><label>Date</label><input class="input" type="date" name="date" max="${S.meta.today}" required></div>
           <div class="field"><label>Hours</label><input class="input" type="number" name="hours" min="0.25" max="16" step="0.25" required></div>
@@ -1381,6 +1453,18 @@
       if (isAdmin) { body.market_id = Number(f.market_id.value); body.roles = [...f.querySelectorAll('[name=role]:checked')].map(x => x.value); }
       if (isAdmin && body.market_id !== p.market_id) body.branch_id = null;
       try { await api('PATCH', '/admin/people/' + id, body); toast('Saved.'); vPerson(id); } catch (err) { showErr($('#ee'), err); }
+    });
+    const cs = $('#ctcShow');
+    if (cs) cs.addEventListener('click', async () => {
+      try {
+        const c = await api('POST', `/admin/people/${id}/contact`);
+        $('#ctc').innerHTML = `<small>Work email: ${esc(c.work_email || '—')} · Mobile: ${esc(c.phone || '—')}${c.personal_email ? ` · Personal email: ${esc(c.personal_email)}` : ''}</small>`;
+      } catch (err) { toast(err.message); }
+    });
+    const mr = $('#mfaReset');
+    if (mr) mr.addEventListener('click', async () => {
+      if (!await ask(`Reset two-step sign-in for ${p.first_name}? Do this only after confirming it's really them (call them back at a number on file with HR). They'll set it up again at their next sign-in.`)) return;
+      try { await api('POST', `/admin/people/${id}/mfa-reset`); toast('Two-step sign-in reset.'); vPerson(id); } catch (err) { toast(err.message); }
     });
     const ab = $('#acct');
     if (ab) ab.addEventListener('click', async () => {
@@ -2163,8 +2247,8 @@
   }
 
   // ================= text messages (Twilio) =================
-  async function vTexting() {
-    const d = await get('/admin/sms');
+  async function vTexting(oppId) {
+    const [d, cp] = await Promise.all([get('/admin/sms'), get('/admin/sms/compose')]);
     const st = d.status, s = d.settings, c = d.counts;
     const MODE = {
       off: ['<span class="pill">Not set up</span>', 'Twilio keys are not saved in Render yet. Texts are written to the log below and nothing is sent.'],
@@ -2175,7 +2259,23 @@
     const WHY = { no_consent: 'No text consent', no_phone: 'No mobile number', opted_out: 'Replied STOP', daily_cap: 'Daily limit reached', not_active: 'Inactive' };
     const KIND = { shift_reminder: 'Shift reminder', test: 'Test', general: 'Message' };
     const when = t => t ? new Date(t).toLocaleString('en-US', { dateStyle: 'short', timeStyle: 'short' }) : '';
+    const RES = { logged: 'logged only', queued: 'queued', sent: 'sent', failed: 'failed', no_consent: 'no text consent', no_phone: 'no mobile number', opted_out: 'replied STOP', daily_cap: 'daily limit', not_active: 'inactive' };
+    const shiftLbl = x => `${fmtDate(x.date)}, ${new Date('2000-01-01T' + x.start).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}${x.label ? ' · ' + esc(x.label) : ''}`;
     main.innerHTML = `<a class="back" href="#/admin">${I.left}Your tools</a><h1>Text messages</h1>
+      <form class="panel" id="bcf"><h2>Send a text</h2>
+        ${cp.mode !== 'live' ? '<p class="note">Texting isn\'t connected to a vendor yet. Sending writes the texts to the log below so you can see exactly who would get them. Nobody\'s phone gets a text.</p>' : ''}
+        <div class="field"><label for="bty">Send to</label><select class="input" id="bty" name="type"><option value="all">Everyone</option><option value="market">Everyone in one market</option><option value="opp" ${oppId ? 'selected' : ''}>Everyone signed up for a volunteer opportunity</option></select></div>
+        <div class="field" id="bmk" hidden><label for="bmkt">Market</label><select class="input" id="bmkt" name="market_id">${cp.markets.map(m => `<option value="${m.id}">${esc(m.name)}</option>`).join('')}</select></div>
+        <div id="bop" hidden><div class="field"><label for="bopp">Opportunity</label><select class="input" id="bopp" name="opp_id">${cp.opps.length ? cp.opps.map(o => `<option value="${o.id}" ${String(o.id) === String(oppId) ? 'selected' : ''}>${esc(o.title)} · ${esc(o.market)}${o.first_date ? ' · ' + fmtDate(o.first_date) : ''}</option>`).join('') : '<option value="">No current opportunities</option>'}</select></div>
+          <div class="field"><label for="bsh">Shift</label><select class="input" id="bsh" name="shift_id"></select></div></div>
+        <div class="field"><label for="bmsg">Message</label><textarea class="input" id="bmsg" name="message" rows="3" maxlength="300" placeholder="Example: Tomorrow's food pantry starts at 9 instead of 8. Same place."></textarea>
+          <small id="bcnt"></small></div>
+        <label class="toggle" style="align-items:flex-start"><input type="checkbox" name="urgent"><span class="sw"></span><small>Urgent (same-day change or cancellation): goes out even if the person already got a text today. Quiet hours still apply.</small></label>
+        <p class="muted" id="breach">Checking who gets it…</p>
+        <div class="btnrow"><button class="btn red" id="bsend">Send text</button></div>
+        <div id="bconfirm" hidden class="note"></div></form>
+      ${cp.sent.length ? `<div class="panel"><h2>Sent texts (latest 25)</h2><div class="tablewrap"><table class="stbl tight"><thead><tr><th>When</th><th>To</th><th>Message</th><th>Result</th></tr></thead><tbody>
+        ${cp.sent.map(b => `<tr><td>${when(b.created_at)}<br><small>${esc(b.sender || '')}</small></td><td>${esc(b.label)}${b.urgent ? ' <span class="pill warn">Urgent</span>' : ''}</td><td><small>${esc(b.body)}</small></td><td><small>${b.total} people: ${Object.entries(b.results || {}).map(([k, v]) => `${v} ${RES[k] || esc(k)}`).join(', ') || 'none'}</small></td></tr>`).join('')}</tbody></table></div></div>` : ''}
       <div class="panel"><h2>Status ${MODE[0]}</h2><p>${MODE[1]}</p>
         <dl class="facts"><dt>${I.bell}Sends from</dt><dd>${esc(st.sender || 'Not set')}</dd><dt>${I.key}Twilio account</dt><dd>${esc(st.account || 'Not set')}${st.account && !st.has_token ? ' (auth token missing)' : ''}</dd></dl>
         <div class="kpis"><div class="kpi"><b>${c.consented}</b><span>Agreed to texts</span><small>of ${c.with_phone} with a mobile number</small></div><div class="kpi"><b>${c.opted_out}</b><span>Replied STOP</span></div><div class="kpi"><b>${c.sent30}</b><span>Sent in 30 days</span>${c.logged30 ? `<small>${c.logged30} logged only</small>` : ''}</div><div class="kpi"><b>${c.held}</b><span>Held for quiet hours</span></div></div>
@@ -2194,6 +2294,45 @@
       <div class="panel"><h2>Replies (latest 50)</h2>
         ${d.inbound.length ? `<div class="tablewrap"><table class="stbl tight"><thead><tr><th>When</th><th>From</th><th>Keyword</th></tr></thead><tbody>
         ${d.inbound.map(x => `<tr><td>${when(x.received_at)}</td><td>${esc(x.name || 'Unknown number')} ${esc(x.from_phone)}</td><td>${esc((x.keyword || 'other').toUpperCase())}</td></tr>`).join('')}</tbody></table></div>` : '<p class="muted">No replies yet. STOP, START and HELP replies show here.</p>'}</div>`;
+    const f = $('#bcf');
+    const aud = () => { const t = f.type.value; return t === 'opp' ? { type: 'opp', opp_id: f.opp_id.value, shift_id: f.shift_id.value || undefined } : (t === 'market' ? { type: 'all', market_id: f.market_id.value } : { type: 'all' }); };
+    const fillShifts = () => { const o = cp.opps.find(x => String(x.id) === f.opp_id.value); f.shift_id.innerHTML = `<option value="">All shifts</option>${((o && o.shifts) || []).map(x => `<option value="${x.id}">${shiftLbl(x)}</option>`).join('')}`; };
+    const count = () => { const n = f.message.value.trim().length; const total = n ? 'CNB Community Connection: '.length + n + ' Reply STOP to opt out.'.length : 0; $('#bcnt').textContent = n ? `${n} of 300 characters. With the CNB name and "Reply STOP to opt out." added: ${total} characters${total > 160 ? ' (sends as 2 or more texts on some phones)' : ''}.` : 'The CNB name and "Reply STOP to opt out." are added for you.'; };
+    let seq = 0;
+    const reach = async () => {
+      const my = ++seq; $('#bconfirm').hidden = true;
+      if (f.type.value === 'opp' && !f.opp_id.value) { $('#breach').textContent = 'Pick an opportunity.'; return; }
+      try {
+        const qs = new URLSearchParams(Object.entries(aud()).filter(([, v]) => v != null && v !== ''));
+        const r = await get('/admin/sms/audience?' + qs);
+        if (my !== seq) return;
+        const miss = [['no_consent', 'haven\'t agreed to texts'], ['no_phone', 'have no mobile number'], ['opted_out', 'replied STOP']].filter(([k]) => r[k]).map(([k, l]) => `${r[k]} ${l}`);
+        $('#breach').innerHTML = `<b>${r.reachable} of ${r.total}</b> people will get this text.${miss.length ? ` Not texted: ${miss.join(', ')}.` : ''}`;
+        f.dataset.reach = r.reachable; f.dataset.label = r.label;
+      } catch (err) { $('#breach').textContent = err.message; }
+    };
+    const sync = () => { $('#bmk').hidden = f.type.value !== 'market'; $('#bop').hidden = f.type.value !== 'opp'; reach(); };
+    f.type.addEventListener('change', sync); f.market_id.addEventListener('change', reach);
+    f.opp_id.addEventListener('change', () => { fillShifts(); reach(); }); f.shift_id.addEventListener('change', reach);
+    f.message.addEventListener('input', count);
+    fillShifts(); count(); sync();
+    f.addEventListener('submit', async e => {
+      e.preventDefault();
+      if (!f.message.value.trim()) return toast('Write a message first.');
+      const box = $('#bconfirm');
+      if (box.hidden) {
+        box.hidden = false;
+        box.innerHTML = `Send to <b>${esc(f.dataset.label || '')}</b>: ${f.dataset.reach || 0} people${cp.mode !== 'live' ? ' (logged only, nothing is sent)' : ''}? <div class="btnrow" style="margin-top:8px"><button class="btn red sm" type="submit">Yes, send</button><button class="btn ghost sm" type="button" id="bno">Cancel</button></div>`;
+        $('#bno').addEventListener('click', () => { box.hidden = true; });
+        return;
+      }
+      try {
+        const r = await api('POST', '/admin/sms/broadcast', { ...aud(), message: f.message.value, urgent: f.urgent.checked });
+        const done = r.results.sent || 0, logged = r.results.logged || 0, queued = r.results.queued || 0;
+        toast(logged ? `Logged for ${logged} people. Nothing was sent.` : queued ? `Sending to ${queued} people now.` : `Sent to ${done} people.`);
+        vTexting(oppId);
+      } catch (err) { box.hidden = true; toast(err.message); }
+    });
     $('#smsTest').addEventListener('click', async () => {
       try { const r = await api('POST', '/admin/sms/test'); toast(r.status === 'sent' ? 'Test text sent.' : r.status === 'logged' ? 'Logged only. Twilio is not set up yet.' : `Twilio refused it${r.code ? ` (error ${r.code})` : ''}: ${r.message || ''}`); vTexting(); } catch (err) { toast(err.message); }
     });
@@ -2201,6 +2340,179 @@
     $('#smsf').addEventListener('submit', async e => {
       e.preventDefault(); const f = e.target;
       try { await api('PUT', '/admin/sms/settings', { sms_quiet_start: f.sms_quiet_start.value, sms_quiet_end: f.sms_quiet_end.value, sms_daily_cap: Number(f.sms_daily_cap.value), sms_shift_reminders: f.sms_shift_reminders.checked, sms_reminder_time: f.sms_reminder_time.value }); toast('Saved.'); } catch (err) { toast(err.message); }
+    });
+  }
+
+  // ================= Security (Administrators) =================
+  const ALERT = { failed_logins: 'Failed sign-ins', failed_logins_ip: 'Failed sign-ins (one address)', large_export: 'Large export', contact_export: 'Contact list export',
+    mfa_lockout: 'Two-step lockout', mfa_enrolled: 'Two-step set up', mfa_reset: 'Two-step reset', mfa_recovery_used: 'Recovery code used', role_granted: 'Role given' };
+  async function vSecurity() {
+    const s = await get('/admin/security');
+    const e = s.encryption;
+    const when = x => new Date(x).toLocaleString('en-US', { dateStyle: 'short', timeStyle: 'short' });
+    main.innerHTML = `<h1>Security</h1>
+      <div class="detail even"><div class="panel"><h2>Protection status</h2>
+        <dl class="facts">
+          <dt>${I.lock}Contact details</dt><dd>${e.on ? `<span class="pill ok">Encrypted</span> ${e.plain ? `<span class="pill warn">${e.plain} not yet encrypted (restart the app)</span>` : ''}` : '<span class="pill warn">Not encrypted</span> Add PII_KEY in the hosting dashboard.'}</dd>
+          <dt>${I.people}On file</dt><dd>${e.work} work emails · ${e.phone} mobile numbers${e.personal ? ` · ${e.personal} personal emails (no longer collected)` : ''}</dd>
+          <dt>${I.key}Two-step sign-in</dt><dd>${s.adminsWithoutTwoStep.length ? `<span class="pill warn">${s.adminsWithoutTwoStep.length} with a role haven't set it up</span>` : '<span class="pill ok">Everyone with a role has it on</span>'}</dd>
+          <dt>${I.bell}Alerts sent outside the app</dt><dd>${s.webhook ? '<span class="pill ok">Yes (webhook)</span>' : 'Not set up. Add ALERT_WEBHOOK_URL to post alerts to a Teams or Slack channel.'}</dd>
+        </dl>
+        ${s.adminsWithoutTwoStep.length ? `<small class="muted">Not set up yet: ${s.adminsWithoutTwoStep.map(x => `<a href="#/admin/person/${x.id}">${esc(x.name)}</a>`).join(', ')}. Their admin tools stay off until they do.</small>` : ''}</div>
+      <form class="panel" id="cxf"><h2>Contact list for a mail merge</h2>
+        <p class="muted" style="margin:0">The only way to see everyone's contact details at once. Each export is logged with your reason and raises a security alert. Delete the file when you're done.</p>
+        <div class="field"><label for="cxp">Why do you need it?</label><input class="input" id="cxp" name="purpose" maxlength="200" required placeholder="e.g. Mailing volunteer award letters"></div>
+        <div class="formgrid"><div class="field"><label for="cxm">Market</label><select class="input" id="cxm" name="market_id"><option value="">All markets</option>${S.meta.markets.map(m => `<option value="${m.id}">${esc(m.name)}</option>`).join('')}</select></div>
+          <div class="field"><label for="cxw">Include</label><select class="input" id="cxw" name="fields"><option value="all">Emails and mobile numbers</option><option value="work_email">Emails only</option><option value="phone">Mobile numbers only</option></select></div></div>
+        <label class="toggle"><input type="checkbox" name="text_ok_only"><span class="sw"></span><small>Only people who agreed to texts</small></label>
+        <p class="err" id="cxe" hidden></p><button class="btn red" type="submit">Export CSV</button></form></div>
+      <div class="panel"><div class="btnrow" style="justify-content:space-between"><h2>Alerts${s.unseen ? ` <span class="pill warn">${s.unseen} new</span>` : ''}</h2>${s.unseen ? '<button class="btn ghost sm" id="seen">Mark all as seen</button>' : ''}</div>
+        <div class="tablewrap"><table class="stbl tight"><thead><tr><th>When</th><th>Type</th><th>What happened</th><th>Seen</th></tr></thead><tbody>
+        ${s.alerts.map(x => `<tr><td>${when(x.at)}</td><td>${esc(ALERT[x.kind] || x.kind)}</td><td>${esc(x.message)}</td><td>${x.seen_at ? esc(x.seen_by || '') : '<span class="pill warn">New</span>'}</td></tr>`).join('') || '<tr><td colspan="4" class="muted">No alerts.</td></tr>'}
+        </tbody></table></div></div>`;
+    if ($('#seen')) $('#seen').addEventListener('click', async () => { try { await api('POST', '/admin/security/alerts/seen'); vSecurity(); } catch (err) { toast(err.message); } });
+    $('#cxf').addEventListener('submit', async ev => {
+      ev.preventDefault();
+      const f = ev.target;
+      try {
+        const r = await fetch('/api/admin/contacts/export', { method: 'POST', credentials: 'same-origin', headers: { 'X-Requested-With': 'cc', 'Content-Type': 'application/json' },
+          body: JSON.stringify({ purpose: f.purpose.value, market_id: f.market_id.value || null, fields: f.fields.value, text_ok_only: f.text_ok_only.checked }) });
+        if (!r.ok) { let d = {}; try { d = await r.json(); } catch (x) { /* */ } throw new Error(d.error || 'Export failed.'); }
+        const url = URL.createObjectURL(await r.blob());
+        const a = document.createElement('a'); a.href = url; a.download = `contact-list-${S.meta.today}.csv`; document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        toast('Exported. This was logged.'); vSecurity();
+      } catch (err) { showErr($('#cxe'), err); }
+    });
+  }
+
+  // ================= email from the bank (culture@cnbtx.com) =================
+  // Writers (Culture Committee, Marketing) save drafts. Administrators send a test to themselves, then send.
+  // Emails stay drafts until the sending service is set up and turned on in Render.
+  const EST = { draft: '<span class="pill">Draft</span>', sending: '<span class="pill warn">Sending</span>', sent: '<span class="pill ok">Sent</span>' };
+  function emailService(sv) {
+    if (sv.live) return `<span class="pill ok">Live from ${esc(sv.from)}</span>`;
+    if (sv.configured) return '<span class="pill warn">Set up, not turned on</span>';
+    return '<span class="pill warn">Drafts only</span>';
+  }
+  function emailServiceNote(sv) {
+    if (sv.live) return `Emails go out through ${esc(sv.providerLabel)} from <b>${esc(sv.fromName)} &lt;${esc(sv.from)}&gt;</b>, to CNB work email only (${sv.domains.map(esc).join(', ')}).`;
+    if (sv.configured) return `${esc(sv.providerLabel)} is connected. Administrators can send a test to their own work email to check that it arrives. Sending to employees turns on when an administrator sets <code>MAIL_LIVE</code> to <code>true</code> in Render.`;
+    return `You can write and save drafts now. Nothing is sent until IT finishes the email setup for ${esc(sv.from)} and an administrator adds the service keys in Render${sv.missing.length ? ` (still missing: ${sv.missing.map(k => `<code>${esc(k)}</code>`).join(', ')})` : ''}. Keys are never shown here.`;
+  }
+  const reachLine = r => `<b>${r.reach}</b> of ${r.total} ${r.total === 1 ? 'person' : 'people'} can get this email${r.noEmail ? ` · ${r.noEmail} have no CNB work email on file` : ''}${r.optedOut ? ` · ${r.optedOut} stopped these emails` : ''}${r.otherDomain ? ` · ${r.otherDomain} have a non-CNB address (skipped)` : ''}`;
+
+  async function vAdminEmail() {
+    const d = await get('/admin/email');
+    const e = d.everyone;
+    main.innerHTML = `<a class="back" href="#/admin">${I.left}Your tools</a><h1>Email from the bank ${emailService(d.service)}</h1>
+      <div class="formgrid">
+      <div class="panel"><h2>Sending</h2><p style="margin:0">${emailServiceNote(d.service)}</p></div>
+      <div class="panel"><h2>Who email reaches</h2><p style="margin:0">${reachLine(e)}.</p>
+        <p class="muted" style="margin:6px 0 0">Work emails come from the roster import. Many employees don't check their CNB email, so post important news on Home too.</p></div>
+      </div>
+      <a class="btn red xwide" href="#/admin/email/new">${I.plus}New email</a>
+      <div class="panel"><h2>Emails</h2><div class="tablewrap"><table class="stbl tight"><thead><tr><th>Subject</th><th>Status</th><th>People</th><th>Who</th><th>When</th></tr></thead><tbody>
+      ${d.rows.map(m => `<tr><td><a href="#/admin/email/${m.id}">${esc(m.subject)}</a></td><td>${EST[m.status]}</td>
+        <td>${m.status === 'draft' ? '—' : `${m.n_sent} sent${m.n_pending ? `, ${m.n_pending} to go` : ''}${m.n_failed ? `, ${m.n_failed} failed` : ''}`}</td>
+        <td>${esc(m.status === 'draft' ? m.created_name : m.sent_name || '')}</td>
+        <td>${new Date(m.sent_at || m.updated_at).toLocaleString('en-US', { dateStyle: 'short', timeStyle: 'short' })}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">No emails yet.</td></tr>'}
+      </tbody></table></div></div>`;
+  }
+
+  async function vAdminEmailEdit(id) {
+    const isNew = id === 'new';
+    const [o, d] = await Promise.all([get('/admin/email/options'), isNew ? null : get('/admin/email/' + id)]);
+    const m = d ? d.message : { subject: '', body: 'Hi {first_name},\n\n', button_label: '', button_url: '', audience: {}, status: 'draft' };
+    const sv = d ? d.service : (await get('/admin/email')).service;
+    const canSend = d ? d.canSend : can('email.send');
+    const a = { markets: [], departments: [], branches: [], groups: [], ...(m.audience || {}) };
+    const draft = m.status === 'draft';
+    const ro = draft ? '' : 'disabled';
+    const checks = (name, list, sel) => `<div class="chips" style="display:flex;flex-wrap:wrap;gap:6px">${list.map(x => `<label class="chip" style="display:inline-flex;gap:6px;align-items:center"><input type="checkbox" name="${name}" value="${x.id}" ${sel.includes(x.id) ? 'checked' : ''} ${ro}>${esc(x.name)}</label>`).join('')}</div>`;
+    const groups = o.groups.map(([k, l]) => ({ id: k, name: l }));
+    main.innerHTML = `<a class="back" href="#/admin/email">${I.left}Email from the bank</a><h1>${isNew ? 'New email' : esc(m.subject)} ${EST[m.status]} ${emailService(sv)}</h1>
+      ${!draft ? `<div class="panel"><h2>Sent</h2><p style="margin:0">Sent by ${esc(m.sent_name || '')} on ${new Date(m.sent_at).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' })} through ${esc(m.provider || '')}.
+        <b>${m.n_sent}</b> sent${m.n_pending ? `, ${m.n_pending} still going out` : ''}${m.n_failed ? `, <b>${m.n_failed}</b> failed` : ''}${m.n_skipped ? `, ${m.n_skipped} skipped (stopped emails or no work email)` : ''}.</p>
+        ${d.failures.length ? `<ul>${d.failures.map(f => `<li>${esc(f.who)}: ${esc(f.error)}</li>`).join('')}</ul>` : ''}</div>` : ''}
+      <form class="panel" id="emf" style="max-width:980px"><h2>Message</h2>
+        <div class="field"><label for="ems">Subject</label><input class="input" id="ems" name="subject" maxlength="150" value="${esc(m.subject)}" required ${ro}></div>
+        <div class="field"><label for="emb">Message</label><textarea class="input" id="emb" name="body" rows="12" maxlength="20000" required ${ro}>${esc(m.body)}</textarea>
+          <small>Plain text. A blank line starts a new paragraph. **Two stars** make bold. Links must start with https://. {first_name} becomes each person's first name. Don't include customer information or anything confidential.</small></div>
+        <div class="formgrid"><div class="field"><label for="ebl">Button text (optional)</label><input class="input" id="ebl" name="button_label" maxlength="40" value="${esc(m.button_label || '')}" placeholder="Sign up" ${ro}></div>
+          <div class="field"><label for="ebu">Button link (optional)</label><input class="input" id="ebu" name="button_url" maxlength="500" value="${esc(m.button_url || '')}" placeholder="https://…" ${ro}><small>Leave empty to link to the app.</small></div></div>
+        <h2>Who gets it</h2><p class="muted" style="margin-top:0">Leave a section empty to include everyone. Picks in different sections narrow the list.</p>
+        <div class="field"><label>Market</label>${checks('markets', o.markets, a.markets)}</div>
+        <div class="field"><label>Department</label>${checks('departments', o.departments, a.departments)}</div>
+        <div class="field"><label>Branch</label>${checks('branches', o.branches, a.branches)}</div>
+        <div class="field"><label>Group</label>${checks('groups', groups, a.groups)}</div>
+        <div class="field"><label for="eop">Signed up for an event</label><select class="input" id="eop" name="opp" ${ro}><option value="">Any (not limited to an event)</option>${o.opps.map(x => `<option value="${x.id}" ${Number(a.opp) === x.id ? 'selected' : ''}>${esc(x.title)} (${fmtDate(x.date)})</option>`).join('')}</select></div>
+        <p id="emr" class="note" style="background:var(--surface-2);color:var(--fg)">${d && d.reach ? reachLine(d.reach) : 'Counting…'}</p>
+        <p class="err" id="eme" hidden></p>
+        ${draft ? `<div class="btnrow"><button class="btn ${canSend ? 'ghost' : 'red'}" type="submit">Save draft</button>
+          ${!isNew ? '<button class="btn ghost" type="button" id="emdel">Delete draft</button>' : ''}
+          ${!isNew && canSend && sv.configured ? '<button class="btn ghost" type="button" id="emtest">Send me a test</button>' : ''}
+          ${!isNew && canSend ? `<button class="btn red" type="button" id="emsend" ${sv.live ? '' : 'disabled'}>${I.send}Send</button>` : ''}</div>
+          <p class="muted" id="emnote">${!canSend ? 'An administrator reviews and sends it.' : !sv.live ? 'Send turns on when the sending service is set up and turned on. Until then this stays a draft.' : 'Save first. Then send yourself a test before sending to everyone.'}</p>` : ''}
+      </form>
+      ${d ? `<div class="panel" style="max-width:680px"><h2>Preview</h2><p class="muted" style="margin-top:0">What ${esc(S.me.first_name)} would see (saved version).</p>
+        <iframe id="emprev" title="Email preview" sandbox="allow-same-origin" style="width:100%;height:520px;border:1px solid var(--line);border-radius:8px;background:#fff"></iframe></div>` : ''}`;
+    if (d) $('#emprev').srcdoc = d.preview;
+    const f = $('#emf');
+    const read = () => ({
+      subject: f.subject.value, body: f.body.value, button_label: f.button_label.value, button_url: f.button_url.value,
+      audience: { markets: [...f.querySelectorAll('[name=markets]:checked')].map(x => Number(x.value)), departments: [...f.querySelectorAll('[name=departments]:checked')].map(x => Number(x.value)),
+        branches: [...f.querySelectorAll('[name=branches]:checked')].map(x => Number(x.value)), groups: [...f.querySelectorAll('[name=groups]:checked')].map(x => x.value), opp: f.opp.value ? Number(f.opp.value) : null }
+    });
+    let lastReach = d && d.reach ? d.reach.reach : null;
+    let dirty = false;
+    const recount = async () => { try { const r = await api('POST', '/admin/email/reach', { audience: read().audience }); lastReach = r.reach; $('#emr').innerHTML = reachLine(r); } catch (err) { $('#emr').textContent = err.message; } };
+    if (draft) {
+      f.addEventListener('change', e => { dirty = true; if (e.target.closest('[name=markets],[name=departments],[name=branches],[name=groups],[name=opp]')) recount(); });
+      f.addEventListener('input', () => { dirty = true; });
+      if (isNew) recount();
+      f.addEventListener('submit', async e => {
+        e.preventDefault();
+        try {
+          if (isNew) { const r = await api('POST', '/admin/email', read()); toast('Draft saved.'); go('#/admin/email/' + r.id); }
+          else { await api('PUT', '/admin/email/' + id, read()); toast('Draft saved.'); vAdminEmailEdit(id); }
+        } catch (err) { showErr($('#eme'), err); }
+      });
+    }
+    const del = $('#emdel');
+    if (del) del.addEventListener('click', async () => {
+      if (!(await ask('Delete this draft?', { yes: 'Delete' }))) return;
+      try { await api('DELETE', '/admin/email/' + id); toast('Draft deleted.'); go('#/admin/email'); } catch (err) { showErr($('#eme'), err); }
+    });
+    const tb = $('#emtest');
+    if (tb) tb.addEventListener('click', async () => {
+      if (dirty) return showErr($('#eme'), new Error('Save the draft first, so the test matches.'));
+      tb.disabled = true;
+      try { const r = await api('POST', '/admin/email/' + id + '/test'); toast('Test sent.'); $('#emnote').textContent = r.message; } catch (err) { showErr($('#eme'), err); }
+      tb.disabled = false;
+    });
+    const sb = $('#emsend');
+    if (sb) sb.addEventListener('click', async () => {
+      if (dirty) return showErr($('#eme'), new Error('Save the draft first.'));
+      if (!lastReach) return showErr($('#eme'), new Error('No one in this audience can get email.'));
+      if (!(await ask(`Send "${m.subject}" to ${lastReach} ${lastReach === 1 ? 'person' : 'people'} from ${sv.from}? This can't be undone.`, { yes: `Send to ${lastReach}` }))) return;
+      sb.disabled = true;
+      try {
+        const r = await api('POST', '/admin/email/' + id + '/send', { expected: lastReach });
+        toast(`Sending to ${r.people}. About ${r.minutes} minute${r.minutes === 1 ? '' : 's'}.`); vAdminEmailEdit(id);
+      } catch (err) { sb.disabled = false; showErr($('#eme'), err); }
+    });
+  }
+
+  // Profile: turn Community Connection emails on or off.
+  async function emailPrefs() {
+    const box = $('#emailpref'); if (!box) return;
+    const p = await get('/email-prefs').catch(() => null);
+    if (!p || !p.hasWorkEmail) return;
+    box.hidden = false;
+    box.innerHTML = `<h2>Email</h2><label class="toggle" style="align-items:flex-start"><input type="checkbox" id="emon" ${p.on ? 'checked' : ''}><span class="sw"></span><small>Send Community Connection news from ${esc(p.from)} to my CNB work email</small></label>`;
+    $('#emon').addEventListener('change', async e => {
+      try { await api('PUT', '/email-prefs', { on: e.target.checked }); toast(e.target.checked ? 'Emails are on.' : 'Emails are off.'); } catch (err) { e.target.checked = !e.target.checked; toast(err.message); }
     });
   }
 

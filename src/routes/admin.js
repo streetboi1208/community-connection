@@ -5,6 +5,8 @@ const A = require('../auth');
 const { Bad, str, int, bool, isoDate, hhmm, oneOf, today, parseCsv, toCsv } = require('../util');
 
 const { promoteWaitlist, SPOTS } = require('../waitlist');
+const pii = require('../pii');
+const security = require('../security');
 const r = express.Router();
 
 // Every admin route needs a signed-in user with at least one role.
@@ -139,6 +141,7 @@ r.get('/opps/:id/roster', A.requirePerm('rosters.view', 'kiosk.run'), async (req
        LEFT JOIN branches b ON b.id=e.branch_id
       WHERE s.opp_id=$1 ORDER BY s.date, s.start_time, e.last_name`, [id]);
   if (req.query.format === 'csv') {
+    await security.exported(req, `event roster ${id}`, rows.filter(x => x.employee_id).length);
     res.type('text/csv').attachment(`roster-${id}.csv`);
     // One row per person; guests follow their host, marked as guests.
     return res.send(toCsv(['Date', 'Start', 'End', 'Shift', 'First', 'Last', 'Branch', 'Shirt', 'Guest of'],
@@ -222,9 +225,14 @@ r.get('/people/:id', A.requirePerm('people.view', 'accounts.reset'), async (req,
   const e = await one(
     `SELECT e.id, e.emp_no, e.first_name, e.last_name, e.username, e.roles, e.active, e.officer, e.title, e.hire_date,
             e.market_id, e.branch_id, e.department_id, e.manager_name, e.info_confirmed_at, e.shirt_size, e.must_change, e.locked_until,
-            (e.pass_hash IS NOT NULL) AS has_account,
-            CASE WHEN $2 THEN e.phone END AS phone, CASE WHEN $2 THEN e.personal_email END AS personal_email
+            (e.pass_hash IS NOT NULL) AS has_account, (e.totp_enabled_at IS NOT NULL) AS mfa_enrolled,
+            CASE WHEN $2 THEN e.phone END AS phone, CASE WHEN $2 THEN e.personal_email END AS personal_email,
+            CASE WHEN $2 THEN e.work_email END AS work_email
        FROM employees e WHERE e.id=$1`, [e0.id, req.user.roles.includes('admin')]);
+  // Contact details are shown masked. The full value is one logged click away (POST /people/:id/contact).
+  e.phone = pii.maskPhone(pii.decrypt(e.phone));
+  e.personal_email = pii.maskEmail(pii.decrypt(e.personal_email));
+  e.work_email = pii.maskEmail(pii.decrypt(e.work_email));
   const hours = await many(
     `SELECT h.id, h.date, h.minutes, h.status, h.source, COALESCE(o.title, h.org_name) AS what
        FROM hours h LEFT JOIN opportunities o ON o.id=h.opp_id WHERE h.employee_id=$1 ORDER BY h.date DESC LIMIT 100`, [e0.id]);
@@ -264,6 +272,28 @@ r.patch('/people/:id', A.requirePerm('people.edit'), async (req, res) => {
   await q(`UPDATE employees SET ${keys.map((k, i) => `${k}=$${i + 2}`).join(', ')}, updated_at=now() WHERE id=$1`, [e.id, ...keys.map(k => set[k])]);
   if (set.active === false) await q('DELETE FROM sessions WHERE employee_id=$1', [e.id]);
   await audit(req.user.id, set.roles ? 'roles.changed' : 'person.updated', `employee:${e.id}`, set);
+  if (set.roles && set.roles.some(x => !e.roles.includes(x))) {
+    await security.raise('role_granted', `${req.user.first_name} ${req.user.last_name} gave ${e.first_name} ${e.last_name} the role(s): ${set.roles.filter(x => !e.roles.includes(x)).join(', ')}.`, { key: `g${e.id}-${Date.now()}` }, { dedupeMinutes: 0 });
+  }
+  res.json({ ok: true });
+});
+
+// Administrators only: show one person's full contact details. Every view is logged.
+r.post('/people/:id/contact', A.requirePerm('contacts.export'), async (req, res) => {
+  const e = await employeeInScope(req.user, int(req.params.id, 'id', { min: 1 }));
+  const c = await one('SELECT work_email, personal_email, phone FROM employees WHERE id=$1', [e.id]);
+  await audit(req.user.id, 'contact.viewed', `employee:${e.id}`);
+  res.json({ work_email: pii.decrypt(c.work_email), personal_email: pii.decrypt(c.personal_email), phone: pii.decrypt(c.phone) });
+});
+
+// Administrators only: clear someone's two-step sign-in (lost phone). They set it up again at next sign-in.
+r.post('/people/:id/mfa-reset', A.requirePerm('security.view'), async (req, res) => {
+  const e = await employeeInScope(req.user, int(req.params.id, 'id', { min: 1 }));
+  if (e.id === req.user.id) throw new Bad('Ask another Administrator to reset your two-step sign-in.', 400);
+  await q(`UPDATE employees SET totp_secret=NULL, totp_pending=NULL, totp_enabled_at=NULL, totp_last_step=NULL, totp_recovery='{}', mfa_failed=0, updated_at=now() WHERE id=$1`, [e.id]);
+  await q('DELETE FROM sessions WHERE employee_id=$1', [e.id]);
+  await audit(req.user.id, 'mfa.reset', `employee:${e.id}`);
+  await security.raise('mfa_reset', `${req.user.first_name} ${req.user.last_name} reset two-step sign-in for ${e.first_name} ${e.last_name}.`, { key: `m${e.id}-${Date.now()}` }, { dedupeMinutes: 0 });
   res.json({ ok: true });
 });
 
@@ -377,6 +407,7 @@ r.get('/reports/participation', A.requirePerm('reports.hours'), async (req, res)
   tot.participation = tot.employees ? Math.round((tot.volunteers / tot.employees) * 1000) / 10 : 0;
   tot.hours = Math.round(tot.hours * 10) / 10;
   if (req.query.format === 'csv') {
+    await security.exported(req, `participation by ${by} ${year}`, out.length);
     res.type('text/csv').attachment(`participation-${by}-${year}.csv`);
     return res.send(toCsv([by, 'Employees on roster', 'Volunteers', 'Participation %', 'Hours', `Impact $ (community hrs x $${rate})`],
       [...out.map(x => [x.group, x.employees, x.volunteers, x.participation, x.hours, x.impact]), ['Total', tot.employees, tot.volunteers, tot.participation, tot.hours, tot.impact]]));
@@ -431,6 +462,7 @@ r.get('/reports/hours', A.requirePerm('reports.hours'), async (req, res) => {
       WHERE h.status='approved' AND h.date BETWEEN $1 AND $2 AND ($3::int IS NULL OR e.market_id=$3) AND (NOT $4 OR COALESCE(o.cra_lmi, h.cra_lmi) OR COALESCE(o.cra_finance, h.cra_finance))
       ORDER BY h.date DESC, e.last_name LIMIT 20000`, [from, to, m, craOnly]);
   if (req.query.format === 'csv') {
+    await security.exported(req, `${craOnly ? 'CRA ' : ''}hours ${year}`, rows.length);
     res.type('text/csv').attachment(`${craOnly ? 'cra-' : ''}hours-${year}.csv`);
     return res.send(toCsv(['Date', 'Employee #', 'First', 'Last', 'Market', 'Branch', 'Department', 'Organization', 'Activity', 'Type', 'Hours',
       'Serves LMI', 'Uses financial knowledge', 'CRA qualifying', 'CRA note', 'Source'],
@@ -452,6 +484,7 @@ r.get('/board-seats', A.requirePerm('hours.approve', 'reports.cra'), async (req,
                            ORDER BY bs.status='pending' DESC, bs.is_current DESC, e.last_name LIMIT 5000`, [m, status]);
   if (req.query.format === 'csv') {
     if (!A.can(req.user, 'reports.cra') && !A.can(req.user, 'reports.hours')) throw new Bad("You don't have access to reports.", 403);
+    await security.exported(req, 'board seats', rows.length);
     res.type('text/csv').attachment('board-seats.csv');
     return res.send(toCsv(['Employee #', 'First', 'Last', 'Market', 'Branch', 'Department', 'Organization', 'Title', 'Current', 'Start', 'End',
       'Serves LMI', 'Uses financial knowledge', 'CRA qualifying', 'Description', 'Status'],
@@ -605,6 +638,49 @@ r.get('/audit', A.requirePerm('settings.edit'), async (req, res) => {
        FROM audit_log a LEFT JOIN employees e ON e.id=a.actor_id ORDER BY a.at DESC LIMIT 300`) });
 });
 
+// ================= Security (Administrators) =================
+r.get('/security', A.requirePerm('security.view'), async (req, res) => {
+  const alerts = await many(`SELECT a.id, a.at, a.kind, a.message, a.seen_at, e.first_name||' '||e.last_name AS seen_by
+    FROM security_alerts a LEFT JOIN employees e ON e.id=a.seen_by ORDER BY a.at DESC LIMIT 100`);
+  const noMfa = await many(`SELECT id, first_name||' '||last_name AS name, roles FROM employees
+    WHERE active AND cardinality(roles) > 0 AND username IS NOT NULL AND totp_enabled_at IS NULL ORDER BY last_name`);
+  const counts = await one(`SELECT count(*) FILTER (WHERE work_email IS NOT NULL)::int AS work, count(*) FILTER (WHERE phone IS NOT NULL)::int AS phone,
+    count(*) FILTER (WHERE personal_email IS NOT NULL)::int AS personal,
+    count(*) FILTER (WHERE (work_email IS NOT NULL AND work_email NOT LIKE 'enc1:%') OR (phone IS NOT NULL AND phone NOT LIKE 'enc1:%') OR (personal_email IS NOT NULL AND personal_email NOT LIKE 'enc1:%'))::int AS plain
+    FROM employees`);
+  res.json({ encryption: { on: pii.enabled(), keyId: pii.enabled() ? pii.lookupKeyId() : null, ...counts }, webhook: !!process.env.ALERT_WEBHOOK_URL,
+    unseen: alerts.filter(a => !a.seen_at).length, alerts, adminsWithoutTwoStep: noMfa });
+});
+r.post('/security/alerts/seen', A.requirePerm('security.view'), async (req, res) => {
+  const n = await q('UPDATE security_alerts SET seen_by=$1, seen_at=now() WHERE seen_at IS NULL', [req.user.id]);
+  await audit(req.user.id, 'security.alerts_seen', 'security', { count: n.rowCount });
+  res.json({ ok: true });
+});
+
+// Mail-merge contact list: the only bulk way to see decrypted contact details. Administrators only,
+// a stated purpose is required, every export is logged and raises a security alert.
+r.post('/contacts/export', A.requirePerm('contacts.export'), async (req, res) => {
+  const purpose = str(req.body?.purpose, 'Purpose', { max: 200 });
+  if (purpose.length < 8) throw new Bad('Say briefly why you need the contact list (for the audit log).');
+  const marketId = req.body?.market_id ? int(req.body.market_id, 'Market', { min: 1 }) : null;
+  const which = oneOf(req.body?.fields || 'all', 'Fields', ['all', 'work_email', 'phone']);
+  const textOnly = bool(req.body?.text_ok_only);
+  const rows = await many(`SELECT e.emp_no, e.first_name, e.last_name, m.name AS market, b.name AS branch, d.name AS department,
+      e.work_email, e.personal_email, e.phone, e.text_consent_at
+    FROM employees e JOIN markets m ON m.id=e.market_id LEFT JOIN branches b ON b.id=e.branch_id LEFT JOIN departments d ON d.id=e.department_id
+    WHERE e.active AND e.emp_no NOT LIKE 'D-%' AND ($1::int IS NULL OR e.market_id=$1) AND (NOT $2 OR e.text_consent_at IS NOT NULL)
+    ORDER BY e.last_name, e.first_name`, [marketId, textOnly]);
+  const out = rows.map(x => {
+    const we = pii.decrypt(x.work_email); const pe = pii.decrypt(x.personal_email); const ph = pii.decrypt(x.phone);
+    return [x.emp_no, x.first_name, x.last_name, x.market, x.branch || '', x.department || '',
+      ...(which !== 'phone' ? [we || '', pe || ''] : []), ...(which !== 'work_email' ? [ph || '', x.text_consent_at ? 'Yes' : 'No'] : [])];
+  }).filter(r => r.slice(6).some(v => v && v !== 'No'));
+  await security.exported(req, 'contact list', out.length, { contacts: true, detail: { purpose, market_id: marketId, fields: which, text_ok_only: textOnly } });
+  res.type('text/csv').attachment(`contact-list-${today()}.csv`);
+  res.send(toCsv(['Employee #', 'First', 'Last', 'Market', 'Branch', 'Department',
+    ...(which !== 'phone' ? ['Work email', 'Personal email'] : []), ...(which !== 'work_email' ? ['Mobile', 'OK to text'] : [])], out));
+});
+
 // ================= Kiosk =================
 r.post('/kiosk', A.requirePerm('kiosk.run'), async (req, res) => {
   const oppId = int(req.body?.opp_id, 'Opportunity', { min: 1 });
@@ -630,17 +706,18 @@ r.get('/sms', A.requirePerm('settings.edit'), async (req, res) => {
                 (SELECT count(*)::int FROM sms_messages WHERE created_at > now() - interval '30 days' AND status='logged') AS logged30,
                 (SELECT count(*)::int FROM sms_messages WHERE created_at > now() - interval '30 days' AND status IN ('failed','undelivered')) AS failed30
            FROM employees`),
-    many(`SELECT m.id, m.created_at, m.sent_at, m.kind, m.status, m.reason, m.error_code, m.body, m.to_phone,
+    many(`SELECT m.id, m.created_at, m.sent_at, m.kind, m.status, m.reason, m.error_code, m.body, m.to_last4,
                  e.first_name||' '||e.last_name AS name
             FROM sms_messages m LEFT JOIN employees e ON e.id=m.employee_id ORDER BY m.id DESC LIMIT 100`),
-    many(`SELECT i.received_at, i.keyword, i.from_phone, e.first_name||' '||e.last_name AS name
+    many(`SELECT i.received_at, i.keyword, i.from_last4, e.first_name||' '||e.last_name AS name
             FROM sms_inbound i LEFT JOIN employees e ON e.id=i.employee_id ORDER BY i.id DESC LIMIT 50`),
     one('SELECT phone, text_consent_at FROM employees WHERE id=$1', [req.user.id])
   ]);
-  const mask = p => (p ? '•••-•••-' + String(p).slice(-4) : '');
+  const mask = l4 => (l4 ? '•••-•••-' + l4 : '');
+  const myPhone = pii.decrypt(me.phone);
   res.json({ status: sms.status(), settings: await sms.settings(), counts,
-    me: { phone: me.phone ? mask(sms.toE164(me.phone) || me.phone) : null, consent: !!me.text_consent_at },
-    rows: rows.map(x => ({ ...x, to_phone: mask(x.to_phone) })), inbound: inbound.map(x => ({ ...x, from_phone: mask(x.from_phone) })) });
+    me: { phone: myPhone ? pii.maskPhone(myPhone) : null, consent: !!me.text_consent_at },
+    rows: rows.map(({ to_last4, ...x }) => ({ ...x, to_phone: mask(to_last4) })), inbound: inbound.map(({ from_last4, ...x }) => ({ ...x, from_phone: mask(from_last4) })) });
 });
 r.put('/sms/settings', A.requirePerm('settings.edit'), async (req, res) => {
   const b = req.body || {};
@@ -661,8 +738,49 @@ r.post('/sms/test', A.requirePerm('settings.edit'), async (req, res) => {
   if (out.status === 'skipped') throw new Bad(why[out.reason] || 'Could not send.');
   res.json(out);
 });
+// Mass texts. Administrators pick everyone, one market, or everyone signed up for an opportunity (or one shift).
+async function smsAudience(src) {
+  const type = oneOf(src.type || 'all', 'Audience', ['all', 'opp']);
+  if (type === 'opp') {
+    const oppId = int(src.opp_id, 'Opportunity', { min: 1 });
+    const o = await one('SELECT id, title FROM opportunities WHERE id=$1', [oppId]);
+    if (!o) throw new Bad('Opportunity not found.', 404);
+    const shiftId = int(src.shift_id, 'Shift', { min: 1, required: false });
+    if (shiftId && !(await one('SELECT 1 FROM shifts WHERE id=$1 AND opp_id=$2', [shiftId, oppId]))) throw new Bad('Shift not found.');
+    return { a: { type, opp_id: oppId, shift_id: shiftId }, label: `Signed up: ${o.title}${shiftId ? ' (one shift)' : ''}` };
+  }
+  const marketId = int(src.market_id, 'Market', { min: 1, required: false });
+  const m = marketId ? await one('SELECT name FROM markets WHERE id=$1', [marketId]) : null;
+  if (marketId && !m) throw new Bad('Market not found.');
+  return { a: { type, market_id: marketId }, label: m ? `Everyone in ${m.name}` : 'Everyone' };
+}
+r.get('/sms/audience', A.requirePerm('texts.send'), async (req, res) => {
+  const { a, label } = await smsAudience(req.query);
+  res.json({ label, ...(await sms.audiencePreview(a)) });
+});
+r.get('/sms/compose', A.requirePerm('texts.send'), async (req, res) => {
+  const [markets, opps, sent] = await Promise.all([
+    many('SELECT id, name FROM markets ORDER BY name'),
+    many(`SELECT o.id, o.title, m.name AS market, (SELECT min(date) FROM shifts WHERE opp_id=o.id) AS first_date,
+                 (SELECT json_agg(json_build_object('id', s.id, 'date', s.date, 'start', s.start_time, 'label', s.label) ORDER BY s.date, s.start_time) FROM shifts s WHERE s.opp_id=o.id) AS shifts
+            FROM opportunities o JOIN markets m ON m.id=o.market_id
+           WHERE o.status='published' AND (SELECT max(date) FROM shifts WHERE opp_id=o.id) >= $1::date - 14
+           ORDER BY first_date NULLS LAST LIMIT 200`, [today()]),
+    many(`SELECT b.id, b.created_at, b.label, b.body, b.total, b.results, b.urgent, e.first_name||' '||e.last_name AS sender
+            FROM sms_broadcasts b LEFT JOIN employees e ON e.id=b.created_by ORDER BY b.id DESC LIMIT 25`)
+  ]);
+  res.json({ markets, opps, sent, mode: sms.mode() });
+});
+r.post('/sms/broadcast', A.requirePerm('texts.send'), async (req, res) => {
+  const b = req.body || {};
+  const { a, label } = await smsAudience(b);
+  const text = str(b.message, 'Message', { max: 300 });
+  const out = await sms.broadcast(a, text, { urgent: bool(b.urgent), createdBy: req.user.id, label });
+  await audit(req.user.id, 'sms.broadcast', `sms_broadcast:${out.id}`, { label, total: out.total, results: out.results, urgent: bool(b.urgent) });
+  res.json(out);
+});
 r.get('/sms/log.csv', A.requirePerm('settings.edit'), async (req, res) => {
-  const rows = await many(`SELECT m.created_at, m.sent_at, e.first_name||' '||e.last_name AS name, right(m.to_phone, 4) AS last4, m.kind, m.status, m.reason, m.error_code, m.body
+  const rows = await many(`SELECT m.created_at, m.sent_at, e.first_name||' '||e.last_name AS name, m.to_last4 AS last4, m.kind, m.status, m.reason, m.error_code, m.body
                              FROM sms_messages m LEFT JOIN employees e ON e.id=m.employee_id ORDER BY m.id DESC LIMIT 20000`);
   res.type('text/csv').attachment('text-message-log.csv')
     .send(toCsv(['Created', 'Sent', 'Employee', 'Phone last 4', 'Type', 'Status', 'Reason', 'Error code', 'Message'],

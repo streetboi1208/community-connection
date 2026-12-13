@@ -156,29 +156,44 @@ async function migrate() {
   await pool.query(`CREATE TABLE IF NOT EXISTS sms_messages (
     id bigserial PRIMARY KEY,
     employee_id int REFERENCES employees(id) ON DELETE SET NULL,
-    to_phone text,
+    to_last4 text,
     body text NOT NULL,
     kind text NOT NULL DEFAULT 'general',
     dedupe_key text,
     status text NOT NULL CHECK (status IN ('queued','sending','logged','sent','delivered','undelivered','failed','skipped')),
     reason text,
-    twilio_sid text,
+    provider text,
+    provider_id text,
     error_code text,
     send_after timestamptz,
+    urgent boolean NOT NULL DEFAULT false,
     created_by int REFERENCES employees(id),
     created_at timestamptz NOT NULL DEFAULT now(),
     sent_at timestamptz)`);
   await pool.query(`CREATE UNIQUE INDEX IF NOT EXISTS sms_messages_dedupe ON sms_messages(dedupe_key) WHERE dedupe_key IS NOT NULL`);
   await pool.query(`CREATE INDEX IF NOT EXISTS sms_messages_queued ON sms_messages(send_after) WHERE status='queued'`);
-  await pool.query(`CREATE INDEX IF NOT EXISTS sms_messages_sid ON sms_messages(twilio_sid) WHERE twilio_sid IS NOT NULL`);
+  await pool.query(`CREATE INDEX IF NOT EXISTS sms_messages_pid ON sms_messages(provider, provider_id) WHERE provider_id IS NOT NULL`);
   await pool.query(`CREATE INDEX IF NOT EXISTS sms_messages_emp ON sms_messages(employee_id, created_at)`);
+  // Opt-outs: keyed hash for lookups, number encrypted (never plain text). See src/pii.js.
+  // Mass texts (to everyone, a market, or everyone signed up for an opportunity): one row per send, results tallied.
+  await pool.query(`CREATE TABLE IF NOT EXISTS sms_broadcasts (
+    id serial PRIMARY KEY,
+    audience jsonb NOT NULL,
+    label text NOT NULL DEFAULT '',
+    body text NOT NULL,
+    urgent boolean NOT NULL DEFAULT false,
+    total int NOT NULL DEFAULT 0,
+    results jsonb NOT NULL DEFAULT '{}',
+    created_by int REFERENCES employees(id),
+    created_at timestamptz NOT NULL DEFAULT now())`);
   await pool.query(`CREATE TABLE IF NOT EXISTS sms_optouts (
-    phone text PRIMARY KEY,
+    phone_hash text PRIMARY KEY,
+    phone_enc text NOT NULL,
     source text NOT NULL,
     opted_out_at timestamptz NOT NULL DEFAULT now())`);
   await pool.query(`CREATE TABLE IF NOT EXISTS sms_inbound (
     id bigserial PRIMARY KEY,
-    from_phone text NOT NULL,
+    from_last4 text,
     employee_id int REFERENCES employees(id) ON DELETE SET NULL,
     keyword text,
     body text,
@@ -293,6 +308,32 @@ async function migrate() {
   await pool.query(`ALTER TABLE import_batches DROP CONSTRAINT IF EXISTS import_batches_kind_check`);
   await pool.query(`ALTER TABLE import_batches ADD CONSTRAINT import_batches_kind_check CHECK (kind IN ('roster','history','photos','profile_photos','sample_clear','remove_year'))`);
   await pool.query(`INSERT INTO settings (key, value) VALUES ('points_social', '"event"') ON CONFLICT DO NOTHING`);
+  // Data protection (Eddie, Dec 12 2026): contact details encrypted at rest with keyed-hash lookups,
+  // two-step sign-in for admin roles, and security alerts. See src/pii.js, src/totp.js, src/security.js.
+  await pool.query(`ALTER TABLE employees ADD COLUMN IF NOT EXISTS work_email_hash text`);
+  await pool.query(`ALTER TABLE employees ADD COLUMN IF NOT EXISTS phone_hash text`);
+  await pool.query(`DROP INDEX IF EXISTS employees_work_email`); // matched on plain text; ciphertext is different every time
+  await pool.query(`ALTER TABLE employees ADD COLUMN IF NOT EXISTS totp_secret text`);
+  await pool.query(`ALTER TABLE employees ADD COLUMN IF NOT EXISTS totp_pending text`);
+  await pool.query(`ALTER TABLE employees ADD COLUMN IF NOT EXISTS totp_enabled_at timestamptz`);
+  await pool.query(`ALTER TABLE employees ADD COLUMN IF NOT EXISTS totp_last_step bigint`);
+  await pool.query(`ALTER TABLE employees ADD COLUMN IF NOT EXISTS totp_recovery text[] NOT NULL DEFAULT '{}'`);
+  await pool.query(`ALTER TABLE employees ADD COLUMN IF NOT EXISTS mfa_failed int NOT NULL DEFAULT 0`);
+  await pool.query(`ALTER TABLE sessions ADD COLUMN IF NOT EXISTS mfa_ok boolean NOT NULL DEFAULT false`);
+  await pool.query(`CREATE TABLE IF NOT EXISTS security_alerts (
+    id bigserial PRIMARY KEY,
+    at timestamptz NOT NULL DEFAULT now(),
+    kind text NOT NULL,
+    message text NOT NULL,
+    detail jsonb NOT NULL DEFAULT '{}',
+    seen_by int REFERENCES employees(id),
+    seen_at timestamptz)`);
+  await pool.query(`CREATE INDEX IF NOT EXISTS security_alerts_at_idx ON security_alerts(at DESC)`);
+  // Keep only what's needed: expired sessions (with their network address and browser) are removed.
+  await pool.query(`DELETE FROM sessions WHERE expires_at < now() - interval '1 day'`);
+  await require('../src/pii').protectStoredData(pool);
+  await require('../src/sms').protectOptOuts(pool);
+  await pool.query(`CREATE UNIQUE INDEX IF NOT EXISTS employees_work_email_hash ON employees(work_email_hash) WHERE work_email_hash IS NOT NULL`);
   await pool.query(`INSERT INTO settings (key, value) VALUES ('featured_game', '"auto"') ON CONFLICT DO NOTHING`);
   await pool.query(`INSERT INTO settings (key, value) VALUES ('profile_check_months', '12') ON CONFLICT DO NOTHING`);
   await pool.query(`INSERT INTO markets (name) VALUES ('Permian Basin'),('Lubbock'),('Dallas') ON CONFLICT DO NOTHING`);
@@ -321,6 +362,38 @@ async function migrate() {
   await pool.query(`CREATE INDEX IF NOT EXISTS assistant_log_emp_idx ON assistant_log(employee_id, created_at)`);
   await pool.query(`CREATE INDEX IF NOT EXISTS assistant_log_created_idx ON assistant_log(created_at)`);
   await pool.query(`INSERT INTO settings (key, value) VALUES ('assistant_enabled', 'true'), ('assistant_name', '"Ledger"'), ('assistant_cap', '20'), ('assistant_model', '"claude-haiku-5-5"') ON CONFLICT DO NOTHING`);
+  // Email from culture@cnbtx.com (Eddie, Dec 12 2026). See src/mail.js. The recipient log keeps employee ids
+  // and results only, never email addresses.
+  await pool.query(`ALTER TABLE employees ADD COLUMN IF NOT EXISTS email_optout_at timestamptz`);
+  await pool.query(`ALTER TABLE employees ADD COLUMN IF NOT EXISTS email_token text`);
+  await pool.query(`CREATE UNIQUE INDEX IF NOT EXISTS employees_email_token ON employees(email_token) WHERE email_token IS NOT NULL`);
+  await pool.query(`CREATE TABLE IF NOT EXISTS email_messages (
+    id serial PRIMARY KEY,
+    subject text NOT NULL,
+    body text NOT NULL,
+    button_label text,
+    button_url text,
+    audience jsonb NOT NULL DEFAULT '{}',
+    status text NOT NULL DEFAULT 'draft' CHECK (status IN ('draft','sending','sent')),
+    provider text,
+    recipient_count int,
+    created_by int REFERENCES employees(id),
+    updated_by int REFERENCES employees(id),
+    sent_by int REFERENCES employees(id),
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    sent_at timestamptz,
+    finished_at timestamptz)`);
+  await pool.query(`CREATE TABLE IF NOT EXISTS email_recipients (
+    id serial PRIMARY KEY,
+    message_id int NOT NULL REFERENCES email_messages(id) ON DELETE CASCADE,
+    employee_id int NOT NULL REFERENCES employees(id) ON DELETE CASCADE,
+    status text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','sent','failed','skipped')),
+    error text,
+    provider_id text,
+    sent_at timestamptz,
+    UNIQUE (message_id, employee_id))`);
+  await pool.query(`CREATE INDEX IF NOT EXISTS email_recipients_pending ON email_recipients(id) WHERE status='pending'`);
   // Culture Committee standing meeting (Eddie, Dec 12 2026): first Wednesday of every month, 10th floor conference room.
   // One series row, plus one change row per date that was moved, retimed, given notes or cancelled. See src/meetings.js.
   await pool.query(`CREATE TABLE IF NOT EXISTS committee_meeting_series (

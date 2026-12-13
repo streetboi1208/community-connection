@@ -7,6 +7,7 @@ const { Bad, str, int, bool, isoDate, oneOf, today, yearAgo } = require('../util
 const { promoteWaitlist, SPOTS } = require('../waitlist');
 const G = require('../games');
 const sms = require('../sms');
+const pii = require('../pii');
 const P = require('../puzzles');
 const C = require('../content');
 const r = express.Router();
@@ -31,12 +32,18 @@ r.get('/me', async (req, res) => {
        LEFT JOIN branches b ON b.id=e.branch_id LEFT JOIN departments d ON d.id=e.department_id
       WHERE e.id=$1`, [req.user.id]);
   const perms = ['opps.create', 'opps.createVolunteer', 'rosters.view', 'kiosk.run', 'people.view', 'people.edit',
-    'hours.approve', 'reports.hours', 'reports.cra', 'roster.import', 'roles.assign', 'settings.edit', 'accounts.reset', 'data.import', 'photos.manage', 'content.manage', 'content.review', 'the601.view', 'the601.manage', 'assistant.review', 'meetings.manage'].filter(x => A.can(req.user, x));
+    'hours.approve', 'reports.hours', 'reports.cra', 'roster.import', 'roles.assign', 'settings.edit', 'accounts.reset', 'data.import', 'photos.manage', 'content.manage', 'content.review', 'the601.view', 'the601.manage', 'assistant.review', 'meetings.manage', 'email.draft', 'email.send'].concat(['contacts.export', 'security.view']).filter(x => A.can(req.user, x));
   // Same account, same database: Team Hub access is just a permission row on this employee.
   const hub = !!(await one(`SELECT 1 FROM hub_members WHERE employee_id=$1 AND active AND (expires_on IS NULL OR expires_on >= CURRENT_DATE)`, [req.user.id]));
+  p.phone = pii.decrypt(p.phone);
+  // Personal email is no longer collected (nothing in the app uses it). One already on file is shown masked so it can be removed.
+  p.personal_email = p.personal_email ? pii.maskEmail(pii.decrypt(p.personal_email)) : null;
+  // Until two-step sign-in is finished, admin roles stay switched off for this session.
+  p.roles = req.user.roles;
+  p.mfa = req.user.heldRoles.length ? { pending: req.user.mfaPending, heldRoles: req.user.heldRoles } : null;
   // Chat helper: null (hidden) until the API key is set and an admin has it switched on.
   const assistant = p.must_change ? null : await require('../assistant').publicStatus();
-  res.json({ user: p, perms, hub, checkin: await checkinState(req.user.id), assistant });
+  res.json({ user: p, perms, hub: hub && !req.user.mfaPending, checkin: await checkinState(req.user.id), assistant });
 });
 
 // Once or twice a year, employees confirm their work details or ask for a change.
@@ -94,21 +101,25 @@ r.patch('/me', async (req, res) => {
   if (b.phone !== undefined) {
     const phone = str(b.phone, 'Phone', { max: 20, required: false });
     if (phone && !/^[0-9()+\-. ]{10,20}$/.test(phone)) throw new Bad('Phone number is not valid.');
-    set.phone = phone;
+    if (phone && !pii.normPhone(phone)) throw new Bad('Enter a 10-digit mobile number.');
+    set.phone = pii.encrypt(phone);
+    set.phone_hash = pii.phoneHash(phone);
     if (!phone) set.text_consent_at = null; // no phone, no texts
   }
+  // Minimal data: personal email isn't collected any more. It can only be removed.
   if (b.personal_email !== undefined) {
-    const email = str(b.personal_email, 'Email', { max: 200, required: false });
-    if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw new Bad('Email is not valid.');
-    set.personal_email = email;
+    if (String(b.personal_email || '').trim()) throw new Bad('Personal email is no longer collected.');
+    set.personal_email = null;
   }
   if (b.shirt_size !== undefined) set.shirt_size = b.shirt_size ? oneOf(b.shirt_size, 'Shirt size', SIZES) : null;
   if (b.show_name !== undefined) set.show_name = bool(b.show_name);
+  // Phone numbers are stored encrypted, so compare and validate the plain numbers.
+  const curPhone = pii.decrypt(cur.phone);
+  const finalPhone = b.phone !== undefined ? (str(b.phone, 'Phone', { max: 20, required: false })) : curPhone;
   if (b.text_consent !== undefined) {
-    const phone = set.phone !== undefined ? set.phone : cur.phone;
-    if (bool(b.text_consent) && !phone) throw new Bad('Add a mobile number before turning on texts.');
-    if (bool(b.text_consent) && !sms.toE164(phone)) throw new Bad('Texts need a 10-digit US mobile number.');
-    const phoneChanged = set.phone !== undefined && (set.phone || '') !== (cur.phone || '');
+    if (bool(b.text_consent) && !finalPhone) throw new Bad('Add a mobile number before turning on texts.');
+    if (bool(b.text_consent) && !sms.toE164(finalPhone)) throw new Bad('Texts need a 10-digit US mobile number.');
+    const phoneChanged = b.phone !== undefined && pii.normPhone(finalPhone) !== pii.normPhone(curPhone);
     // Consent belongs to a number: a new number gets a fresh consent time.
     set.text_consent_at = bool(b.text_consent) ? ((!phoneChanged && cur.text_consent_at) || new Date()) : null;
   }
@@ -117,7 +128,6 @@ r.patch('/me', async (req, res) => {
     await q(`UPDATE employees SET ${keys.map((k, i) => `${k}=$${i + 2}`).join(', ')}, updated_at=now() WHERE id=$1`,
       [req.user.id, ...keys.map(k => set[k])]);
   }
-  const finalPhone = set.phone !== undefined ? set.phone : cur.phone;
   const consentNow = 'text_consent_at' in set ? set.text_consent_at : cur.text_consent_at;
   if ('text_consent_at' in set && (!!set.text_consent_at !== !!cur.text_consent_at || (set.text_consent_at && set.text_consent_at !== cur.text_consent_at))) {
     await audit(req.user.id, set.text_consent_at ? 'texts.consented' : 'texts.stopped', `employee:${req.user.id}`,
