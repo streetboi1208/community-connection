@@ -8,7 +8,8 @@
 //   - Who sees what (Eddie, Dec 13 2026): Administrators (Eddie is the liaison) see every member's card and mark
 //     meeting attendance. Each member sees only their own card. Members never see each other's hours.
 //   - Status per month: On track / Meets (limited month) / Missed; the current month shows On pace /
-//     Getting there / Behind instead of Missed. Excused absences count as attended. A past meeting nobody
+//     Getting there / Behind instead of Missed. The liaison (Administrators) isn't a member and has no card.
+//     Excused absences count as attended. A past meeting nobody
 //     has marked yet doesn't count against anyone ("Not marked").
 const express = require('express');
 const { q, one, many, audit, setting } = require('../db');
@@ -76,7 +77,7 @@ async function cards(year, ids) {
   const months = Array.from({ length: lastMonth }, (_, i) => `${year}-${String(i + 1).padStart(2, '0')}`);
   const people = await many(`SELECT e.id, e.first_name, e.last_name, COALESCE(d.name,'') AS dept, COALESCE(m.name,'') AS market
       FROM employees e LEFT JOIN departments d ON d.id=e.department_id LEFT JOIN markets m ON m.id=e.market_id
-     WHERE e.active AND e.culture_committee AND ($1::int[] IS NULL OR e.id = ANY($1::int[])) ORDER BY e.first_name, e.last_name`, [ids]);
+     WHERE e.active AND e.culture_committee AND NOT ('admin' = ANY(e.roles)) AND ($1::int[] IS NULL OR e.id = ANY($1::int[])) ORDER BY e.first_name, e.last_name`, [ids]);
   const pids = people.map(p => p.id);
   const hrs = pids.length ? await many(
     `SELECT h.employee_id, to_char(h.date,'YYYY-MM-DD') AS date, h.minutes,
@@ -120,7 +121,7 @@ r.get('/cc/report/attendance', adminOnly, async (req, res) => {
   const date = isoDate(req.query.date, 'Meeting date');
   const rows = await many(`SELECT e.id, e.first_name || ' ' || e.last_name AS name, COALESCE(d.name,'') AS dept, a.status
       FROM employees e LEFT JOIN departments d ON d.id=e.department_id LEFT JOIN cc_meeting_attendance a ON a.employee_id=e.id AND a.meeting_date=$1
-     WHERE e.active AND e.culture_committee ORDER BY e.first_name, e.last_name`, [date]);
+     WHERE e.active AND e.culture_committee AND NOT ('admin' = ANY(e.roles)) ORDER BY e.first_name, e.last_name`, [date]);
   res.json({ date, people: rows });
 });
 r.put('/cc/report/attendance', adminOnly, async (req, res) => {
