@@ -1,0 +1,176 @@
+'use strict';
+// Giveaway boards (Eddie, Dec 13 2026): e.g. the 50-hour club shirt giveaway. Employees with 50+ approved volunteer
+// hours in the year qualify automatically. Admins set shirt stock by size, drop each person into a size bucket, and
+// mark shirts handed out. The board keeps a live count of what's left per size and refuses to over-assign a size.
+// Who: Administrators and Marketing (swag back office).
+const express = require('express');
+const { q, one, many, tx, audit } = require('../db');
+const { Bad, str, int, today, toCsv } = require('../util');
+
+const name = 'giveaways';
+const SIZES = ['XS', 'S', 'M', 'L', 'XL', '2XL', '3XL'];
+
+async function migrate(pool) {
+  await pool.query(`CREATE TABLE IF NOT EXISTS giveaways (
+    id serial PRIMARY KEY,
+    title text NOT NULL,
+    year int NOT NULL,
+    min_hours numeric(6,2) NOT NULL DEFAULT 50,
+    item text NOT NULL DEFAULT 'Shirt',
+    closed_at timestamptz,
+    created_by int REFERENCES employees(id),
+    created_at timestamptz NOT NULL DEFAULT now())`);
+  await pool.query(`CREATE TABLE IF NOT EXISTS giveaway_stock (
+    giveaway_id int NOT NULL REFERENCES giveaways(id) ON DELETE CASCADE,
+    size text NOT NULL,
+    qty int NOT NULL DEFAULT 0 CHECK (qty >= 0),
+    sort int NOT NULL DEFAULT 0,
+    PRIMARY KEY (giveaway_id, size))`);
+  await pool.query(`CREATE TABLE IF NOT EXISTS giveaway_people (
+    giveaway_id int NOT NULL REFERENCES giveaways(id) ON DELETE CASCADE,
+    employee_id int NOT NULL REFERENCES employees(id) ON DELETE CASCADE,
+    size text,
+    given_at timestamptz,
+    given_by int REFERENCES employees(id),
+    updated_by int REFERENCES employees(id),
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (giveaway_id, employee_id))`);
+}
+
+const allowed = user => !!user && ((user.roles || []).includes('admin') || (user.roles || []).includes('mkt'));
+async function perms(user) { return allowed(user) ? ['giveaways.manage'] : []; }
+const r = express.Router();
+const gate = (req, res, next) => {
+  if (!req.user) return res.status(401).json({ error: 'Please sign in.' });
+  if (!allowed(req.user)) return res.status(403).json({ error: 'Administrators and Marketing run giveaways.' });
+  next();
+};
+r.use('/giveaways', gate);
+
+async function getG(id) {
+  const g = await one('SELECT * FROM giveaways WHERE id=$1', [id]);
+  if (!g) throw new Bad('That giveaway was not found.', 404);
+  return g;
+}
+// Everyone who qualifies (approved volunteer hours in the year at or above the bar), plus anyone already sorted.
+async function board(g) {
+  const from = `${g.year}-01-01`, to = `${g.year}-12-31`;
+  const people = await many(`WITH h AS (SELECT employee_id, sum(minutes)::numeric / 60 AS hrs FROM hours WHERE status='approved' AND date BETWEEN $1 AND $2 GROUP BY employee_id)
+    SELECT e.id, e.first_name || ' ' || e.last_name AS name, e.shirt_size AS profile_size, m.name AS market, d.name AS department, e.active,
+      round(COALESCE(h.hrs, 0), 2)::float AS hours, p.size, p.given_at IS NOT NULL AS given, to_char(p.given_at AT TIME ZONE 'America/Chicago','YYYY-MM-DD') AS given_on
+    FROM employees e JOIN markets m ON m.id=e.market_id LEFT JOIN departments d ON d.id=e.department_id
+    LEFT JOIN h ON h.employee_id=e.id LEFT JOIN giveaway_people p ON p.giveaway_id=$3 AND p.employee_id=e.id
+    WHERE e.emp_no NOT LIKE 'D-%' AND ((e.active AND COALESCE(h.hrs, 0) >= $4) OR p.employee_id IS NOT NULL)
+    ORDER BY e.first_name, e.last_name`, [from, to, g.id, Number(g.min_hours)]);
+  const stock = await many('SELECT size, qty FROM giveaway_stock WHERE giveaway_id=$1 ORDER BY sort, size', [g.id]);
+  const sizes = stock.map(s => {
+    const inIt = people.filter(p => p.size === s.size);
+    return { size: s.size, qty: s.qty, assigned: inIt.length, given: inIt.filter(p => p.given).length, left: s.qty - inIt.length };
+  });
+  const totals = { qualified: people.length, sorted: people.filter(p => p.size).length, given: people.filter(p => p.given).length,
+    stock: stock.reduce((a, s) => a + s.qty, 0), left: sizes.reduce((a, s) => a + s.left, 0) };
+  return { giveaway: { id: g.id, title: g.title, year: g.year, min_hours: Number(g.min_hours), item: g.item, closed: !!g.closed_at }, sizes, people, totals };
+}
+
+r.get('/giveaways', async (req, res) => {
+  const list = await many(`SELECT g.id, g.title, g.year, g.min_hours::float, g.item, g.closed_at IS NOT NULL AS closed,
+      (SELECT COALESCE(sum(qty),0)::int FROM giveaway_stock s WHERE s.giveaway_id=g.id) AS stock,
+      (SELECT count(*)::int FROM giveaway_people p WHERE p.giveaway_id=g.id AND p.given_at IS NOT NULL) AS given
+    FROM giveaways g ORDER BY g.closed_at IS NOT NULL, g.year DESC, g.id DESC`);
+  res.json({ giveaways: list, sizes: SIZES, year: Number(today().slice(0, 4)) });
+});
+r.post('/giveaways', async (req, res) => {
+  const b = req.body || {};
+  const title = str(b.title, 'Name', { max: 120 });
+  const year = int(b.year, 'Year', { min: 2020, max: 2100 });
+  const min = Number(b.min_hours ?? 50);
+  if (!Number.isFinite(min) || min < 0 || min > 2000) throw new Bad('Hours to qualify is not valid.');
+  const item = str(b.item || 'Shirt', 'Item', { max: 60 });
+  const id = await tx(async c => {
+    const g = (await c.query('INSERT INTO giveaways (title, year, min_hours, item, created_by) VALUES ($1,$2,$3,$4,$5) RETURNING id', [title, year, min, item, req.user.id])).rows[0].id;
+    for (const [i, s] of SIZES.entries()) await c.query('INSERT INTO giveaway_stock (giveaway_id, size, qty, sort) VALUES ($1,$2,0,$3)', [g, s, i]);
+    return g;
+  });
+  await audit(req.user.id, 'giveaway.create', 'giveaways:' + id, { title, year, min });
+  res.json({ ok: true, id });
+});
+r.get('/giveaways/:id', async (req, res) => res.json(await board(await getG(int(req.params.id, 'id', { min: 1 })))));
+// Stock: { stock: { "M": 20, "L": 30 } }. Can't go below what's already in a bucket.
+r.put('/giveaways/:id/stock', async (req, res) => {
+  const g = await getG(int(req.params.id, 'id', { min: 1 }));
+  const st = (req.body || {}).stock || {};
+  const cur = await board(g);
+  await tx(async c => {
+    for (const [size, v] of Object.entries(st)) {
+      const sz = str(size, 'Size', { max: 12 });
+      const n = int(v, `${sz} count`, { min: 0, max: 100000 });
+      const have = cur.sizes.find(s => s.size === sz);
+      if (have && n < have.assigned) throw new Bad(`${sz} already has ${have.assigned} people in it. Move some out first.`);
+      await c.query(`INSERT INTO giveaway_stock (giveaway_id, size, qty, sort) VALUES ($1,$2,$3,(SELECT COALESCE(max(sort),0)+1 FROM giveaway_stock WHERE giveaway_id=$1))
+        ON CONFLICT (giveaway_id, size) DO UPDATE SET qty=EXCLUDED.qty`, [g.id, sz, n]);
+    }
+  });
+  await audit(req.user.id, 'giveaway.stock', 'giveaways:' + g.id, st);
+  res.json({ ok: true });
+});
+// Put someone in a size bucket (or back to "Not sorted" with size null). Refuses a size that's out.
+async function place(c, g, empId, size, by) {
+  if (size) {
+    const s = (await c.query('SELECT qty FROM giveaway_stock WHERE giveaway_id=$1 AND size=$2 FOR UPDATE', [g.id, size])).rows[0];
+    if (!s) throw new Bad(`There is no ${size} stock on this giveaway.`);
+    const used = (await c.query('SELECT count(*)::int AS n FROM giveaway_people WHERE giveaway_id=$1 AND size=$2 AND employee_id <> $3', [g.id, size, empId])).rows[0].n;
+    if (used >= s.qty) throw new Bad(`${size} is out. ${s.qty} of ${s.qty} are spoken for.`);
+  }
+  const was = (await c.query('SELECT given_at FROM giveaway_people WHERE giveaway_id=$1 AND employee_id=$2', [g.id, empId])).rows[0];
+  if (was && was.given_at) throw new Bad('That shirt was already handed out. Undo "handed out" first.');
+  await c.query(`INSERT INTO giveaway_people (giveaway_id, employee_id, size, updated_by, updated_at) VALUES ($1,$2,$3,$4,now())
+    ON CONFLICT (giveaway_id, employee_id) DO UPDATE SET size=EXCLUDED.size, updated_by=EXCLUDED.updated_by, updated_at=now()`, [g.id, empId, size, by]);
+}
+r.put('/giveaways/:id/people/:emp', async (req, res) => {
+  const g = await getG(int(req.params.id, 'id', { min: 1 }));
+  if (g.closed_at) throw new Bad('This giveaway is closed.');
+  const emp = int(req.params.emp, 'Employee', { min: 1 });
+  const b = req.body || {};
+  const cur = await board(g);
+  if (!cur.people.some(p => p.id === emp)) throw new Bad("That person doesn't qualify for this giveaway.");
+  await tx(async c => {
+    if (b.size !== undefined) await place(c, g, emp, b.size ? str(b.size, 'Size', { max: 12 }) : null, req.user.id);
+    if (b.given !== undefined) {
+      const row = (await c.query('SELECT size FROM giveaway_people WHERE giveaway_id=$1 AND employee_id=$2', [g.id, emp])).rows[0];
+      if (b.given && !(row && row.size)) throw new Bad('Put them in a size first.');
+      await c.query('UPDATE giveaway_people SET given_at=$3, given_by=$4, updated_at=now() WHERE giveaway_id=$1 AND employee_id=$2', [g.id, emp, b.given ? new Date() : null, b.given ? req.user.id : null]);
+    }
+  });
+  await audit(req.user.id, 'giveaway.person', 'giveaways:' + g.id, { employee: emp, size: b.size, given: b.given });
+  res.json({ ok: true });
+});
+// Sort everyone not sorted yet into the size on their profile, while that size has stock left.
+r.post('/giveaways/:id/auto-sort', async (req, res) => {
+  const g = await getG(int(req.params.id, 'id', { min: 1 }));
+  if (g.closed_at) throw new Bad('This giveaway is closed.');
+  const cur = await board(g);
+  let placed = 0, skipped = 0;
+  await tx(async c => {
+    for (const p of cur.people.filter(x => !x.size && x.profile_size)) {
+      try { await c.query('SAVEPOINT s'); await place(c, g, p.id, p.profile_size, req.user.id); await c.query('RELEASE SAVEPOINT s'); placed++; }
+      catch (e) { if (!(e instanceof Bad)) throw e; await c.query('ROLLBACK TO SAVEPOINT s'); skipped++; }
+    }
+  });
+  await audit(req.user.id, 'giveaway.autosort', 'giveaways:' + g.id, { placed, skipped });
+  res.json({ ok: true, placed, skipped, noSize: cur.people.filter(x => !x.size && !x.profile_size).length });
+});
+r.put('/giveaways/:id', async (req, res) => {
+  const g = await getG(int(req.params.id, 'id', { min: 1 }));
+  const b = req.body || {};
+  if (b.closed !== undefined) await q('UPDATE giveaways SET closed_at=$2 WHERE id=$1', [g.id, b.closed ? new Date() : null]);
+  if (b.title !== undefined) await q('UPDATE giveaways SET title=$2 WHERE id=$1', [g.id, str(b.title, 'Name', { max: 120 })]);
+  await audit(req.user.id, 'giveaway.edit', 'giveaways:' + g.id, b);
+  res.json({ ok: true });
+});
+r.get('/giveaways/:id/export.csv', async (req, res) => {
+  const d = await board(await getG(int(req.params.id, 'id', { min: 1 })));
+  res.type('text/csv').attachment(`giveaway-${d.giveaway.id}-${today()}.csv`)
+    .send(toCsv(['Name', 'Market', 'Department', 'Hours', 'Profile size', 'Size', 'Handed out'], d.people.map(p => [p.name, p.market, p.department || '', p.hours, p.profile_size || '', p.size || '', p.given_on || ''])));
+});
+
+module.exports = { name, migrate, router: r, perms, SIZES };
