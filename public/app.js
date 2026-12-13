@@ -2329,7 +2329,7 @@
       try {
         const r = await api('POST', '/admin/sms/broadcast', { ...aud(), message: f.message.value, urgent: f.urgent.checked });
         const done = r.results.sent || 0, logged = r.results.logged || 0, queued = r.results.queued || 0;
-        toast(logged ? `Logged for ${logged} people. Nothing was sent.` : queued ? `Sending to ${queued} people now.` : `Sent to ${done} people.`);
+        toast(logged ? `Logged for ${logged} people. Nothing was sent.` : queued ? `Sending to ${queued} people now.` : done ? `Sent to ${done} people.` : 'Nobody in that group can get texts yet.');
         vTexting(oppId);
       } catch (err) { box.hidden = true; toast(err.message); }
     });
