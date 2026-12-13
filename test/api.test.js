@@ -222,7 +222,9 @@ test('kiosk: committee opens it, people check in and out, hours are logged', asy
   assert.deepEqual(h, { status: 'approved', guests: 1, source: 'kiosk' });
   const gh = await one('SELECT host_ids, minutes FROM guest_hours WHERE import_key IS NULL');
   assert.deepEqual(gh.host_ids, [ids.emp2], 'kiosk guests count as friends and family for their host');
-  assert.equal((await kc.req('POST', '/api/kiosk/close', {}, H)).status, 200);
+  assert.equal((await kc.req('POST', '/api/kiosk/close', {}, H)).status, 403, 'closing needs the coordinator PIN');
+  assert.equal((await kc.req('POST', '/api/kiosk/pin', { pin: '2468' }, H)).status, 200);
+  assert.equal((await kc.req('POST', '/api/kiosk/close', {}, { headers: { 'x-kiosk': k.data.token, 'x-kiosk-pin': '2468' } })).status, 200);
   assert.equal((await kc.get('/api/kiosk/state', H)).status, 401, 'closed kiosk stops working');
   // Employees cannot open kiosks
   const e = await new Client().login('eli.emp');
