@@ -80,7 +80,8 @@ test('committee members see the standing meeting; other employees do not', async
   assert.equal(r.canManage, false);
   assert.equal(r.series.rule, 'First Wednesday of every month');
   assert.equal(r.series.location, '10th floor conference room');
-  assert.equal(r.series.time_confirmed, false, 'placeholder time until someone saves it');
+  assert.equal(r.series.time_confirmed, true);
+  assert.deepEqual([r.series.start, r.series.end], ['11:00', '12:00'], 'Eddie: 11 AM to noon');
   assert.equal(r.meetings.length, 6);
   assert.ok(r.meetings.every(m => new Date(m.date + 'T12:00:00Z').getUTCDay() === 3 && Number(m.date.slice(8)) <= 7));
   assert.equal((await member.get('/api/home')).data.committeeMeeting.date, r.meetings[0].date);
@@ -97,9 +98,9 @@ test('change or cancel one date, then put it back; the rest stay the same', asyn
   let up = (await member.get('/api/committee/meetings')).data.meetings;
   assert.deepEqual(up.slice(0, 3).map(m => m.status), ['cancelled', 'changed', 'scheduled']);
   assert.deepEqual([up[1].start, up[1].location, up[1].notes], ['15:30', 'Board room', 'Budget vote']);
-  assert.deepEqual([up[2].start, up[2].location], ['12:00', '10th floor conference room']);
+  assert.deepEqual([up[2].start, up[2].location], ['11:00', '10th floor conference room']);
   assert.equal((await member.get('/api/home')).data.committeeMeeting.series_date, b, 'Home skips the cancelled date');
-  // Editing the usual time confirms it and doesn't overwrite the changed date.
+  // Editing the usual time doesn't overwrite the changed date.
   assert.equal((await ccm.put('/api/committee/series', { nth: 1, weekday: 3, start: '08:30', end: '09:30', location: '10th floor conference room', notes: '' })).status, 200);
   up = (await member.get('/api/committee/meetings')).data;
   assert.equal(up.series.time_confirmed, true);
