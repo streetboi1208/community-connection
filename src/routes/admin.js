@@ -146,9 +146,9 @@ r.get('/opps/:id/roster', A.requirePerm('rosters.view', 'kiosk.run'), async (req
     await security.exported(req, `event roster ${id}`, rows.filter(x => x.employee_id).length);
     res.type('text/csv').attachment(`roster-${id}.csv`);
     // One row per person; guests follow their host, marked as guests.
-    return res.send(toCsv(['Date', 'Start', 'End', 'Shift', 'First', 'Last', 'Branch', 'Shirt', 'Guest of'],
-      rows.filter(x => x.employee_id).flatMap(x => [[x.date, x.start, x.end, x.label, x.first_name, x.last_name, x.branch, x.shirt_size, ''],
-        ...x.guests.map(g => { const [f, ...l] = g.name.split(' '); return [x.date, x.start, x.end, x.label, f, l.join(' '), '', g.size || '', `${x.first_name} ${x.last_name}`]; })])));
+    return res.send(toCsv(['Date', 'Start', 'End', 'Shift', 'First', 'Last', 'Branch', 'Shirt', 'Guest of', 'Age group'],
+      rows.filter(x => x.employee_id).flatMap(x => [[x.date, x.start, x.end, x.label, x.first_name, x.last_name, x.branch, x.shirt_size, '', ''],
+        ...x.guests.map(g => { const [f, ...l] = g.name.split(' '); return [x.date, x.start, x.end, x.label, f, l.join(' '), '', g.size || '', `${x.first_name} ${x.last_name}`, g.age ? g.age + (g.free ? ' (free)' : '') : '']; })])));
   }
   const waiting = await many(
     `SELECT w.shift_id, e.first_name, e.last_name, jsonb_array_length(w.guests) AS guests, w.created_at FROM waitlist w JOIN shifts s ON s.id=w.shift_id JOIN employees e ON e.id=w.employee_id

@@ -1073,13 +1073,14 @@
   }
 
   async function vOpp(id) {
-    const { opp: o, shifts, going } = await get('/opps/' + id);
+    const d = await get('/opps/' + id);
+    const { opp: o, shifts, going } = d;
     const open = shifts.filter(s => !s.my_signup && !s.my_wait);
     const anyOpen = open.some(s => s.filled < s.capacity);
     const maxG = o.max_guests || 0;
     const vg = (S.vg && S.vg.opp === id) ? S.vg.list : [];
     S.vg = { opp: id, list: vg };
-    const guestRows = () => vg.map((g, i) => `<div class="vgrow"><input class="input" data-vgn="${i}" value="${esc(g.name)}" placeholder="Guest ${i + 1} full name" aria-label="Guest ${i + 1} full name" maxlength="80">${o.collect_shirts ? `<select class="input" data-vgs="${i}" aria-label="Guest ${i + 1} shirt size" style="width:auto"><option value="">Shirt size</option>${S.meta.sizes.map(z => `<option ${g.size === z ? 'selected' : ''}>${z}</option>`).join('')}</select>` : ''}<button type="button" class="btn sm ghost" data-vgrm="${i}" aria-label="Remove guest ${i + 1}">${I.x || '✕'}</button></div>`).join('')
+    const guestRows = () => vg.map((g, i) => `<div class="vgrow"><input class="input" data-vgn="${i}" value="${esc(g.name)}" placeholder="Guest ${i + 1} full name" aria-label="Guest ${i + 1} full name" maxlength="80">${o.collect_shirts ? `<select class="input" data-vgs="${i}" aria-label="Guest ${i + 1} shirt size" style="width:auto"><option value="">Shirt size</option>${S.meta.sizes.map(z => `<option ${g.size === z ? 'selected' : ''}>${z}</option>`).join('')}</select>` : ''}${MODS().map(m => (m.guestFields ? m.guestFields(d, g, i) : '')).join('')}<button type="button" class="btn sm ghost" data-vgrm="${i}" aria-label="Remove guest ${i + 1}">${I.x || '✕'}</button></div>`).join('')
       + (vg.length < maxG ? `<button type="button" class="btn sm ghost" id="vgAdd" style="align-self:flex-start">${I.plus} Add a guest</button>` : `<small class="muted">Up to ${maxG} guest${maxG > 1 ? 's' : ''} for this one.</small>`);
     const guestNote = g => g && g.length ? `<br><small class="sub">With ${g.map(x => esc(x.name)).join(', ')}</small>` : '';
     main.innerHTML = `<a class="back" href="#/volunteer">${I.left}All opportunities</a>
@@ -1110,7 +1111,9 @@
       const ids = [...f.querySelectorAll('input[name=shift]:checked')].map(x => Number(x.value));
       if (!ids.length) return showErr($('#se'), new Error('Pick at least one shift.'));
       try {
-        const r = await api('POST', `/opps/${id}/signup`, { shiftIds: ids, shirt_size: f.shirt_size ? f.shirt_size.value : undefined, guests: vg });
+        const body = { shiftIds: ids, shirt_size: f.shirt_size ? f.shirt_size.value : undefined, guests: vg };
+        MODS().forEach(m => m.signupBody && Object.assign(body, m.signupBody(f, d)));
+        const r = await api('POST', `/opps/${id}/signup`, body);
         S.vg = null;
         const w = (r.waitlisted || []).length, a = (r.added || []).length;
         toast(a && w ? `Signed up for ${a} shift${a > 1 ? 's' : ''} and waitlisted for ${w}.` : w ? "You're on the waitlist. We'll move you up if a spot opens." : "You're signed up. Thank you!"); vOpp(id);
@@ -1119,13 +1122,19 @@
     const vgl = $('#vgl');
     if (vgl) {
       vgl.addEventListener('input', e => { const t = e.target; if (t.dataset.vgn) vg[t.dataset.vgn].name = t.value; });
-      vgl.addEventListener('change', e => { const t = e.target; if (t.dataset.vgs) vg[t.dataset.vgs].size = t.value; });
+      vgl.addEventListener('change', e => {
+        const t = e.target; if (t.dataset.vgs) vg[t.dataset.vgs].size = t.value;
+        // Extra guest fields from feature modules: data-vgx="key|index" (checkboxes save true/false).
+        if (t.dataset.vgx) { const [k, i] = t.dataset.vgx.split('|'); vg[i][k] = t.type === 'checkbox' ? t.checked : t.value; if (t.dataset.vgredraw) vgl.innerHTML = guestRows(); }
+      });
       vgl.addEventListener('click', e => {
         const rm = e.target.closest('[data-vgrm]');
         if (rm) { vg.splice(Number(rm.dataset.vgrm), 1); vgl.innerHTML = guestRows(); return; }
         if (e.target.closest('#vgAdd')) { vg.push({ name: '', size: '' }); vgl.innerHTML = guestRows(); const ins = vgl.querySelectorAll('[data-vgn]'); ins[ins.length - 1].focus(); }
       });
     }
+    // Feature modules add their parts to this page (what to wear, teams...).
+    MODS().forEach(m => { if (m.oppView) { try { m.oppView({ d, form: f, refresh: () => vOpp(id) }); } catch (err) { console.error(err); } } });
     f.querySelectorAll('[data-cancel]').forEach(b => b.addEventListener('click', async () => {
       if (!await ask('Cancel this shift? Any guests you added are canceled with you.')) return;
       try { await api('DELETE', '/signups/' + b.dataset.cancel); toast('Shift canceled.'); vOpp(id); } catch (err) { toast(err.message); }
@@ -1583,7 +1592,7 @@
       <div class="btnrow" style="justify-content:space-between"><h1>${esc(opp.title)}: sign-ups</h1><div class="btnrow">${can('texts.send') ? `<a class="btn ghost" href="#/admin/texting/opp/${id}">${I.bell}Text these volunteers</a>` : ''}<button class="btn ghost" id="csv">Export CSV</button></div></div>
       ${Object.values(byShift).map(({ s, people }) => `<div class="panel"><h2>${fmtDate(s.date)}, ${fmtT(s.start)} – ${fmtT(s.end)} ${s.label ? '· ' + esc(s.label) : ''}</h2>
         <p class="muted" style="margin:0">${people.reduce((a, p) => a + 1 + (p.guests || []).length, 0)} of ${s.capacity} spots filled${people.some(p => (p.guests || []).length) ? ` · ${people.length} employee${people.length === 1 ? '' : 's'}, ${people.reduce((a, p) => a + (p.guests || []).length, 0)} guest${people.reduce((a, p) => a + (p.guests || []).length, 0) === 1 ? '' : 's'}` : ''}</p>
-        ${people.length ? `<div class="tablewrap"><table class="stbl tight"><thead><tr><th>Name</th><th>Branch</th><th>Shirt</th></tr></thead><tbody>${people.map(p => `<tr><td>${esc(p.first_name + ' ' + p.last_name)}</td><td>${esc(p.branch || '')}</td><td>${esc(p.shirt_size || '')}</td></tr>${(p.guests || []).map(g => `<tr class="guestrow"><td>${esc(g.name)} <span class="pill">Guest of ${esc(p.first_name)}</span></td><td></td><td>${esc(g.size || '')}</td></tr>`).join('')}`).join('')}</tbody></table></div>` : ''}
+        ${people.length ? `<div class="tablewrap"><table class="stbl tight"><thead><tr><th>Name</th><th>Branch</th><th>Shirt</th></tr></thead><tbody>${people.map(p => `<tr><td>${esc(p.first_name + ' ' + p.last_name)}</td><td>${esc(p.branch || '')}</td><td>${esc(p.shirt_size || '')}</td></tr>${(p.guests || []).map(g => `<tr class="guestrow"><td>${esc(g.name)} <span class="pill">Guest of ${esc(p.first_name)}</span>${g.age ? ` <span class="pill">${esc(g.age)}${g.free ? ' · free' : ''}</span>` : ''}</td><td></td><td>${esc(g.size || '')}</td></tr>`).join('')}`).join('')}</tbody></table></div>` : ''}
         ${(w => w.length ? `<p style="margin:0"><b>Waitlist</b> <small class="muted">(moves up automatically, in this order)</small><br>${w.map((x, i) => `${i + 1}. ${esc(x.first_name + ' ' + x.last_name)}${x.guests ? ` +${x.guests} guest${x.guests > 1 ? 's' : ''}` : ''}`).join('<br>')}</p>` : '')(waiting.filter(x => x.shift_id === s.shift_id))}</div>`).join('')}`;
     $('#csv').addEventListener('click', () => download(`/admin/opps/${id}/roster?format=csv`, `roster-${id}.csv`));
     dayOfPanel(id);

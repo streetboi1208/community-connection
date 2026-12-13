@@ -70,7 +70,7 @@
         return `<div class="row" style="flex-direction:column;align-items:stretch;gap:12px">
         <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap"><div class="cal"><div class="m">${fmtDate(t.date, { month: 'short' })}</div><div class="d">${d8(t.date).getDate()}</div></div>
           <div class="grow"><div class="eyebrow">${esc(t.kindLabel)}</div><h3>${esc(t.title)}</h3><div class="meta">${I.clock}${fmtDate(t.date, { weekday: 'short', month: 'short', day: 'numeric' })}, ${ttime(t)} · ${esc(t.venue)}</div>
-          <div class="meta">${I.pin}${esc(t.address)}</div>${t.dress ? `<div class="meta">${I.shirt}<span><b>Dress code:</b> ${esc(t.dress)}${t.dress_note ? ' · ' + esc(t.dress_note) : ''}</span></div>` : ''}
+          <div class="meta">${I.pin}${esc(t.address)}</div>${t.dress ? `<section class="wear" aria-label="Dress code" style="max-width:520px"><h2>${I.shirt}Dress code</h2><div class="wbody"><span><span class="wtag">${esc(t.dress)}</span>${t.dress_note ? '<br>' + esc(t.dress_note) : ''}</span></div></section>` : ''}
           ${t.contact ? `<div class="meta">${I.people}<span><b>CNB contact:</b> ${esc(t.contact)}</span></div>` : ''}${t.host ? `<small class="muted">Hosted by ${esc(t.host)}</small>` : ''}
           ${t.details ? `<p class="muted" style="margin:4px 0 0;font-size:.88rem;white-space:pre-line">${esc(t.details)}</p>` : ''}
           ${t.going.length ? `<div class="meta">${I.check}<span><b>Going:</b> ${t.going.map(c => esc(c.name) + (c.me ? ' (you)' : '') + (c.guests ? ' +' + c.guests : '')).join(', ')}</span></div>` : ''}</div>
