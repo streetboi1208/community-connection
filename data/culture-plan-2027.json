@@ -1,0 +1,462 @@
+{
+ "year": 2027,
+ "source": "Eddie's 2026 Culture days flyer, moved to 2027 dates (Dec 13 2026), plus new ideas marked idea:true",
+ "items": [
+  {
+   "name": "Jersey Day",
+   "kind": "culture",
+   "date": "2027-02-12",
+   "blurb": "Pick your team, rep your colors, bring the Super Bowl energy.",
+   "note": "On the 2026 calendar (Fri 2/6). Super Bowl LXI is Sun 2/14/2027, so the Friday before is 2/12.",
+   "idea": false
+  },
+  {
+   "name": "Feelin' Lucky Day",
+   "kind": "culture",
+   "date": "2027-03-17",
+   "blurb": "Wear green, share the luck, celebrate the CNB community.",
+   "note": "On the 2026 calendar. St. Patrick’s Day is a fixed date: Wed 3/17/2027.",
+   "idea": false
+  },
+  {
+   "name": "National Pet Day",
+   "kind": "culture",
+   "date": "2027-04-09",
+   "blurb": "No pets at work, but all pets welcome on the intranet. Email photos to culture@cnbtx.com.",
+   "note": "On the 2026 calendar (Fri 4/10). National Pet Day is April 11, a Sunday in 2027, so Friday 4/9. Check: photo deadline (was 3/31).",
+   "idea": false
+  },
+  {
+   "name": "National Superhero Day",
+   "kind": "culture",
+   "date": "2027-04-28",
+   "blurb": "Wear your hero. Be someone else’s. No cape required.",
+   "note": "On the 2026 calendar. Fixed date April 28: Wed 4/28/2027.",
+   "idea": false
+  },
+  {
+   "name": "Vacay Vibes Day",
+   "kind": "culture",
+   "date": "2027-06-01",
+   "blurb": "Workday today, vacation vibes always. Dress for your dream destination.",
+   "note": "On the 2026 calendar (Mon 6/1). Same date: Tue 6/1/2027, the day after Memorial Day.",
+   "idea": false
+  },
+  {
+   "name": "National Hydration Day",
+   "kind": "culture",
+   "date": "2027-06-23",
+   "blurb": "Hydrate like a pro. More water, more energy.",
+   "note": "On the 2026 calendar. Fixed date June 23: Wed 6/23/2027.",
+   "idea": false
+  },
+  {
+   "name": "National Fresh Breath Day",
+   "kind": "culture",
+   "date": "2027-08-06",
+   "blurb": "Fresh breath, fresh vibes. Mint condition: achieved.",
+   "note": "On the 2026 calendar. Fixed date August 6: Fri 8/6/2027.",
+   "idea": false
+  },
+  {
+   "name": "National College Colors Day",
+   "kind": "culture",
+   "date": "2027-09-03",
+   "blurb": "Rep your college, any school, any colors. One team: CNB.",
+   "note": "On the 2026 calendar (Fri 9/4, the Friday before Labor Day). 2027: Fri 9/3.",
+   "idea": false
+  },
+  {
+   "name": "Camo Day",
+   "kind": "culture",
+   "date": "2027-09-27",
+   "blurb": "Camo on. Season on. Wear camo to work.",
+   "note": "On the 2026 calendar (Mon 9/28, the Monday after National Hunting and Fishing Day). Same rule in 2027: Mon 9/27. Check this was the reason for the date.",
+   "idea": false
+  },
+  {
+   "name": "National Mad Hatter Day",
+   "kind": "culture",
+   "date": "2027-10-06",
+   "blurb": "Bring the hat. Bring the fun. Style encouraged.",
+   "note": "On the 2026 calendar. Fixed date October 6: Wed 10/6/2027.",
+   "idea": false
+  },
+  {
+   "name": "Flannel Day",
+   "kind": "culture",
+   "date": "2027-11-08",
+   "blurb": "Flannel weather starts at work. Plaid up.",
+   "note": "On the 2026 calendar (Mon 11/9). CNB’s own date (the national day is in February), so Mon 11/8/2027 keeps it on a Monday.",
+   "idea": false
+  },
+  {
+   "name": "Crazy Sock Day",
+   "kind": "culture",
+   "date": "2027-12-03",
+   "blurb": "Bring the fun, one sock at a time.",
+   "note": "On the 2026 calendar as 12/5, which was a Saturday. 2027: Fri 12/3, the day before National Sock Day (Dec 4). Check.",
+   "idea": false
+  },
+  {
+   "name": "Ugly Sweater Day",
+   "kind": "culture",
+   "date": "2027-12-17",
+   "blurb": "Wear your worst. Ugly never looked so good.",
+   "note": "On the 2026 calendar. National Ugly Sweater Day is the third Friday of December: Fri 12/17/2027.",
+   "idea": false
+  },
+  {
+   "name": "Law Enforcement Appreciation Day",
+   "kind": "impact",
+   "date": "2027-01-08",
+   "blurb": "Thank the officers who keep our communities safe.",
+   "note": "On the 2026 calendar. January 9 is a Saturday in 2027, so Friday 1/8.",
+   "idea": false
+  },
+  {
+   "name": "Employee Appreciation Day",
+   "kind": "impact",
+   "date": "2027-03-05",
+   "blurb": "A thank-you to every CNB employee.",
+   "note": "On the 2026 calendar. First Friday in March: 3/5/2027.",
+   "idea": false
+  },
+  {
+   "name": "Administrative Professionals Day",
+   "kind": "impact",
+   "date": "2027-04-21",
+   "blurb": "Thank the assistants who keep everything running.",
+   "note": "On the 2026 calendar (Wed 4/22). Wednesday of the last full week of April: 4/21/2027.",
+   "idea": false
+  },
+  {
+   "name": "Nurses Day",
+   "kind": "impact",
+   "date": "2027-05-06",
+   "blurb": "Thank the nurses in our communities.",
+   "note": "On the 2026 calendar. National Nurses Day is May 6: Thu 5/6/2027.",
+   "idea": false
+  },
+  {
+   "name": "IT Professionals Day",
+   "kind": "impact",
+   "date": "2027-09-21",
+   "blurb": "Thank our IT team.",
+   "note": "On the 2026 calendar (Tue 9/15). Third Tuesday of September: 9/21/2027.",
+   "idea": false
+  },
+  {
+   "name": "HR Professionals Day",
+   "kind": "impact",
+   "date": "2027-09-24",
+   "blurb": "Thank our HR team.",
+   "note": "On the 2026 calendar (Fri 9/25). The day is usually listed around September 26, a Sunday in 2027, so Friday 9/24. Check.",
+   "idea": false
+  },
+  {
+   "name": "Teller Appreciation Week",
+   "kind": "impact",
+   "date": "2027-10-04",
+   "blurb": "A week of thank-yous for our tellers.",
+   "note": "On the 2026 calendar (week of Mon 10/5). First full week of October: week of Mon 10/4/2027.",
+   "idea": false
+  },
+  {
+   "name": "Customer Service Appreciation Day",
+   "kind": "impact",
+   "date": "2027-10-04",
+   "blurb": "Kicks off Customer Service Week.",
+   "note": "On the 2026 calendar (Mon 10/5). Customer Service Week is the first full week of October: Mon 10/4/2027.",
+   "idea": false
+  },
+  {
+   "name": "Chamber Appreciation Day",
+   "kind": "impact",
+   "date": "2027-10-20",
+   "blurb": "Thank our local chambers of commerce.",
+   "note": "On the 2026 calendar as Fri 10/2. The national \"Support Your Local Chamber of Commerce Day\" is the third Wednesday of October: 10/20/2027. Check which you want.",
+   "idea": false
+  },
+  {
+   "name": "First Responders Day",
+   "kind": "impact",
+   "date": "2027-10-28",
+   "blurb": "Thank firefighters, EMTs and dispatchers.",
+   "note": "On the 2026 calendar. National First Responders Day is October 28: Thu 10/28/2027.",
+   "idea": false
+  },
+  {
+   "name": "Beyond the Bank recording",
+   "kind": "btb",
+   "date": "2027-02-25",
+   "blurb": "Newscast recording for the first business day of next month.",
+   "note": "Last Thursday of the month, February to October, as in 2026.",
+   "idea": false
+  },
+  {
+   "name": "Beyond the Bank recording",
+   "kind": "btb",
+   "date": "2027-03-25",
+   "blurb": "Newscast recording for the first business day of next month.",
+   "note": "Last Thursday of the month, February to October, as in 2026.",
+   "idea": false
+  },
+  {
+   "name": "Beyond the Bank recording",
+   "kind": "btb",
+   "date": "2027-04-29",
+   "blurb": "Newscast recording for the first business day of next month.",
+   "note": "Last Thursday of the month, February to October, as in 2026.",
+   "idea": false
+  },
+  {
+   "name": "Beyond the Bank recording",
+   "kind": "btb",
+   "date": "2027-05-27",
+   "blurb": "Newscast recording for the first business day of next month.",
+   "note": "Last Thursday of the month, February to October, as in 2026.",
+   "idea": false
+  },
+  {
+   "name": "Beyond the Bank recording",
+   "kind": "btb",
+   "date": "2027-06-24",
+   "blurb": "Newscast recording for the first business day of next month.",
+   "note": "Last Thursday of the month, February to October, as in 2026.",
+   "idea": false
+  },
+  {
+   "name": "Beyond the Bank recording",
+   "kind": "btb",
+   "date": "2027-07-29",
+   "blurb": "Newscast recording for the first business day of next month.",
+   "note": "Last Thursday of the month, February to October, as in 2026.",
+   "idea": false
+  },
+  {
+   "name": "Beyond the Bank recording",
+   "kind": "btb",
+   "date": "2027-08-26",
+   "blurb": "Newscast recording for the first business day of next month.",
+   "note": "Last Thursday of the month, February to October, as in 2026.",
+   "idea": false
+  },
+  {
+   "name": "Beyond the Bank recording",
+   "kind": "btb",
+   "date": "2027-09-30",
+   "blurb": "Newscast recording for the first business day of next month.",
+   "note": "Last Thursday of the month, February to October, as in 2026.",
+   "idea": false
+  },
+  {
+   "name": "Beyond the Bank recording",
+   "kind": "btb",
+   "date": "2027-10-28",
+   "blurb": "Newscast recording for the first business day of next month.",
+   "note": "Last Thursday of the month, February to October, as in 2026.",
+   "idea": false
+  },
+  {
+   "name": "Culture Night (Q1)",
+   "kind": "night",
+   "date": null,
+   "blurb": "Committee night out, no volunteering, just time together.",
+   "note": "Twice a year in 2027: Q1 and Q3. Drag into January, February or March.",
+   "idea": false
+  },
+  {
+   "name": "Culture Night (Q3)",
+   "kind": "night",
+   "date": null,
+   "blurb": "Committee night out.",
+   "note": "Drag into July, August or September.",
+   "idea": false
+  },
+  {
+   "name": "Off the Clock (Q2)",
+   "kind": "otc",
+   "date": null,
+   "blurb": "Family fun and bingo.",
+   "note": "Twice a year in 2027: Q2 and Q4. In 2026: 3/24, 5/5, 8/4, 11/13.",
+   "idea": false
+  },
+  {
+   "name": "Off the Clock (Q4)",
+   "kind": "otc",
+   "date": null,
+   "blurb": "Family fun and bingo.",
+   "note": "Drag into October, November or December.",
+   "idea": false
+  },
+  {
+   "name": "Pickleball Palooza",
+   "kind": "family",
+   "date": null,
+   "blurb": "Family pickleball night.",
+   "note": "Book courts with the City of Midland on January 1, 2027.",
+   "idea": false
+  },
+  {
+   "name": "Kickball Palooza",
+   "kind": "family",
+   "date": null,
+   "blurb": "Family kickball night.",
+   "note": "On the 2026 family night list.",
+   "idea": false
+  },
+  {
+   "name": "Rockhounds game",
+   "kind": "family",
+   "date": null,
+   "blurb": "Family night at the ballpark.",
+   "note": "On the 2026 family night list. Pick a date once the 2027 home schedule is out.",
+   "idea": false
+  },
+  {
+   "name": "Skating night",
+   "kind": "family",
+   "date": null,
+   "blurb": "Family skating night.",
+   "note": "On the 2026 family night list.",
+   "idea": false
+  },
+  {
+   "name": "Photos with Santa",
+   "kind": "family",
+   "date": null,
+   "blurb": "Family photos with Santa.",
+   "note": "On the 2026 family night list. Usually early December.",
+   "idea": false
+  },
+  {
+   "name": "Saturday Stars",
+   "kind": "family",
+   "date": null,
+   "blurb": "",
+   "note": "TBD on the 2026 list.",
+   "idea": false
+  },
+  {
+   "name": "Texas Pride Day",
+   "kind": "culture",
+   "date": "2027-03-02",
+   "blurb": "Wear your best Texas gear for Texas Independence Day.",
+   "note": "New idea. Texas Independence Day is March 2: Tue 3/2/2027.",
+   "idea": true
+  },
+  {
+   "name": "Red Out Day",
+   "kind": "culture",
+   "date": "2027-02-05",
+   "blurb": "Wear red for heart health awareness.",
+   "note": "New idea. Heart Month: the first Friday in February is 2/5/2027. (Avoid calling it \"National Wear Red Day\", which is the American Heart Association’s name.)",
+   "idea": true
+  },
+  {
+   "name": "Teacher Appreciation Day",
+   "kind": "impact",
+   "date": "2027-05-04",
+   "blurb": "Thank the teachers in our communities.",
+   "note": "New idea. Tuesday of Teacher Appreciation Week (first full week of May): 5/4/2027.",
+   "idea": true
+  },
+  {
+   "name": "Sci-fi Day",
+   "kind": "culture",
+   "date": "2027-05-04",
+   "blurb": "Dress as your favorite space hero or droid.",
+   "note": "New idea. \"May the Fourth\": Tue 5/4/2027. Clashes with Teacher Appreciation Day; pick one or move one.",
+   "idea": true
+  },
+  {
+   "name": "Shades Day",
+   "kind": "culture",
+   "date": "2027-06-25",
+   "blurb": "Wear your coolest sunglasses (and sunscreen).",
+   "note": "New idea. National Sunglasses Day is June 27, a Sunday, so Friday 6/25.",
+   "idea": true
+  },
+  {
+   "name": "Western Day",
+   "kind": "culture",
+   "date": "2027-07-23",
+   "blurb": "Boots, hats and denim for National Day of the Cowboy.",
+   "note": "New idea. National Day of the Cowboy is the fourth Saturday of July (7/24/2027), so Friday 7/23. Fills a quiet July.",
+   "idea": true
+  },
+  {
+   "name": "Bow Tie and Bling Day",
+   "kind": "culture",
+   "date": "2027-08-27",
+   "blurb": "Dress it up: bow ties, pearls, sparkle.",
+   "note": "New idea. National Bow Tie Day is August 28, a Saturday, so Friday 8/27.",
+   "idea": true
+  },
+  {
+   "name": "Talk Like a Pirate Day",
+   "kind": "culture",
+   "date": "2027-09-17",
+   "blurb": "Arr! Pirate hats and eye patches welcome.",
+   "note": "New idea. September 19 is a Sunday in 2027, so Friday 9/17.",
+   "idea": true
+  },
+  {
+   "name": "Pink Out Day",
+   "kind": "impact",
+   "date": "2027-10-15",
+   "blurb": "Wear pink for Breast Cancer Awareness Month.",
+   "note": "New idea. Any day in October; Friday 10/15 is open.",
+   "idea": true
+  },
+  {
+   "name": "Costume Day",
+   "kind": "culture",
+   "date": "2027-10-29",
+   "blurb": "Halloween costumes, work-appropriate.",
+   "note": "New idea. Halloween is Sunday 10/31, so Friday 10/29.",
+   "idea": true
+  },
+  {
+   "name": "World Kindness Day",
+   "kind": "culture",
+   "date": "2027-11-12",
+   "blurb": "Small gifts and kind notes for coworkers.",
+   "note": "New idea. November 13 is a Saturday, so Friday 11/12.",
+   "idea": true
+  },
+  {
+   "name": "Veterans Appreciation",
+   "kind": "impact",
+   "date": "2027-11-10",
+   "blurb": "Thank the veterans on our team and in our towns.",
+   "note": "New idea. Veterans Day (Thu 11/11) is a bank holiday, so Wednesday 11/10.",
+   "idea": true
+  },
+  {
+   "name": "Throwback Day",
+   "kind": "culture",
+   "date": null,
+   "blurb": "Dress from your favorite decade.",
+   "note": "New idea with no fixed date. Good for a quiet month such as January or July.",
+   "idea": true
+  },
+  {
+   "name": "Twin Day",
+   "kind": "culture",
+   "date": null,
+   "blurb": "Match outfits with a coworker.",
+   "note": "New idea with no fixed date.",
+   "idea": true
+  },
+  {
+   "name": "Small Business Saturday",
+   "kind": "impact",
+   "date": "2027-11-27",
+   "blurb": "Shop local and cheer on customers’ businesses.",
+   "note": "New idea. The Saturday after Thanksgiving: 11/27/2027. Weekend, so promote it that week.",
+   "idea": true
+  }
+ ]
+}

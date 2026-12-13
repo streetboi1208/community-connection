@@ -18,7 +18,7 @@ const { Bad, str, int, isoDate, oneOf, today, toCsv } = require('../util');
 const name = 'ccbudget';
 const CATS = [['Volunteer events', 'Supplies, shirts and food for community service days'], ['Off the clock', 'Team socials and celebrations that build connection'],
   ['Recognition', 'Thank-yous, milestones and appreciation'], ['Raffle prizes', 'Prizes that reward volunteering and training'], ['Supplies', 'Committee materials and printing']];
-const KINDS = ['Culture day', 'Community impact day', 'Committee event'];
+const KINDS = ['Culture day', 'Community impact day', 'Off the Clock', 'Family night', 'Committee event'];
 const STAGES = ['Draft', 'Submitted', 'Approved', 'Closed'];
 const PAY = ['Committee card', 'Reimbursement', 'Invoice'];
 
@@ -181,7 +181,7 @@ function readLines(list) {
 r.post('/cc/events', finance, async (req, res) => {
   const b = req.body;
   const nm = str(b.name, 'Name', { max: 120 });
-  const kind = oneOf(b.kind || KINDS[2], 'Kind', KINDS);
+  const kind = oneOf(b.kind || 'Committee event', 'Kind', KINDS);
   const cat = oneOf(b.category || CATS[0][0], 'Budget category', CATS.map(c => c[0]));
   const date = isoDate(b.date, 'Date');
   const lead = b.lead_id ? int(b.lead_id, 'Lead', { min: 1 }) : null;
