@@ -51,6 +51,8 @@ function createApp() {
   // "Stop these emails" link: no sign-in, the link carries a personal token.
   app.use('/email', require('./routes/email').pub);
   app.get('/healthz', (req, res) => res.json({ ok: true }));
+  // Twilio webhooks (inbound STOP/START/HELP and delivery receipts). Signed by Twilio, so no session or CSRF header.
+  require('./sms').mountWebhooks(app, express);
   app.use('/api/kiosk', require('./routes/kiosk'));
   app.use('/api', loadUser);
   app.use('/api/mfa', require('./routes/mfa'));
@@ -91,6 +93,9 @@ function createApp() {
 if (require.main === module) {
   const port = Number(process.env.PORT || 3000);
   createApp().listen(port, () => console.log(`Community Connection listening on :${port}`));
+  const sms = require('./sms');
+  sms.startWorker(); // releases texts held for quiet hours and sends day-before shift reminders
+  console.log(`Text messages: ${sms.mode()}`);
 }
 
 module.exports = { createApp };

@@ -181,6 +181,7 @@ const can = (user, perm) => {
     'email.send': [],
     'meetings.manage': ['ccm'],             // Culture Committee standing meeting: change or cancel a date, edit the series
     'roles.assign': [],
+    'texts.send': [],           // mass texts: Administrators only for now
     'settings.edit': [],
     'contacts.export': [],      // decrypted contact list (mail merge): Administrators only, logged and alerted
     'security.view': []         // security alerts and two-step resets: Administrators only

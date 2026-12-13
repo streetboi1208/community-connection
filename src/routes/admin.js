@@ -693,6 +693,100 @@ r.post('/kiosk', A.requirePerm('kiosk.run'), async (req, res) => {
   res.json({ ok: true, token, url: `/kiosk.html#${token}` });
 });
 
+// ================= Text messages (Twilio) =================
+const sms = require('../sms');
+const smsSet = async (k, v) => q(`INSERT INTO settings (key, value) VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value`, [k, JSON.stringify(v)]);
+r.get('/sms', A.requirePerm('settings.edit'), async (req, res) => {
+  const [counts, rows, inbound, me] = await Promise.all([
+    one(`SELECT count(*) FILTER (WHERE text_consent_at IS NOT NULL AND active)::int AS consented,
+                count(*) FILTER (WHERE phone IS NOT NULL AND phone<>'' AND active)::int AS with_phone,
+                (SELECT count(*)::int FROM sms_optouts) AS opted_out,
+                (SELECT count(*)::int FROM sms_messages WHERE status='queued') AS held,
+                (SELECT count(*)::int FROM sms_messages WHERE created_at > now() - interval '30 days' AND status IN ('sent','delivered')) AS sent30,
+                (SELECT count(*)::int FROM sms_messages WHERE created_at > now() - interval '30 days' AND status='logged') AS logged30,
+                (SELECT count(*)::int FROM sms_messages WHERE created_at > now() - interval '30 days' AND status IN ('failed','undelivered')) AS failed30
+           FROM employees`),
+    many(`SELECT m.id, m.created_at, m.sent_at, m.kind, m.status, m.reason, m.error_code, m.body, m.to_last4,
+                 e.first_name||' '||e.last_name AS name
+            FROM sms_messages m LEFT JOIN employees e ON e.id=m.employee_id ORDER BY m.id DESC LIMIT 100`),
+    many(`SELECT i.received_at, i.keyword, i.from_last4, e.first_name||' '||e.last_name AS name
+            FROM sms_inbound i LEFT JOIN employees e ON e.id=i.employee_id ORDER BY i.id DESC LIMIT 50`),
+    one('SELECT phone, text_consent_at FROM employees WHERE id=$1', [req.user.id])
+  ]);
+  const mask = l4 => (l4 ? '•••-•••-' + l4 : '');
+  const myPhone = pii.decrypt(me.phone);
+  res.json({ status: sms.status(), settings: await sms.settings(), counts,
+    me: { phone: myPhone ? pii.maskPhone(myPhone) : null, consent: !!me.text_consent_at },
+    rows: rows.map(({ to_last4, ...x }) => ({ ...x, to_phone: mask(to_last4) })), inbound: inbound.map(({ from_last4, ...x }) => ({ ...x, from_phone: mask(from_last4) })) });
+});
+r.put('/sms/settings', A.requirePerm('settings.edit'), async (req, res) => {
+  const b = req.body || {};
+  const qs = hhmm(b.sms_quiet_start, 'Quiet hours start'), qe = hhmm(b.sms_quiet_end, 'Quiet hours end'), rt = hhmm(b.sms_reminder_time, 'Reminder time');
+  const cap = int(b.sms_daily_cap, 'Texts per person per day', { min: 1, max: 5 });
+  if (sms.inQuiet(rt, qs, qe)) throw new Bad('Reminder time falls inside quiet hours.');
+  await smsSet('sms_quiet_start', qs); await smsSet('sms_quiet_end', qe); await smsSet('sms_reminder_time', rt);
+  await smsSet('sms_daily_cap', cap); await smsSet('sms_shift_reminders', bool(b.sms_shift_reminders));
+  await audit(req.user.id, 'sms.settings', 'settings', { quiet: `${qs}-${qe}`, cap, reminders: bool(b.sms_shift_reminders), reminder_time: rt });
+  res.json({ ok: true });
+});
+// A test text to the signed-in admin's own phone. Skips quiet hours and the daily cap.
+// Tries Twilio once credentials are saved, even before SMS_LIVE, so carrier errors show up here.
+r.post('/sms/test', A.requirePerm('settings.edit'), async (req, res) => {
+  const out = await sms.sendToEmployee(req.user.id, 'This is a test text from Community Connection.', { test: true, createdBy: req.user.id });
+  await audit(req.user.id, 'sms.test', `employee:${req.user.id}`, { status: out.status, reason: out.reason || out.code || null });
+  const why = { no_consent: 'Turn on "Text me" in your profile first.', no_phone: 'Add your mobile number in your profile first.', opted_out: 'Your number replied STOP. Text START to the CNB number to turn texts back on.', not_active: 'Your profile is inactive.' };
+  if (out.status === 'skipped') throw new Bad(why[out.reason] || 'Could not send.');
+  res.json(out);
+});
+// Mass texts. Administrators pick everyone, one market, or everyone signed up for an opportunity (or one shift).
+async function smsAudience(src) {
+  const type = oneOf(src.type || 'all', 'Audience', ['all', 'opp']);
+  if (type === 'opp') {
+    const oppId = int(src.opp_id, 'Opportunity', { min: 1 });
+    const o = await one('SELECT id, title FROM opportunities WHERE id=$1', [oppId]);
+    if (!o) throw new Bad('Opportunity not found.', 404);
+    const shiftId = int(src.shift_id, 'Shift', { min: 1, required: false });
+    if (shiftId && !(await one('SELECT 1 FROM shifts WHERE id=$1 AND opp_id=$2', [shiftId, oppId]))) throw new Bad('Shift not found.');
+    return { a: { type, opp_id: oppId, shift_id: shiftId }, label: `Signed up: ${o.title}${shiftId ? ' (one shift)' : ''}` };
+  }
+  const marketId = int(src.market_id, 'Market', { min: 1, required: false });
+  const m = marketId ? await one('SELECT name FROM markets WHERE id=$1', [marketId]) : null;
+  if (marketId && !m) throw new Bad('Market not found.');
+  return { a: { type, market_id: marketId }, label: m ? `Everyone in ${m.name}` : 'Everyone' };
+}
+r.get('/sms/audience', A.requirePerm('texts.send'), async (req, res) => {
+  const { a, label } = await smsAudience(req.query);
+  res.json({ label, ...(await sms.audiencePreview(a)) });
+});
+r.get('/sms/compose', A.requirePerm('texts.send'), async (req, res) => {
+  const [markets, opps, sent] = await Promise.all([
+    many('SELECT id, name FROM markets ORDER BY name'),
+    many(`SELECT o.id, o.title, m.name AS market, (SELECT min(date) FROM shifts WHERE opp_id=o.id) AS first_date,
+                 (SELECT json_agg(json_build_object('id', s.id, 'date', s.date, 'start', s.start_time, 'label', s.label) ORDER BY s.date, s.start_time) FROM shifts s WHERE s.opp_id=o.id) AS shifts
+            FROM opportunities o JOIN markets m ON m.id=o.market_id
+           WHERE o.status='published' AND (SELECT max(date) FROM shifts WHERE opp_id=o.id) >= $1::date - 14
+           ORDER BY first_date NULLS LAST LIMIT 200`, [today()]),
+    many(`SELECT b.id, b.created_at, b.label, b.body, b.total, b.results, b.urgent, e.first_name||' '||e.last_name AS sender
+            FROM sms_broadcasts b LEFT JOIN employees e ON e.id=b.created_by ORDER BY b.id DESC LIMIT 25`)
+  ]);
+  res.json({ markets, opps, sent, mode: sms.mode() });
+});
+r.post('/sms/broadcast', A.requirePerm('texts.send'), async (req, res) => {
+  const b = req.body || {};
+  const { a, label } = await smsAudience(b);
+  const text = str(b.message, 'Message', { max: 300 });
+  const out = await sms.broadcast(a, text, { urgent: bool(b.urgent), createdBy: req.user.id, label });
+  await audit(req.user.id, 'sms.broadcast', `sms_broadcast:${out.id}`, { label, total: out.total, results: out.results, urgent: bool(b.urgent) });
+  res.json(out);
+});
+r.get('/sms/log.csv', A.requirePerm('settings.edit'), async (req, res) => {
+  const rows = await many(`SELECT m.created_at, m.sent_at, e.first_name||' '||e.last_name AS name, m.to_last4 AS last4, m.kind, m.status, m.reason, m.error_code, m.body
+                             FROM sms_messages m LEFT JOIN employees e ON e.id=m.employee_id ORDER BY m.id DESC LIMIT 20000`);
+  res.type('text/csv').attachment('text-message-log.csv')
+    .send(toCsv(['Created', 'Sent', 'Employee', 'Phone last 4', 'Type', 'Status', 'Reason', 'Error code', 'Message'],
+      rows.map(x => [x.created_at?.toISOString(), x.sent_at?.toISOString() || '', x.name || '', x.last4 || '', x.kind, x.status, x.reason || '', x.error_code || '', x.body])));
+});
+
 require('./report-builder')(r);
 
 module.exports = r;
