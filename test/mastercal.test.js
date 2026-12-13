@@ -50,7 +50,11 @@ test('each role gets only its layers; employees get none', async () => {
 });
 
 test('market filter, market-admin lock, and busy-day warning', async () => {
-  const all = (await C.ada.get('/api/calendar?month=' + M)).data;
+  const mine = (await C.ada.get('/api/calendar?month=' + M)).data;
+  assert.equal(mine.market, ids.pb, 'defaults to your own market');
+  assert.ok(!mine.items.some(i => i.title === 'Lubbock clean-up'));
+  const all = (await C.ada.get(`/api/calendar?month=${M}&market=all`)).data;
+  assert.equal(all.market, null);
   assert.equal(all.items.filter(i => i.layer === 'volunteer').length, 3);
   assert.ok(all.warnings.some(w => w.kind === 'day' && w.market === 'Permian Basin' && w.date === '2027-03-17'), 'culture day + 2 events in one market');
   assert.ok(!all.warnings.some(w => w.market === 'Lubbock'));

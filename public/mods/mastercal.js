@@ -7,24 +7,38 @@
   const KEY = 'cc-mastercal';
   const st = (() => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch { return {}; } })();
   const keep = () => { try { localStorage.setItem(KEY, JSON.stringify({ off: st.off || [], market: st.market || '' })); } catch { /* private mode */ } };
-  const CSS = `.mcbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:12px 0}
-    .mclay{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
-    .mclay button{display:inline-flex;align-items:center;gap:6px;min-height:40px;padding:4px 12px;border-radius:99px;border:1.5px solid var(--xline,#dfe2e8);background:#fff;font:600 .82rem var(--sans,inherit);color:var(--fg,#1b1f2a);cursor:pointer}
-    .mclay button i{width:10px;height:10px;border-radius:50%}
-    .mclay button[aria-pressed=false]{opacity:.45;text-decoration:line-through}
-    .mcgrid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));border:1px solid var(--xline,#dfe2e8);border-radius:12px;overflow:hidden;background:#fff}
-    .mcgrid .wd{background:var(--navy);color:#fff;font:600 .78rem var(--display,sans-serif);padding:6px;text-align:center}
-    .mcday{min-height:112px;border-top:1px solid var(--xline,#e6e8ec);border-left:1px solid var(--xline,#e6e8ec);padding:4px;display:flex;flex-direction:column;gap:3px;min-width:0}
-    .mcday:nth-child(7n+1){border-left:0}.mcday.out{background:#f6f7f9}.mcday.busy{background:#fff5f5}.mcday.today .n{background:var(--red);color:#fff;border-radius:99px;padding:0 6px}
-    .mcday .n{font:600 .8rem var(--display,sans-serif);align-self:flex-start}
-    .mcit{display:block;width:100%;text-align:left;border:0;border-left:4px solid;border-radius:5px;padding:2px 5px;font-size:.72rem;line-height:1.25;background:#f3f4f6;color:inherit;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:inherit}
-    .mcit.draft{border-left-style:dashed;opacity:.8}
-    .mcmore{font-size:.72rem;color:var(--xmut,#5d6372);border:0;background:none;text-align:left;cursor:pointer;padding:0 4px}
+  const TITLE = 'Master calendar';  // name to be picked by Eddie
+  const CSS = `.mctop{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:4px 0 10px}
+    .mctop h1{font-size:1.7rem;margin:0;flex:1;min-width:10ch}
+    .mcnav{display:flex;align-items:center;gap:4px}
+    .mcnav h2{margin:0;font-size:1.25rem;min-width:9.5ch;text-align:center}
+    .mcicon{min-width:40px;min-height:40px;border-radius:10px;border:1px solid var(--xline,#dfe2e8);background:#fff;font-size:1.2rem;cursor:pointer;color:inherit}
+    .mcfilt{display:none;flex-wrap:wrap;gap:6px;margin:0 0 10px;padding:10px;background:#fff;border:1px solid var(--xline,#dfe2e8);border-radius:12px}
+    .mcfilt.open{display:flex}
+    .mcfilt button{display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:3px 11px;border-radius:99px;border:1px solid var(--xline,#dfe2e8);background:#fff;font:600 .8rem inherit;color:inherit;cursor:pointer}
+    .mcfilt button i{width:9px;height:9px;border-radius:50%}
+    .mcfilt button[aria-pressed=false]{opacity:.4}
+    .mcline{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;font-size:.85rem;color:var(--xmut,#5d6372);margin-bottom:8px}
+    .mcline b{color:var(--fg,#1b1f2a)}
+    .mcline button{border:0;background:none;color:var(--red);font:700 .85rem inherit;cursor:pointer;padding:4px 0}
+    .mcwarns{display:none;flex-direction:column;gap:4px;margin-bottom:8px}.mcwarns.open{display:flex}
     .mcwarn{font-size:.82rem;padding:6px 10px;border-radius:8px;background:#fff1f1;color:#8a0d0d}
-    .mcband{border-left:5px solid #0f7c8a;background:#fff;border-radius:10px;padding:10px 12px;display:flex;flex-direction:column;gap:2px}
-    .mclist{display:none;flex-direction:column;gap:10px}
-    .mclist .dh{font:600 1rem var(--display,sans-serif);margin-top:6px}
-    .mclist .mcit{white-space:normal;font-size:.85rem;padding:6px 8px}
+    .mcgrid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));border:1px solid var(--xline,#e3e6eb);border-radius:12px;overflow:hidden;background:#fff}
+    .mcgrid .wd{font:600 .72rem var(--display,sans-serif);color:var(--xmut,#5d6372);padding:6px 8px;text-transform:none;border-bottom:1px solid var(--xline,#e3e6eb)}
+    .mcday{min-height:96px;border-left:1px solid #eef0f3;border-top:1px solid #eef0f3;padding:5px 6px;display:flex;flex-direction:column;gap:2px;min-width:0}
+    .mcday:nth-child(7n+1){border-left:0}.mcday.out{background:#fafbfc;color:#b5bac4}.mcday.busy{background:#fff6f6}
+    .mcday .n{font:600 .82rem var(--display,sans-serif);display:flex;gap:6px;align-items:baseline}
+    .mcday.today .n b{background:var(--red);color:#fff;border-radius:99px;padding:0 6px}
+    .mcday .n small{font:500 .66rem var(--sans,inherit);color:var(--xmut,#5d6372);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .mcit{display:flex;align-items:center;gap:5px;width:100%;text-align:left;border:0;border-radius:5px;padding:1px 3px;font-size:.72rem;line-height:1.3;background:none;color:inherit;cursor:pointer;font-family:inherit;min-width:0}
+    .mcit:hover{background:#f3f4f6}
+    .mcit i{flex:none;width:7px;height:7px;border-radius:50%}
+    .mcit span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    .mcit.draft i{background:transparent!important;border:1.5px solid currentColor}
+    .mcmore{font-size:.7rem;color:var(--red);font-weight:700;border:0;background:none;text-align:left;cursor:pointer;padding:0 3px}
+    .mclist{display:none;flex-direction:column;gap:12px}
+    .mclist .dh{font:600 .95rem var(--display,sans-serif);margin-bottom:2px}
+    .mclist .mcit{font-size:.88rem;padding:5px 4px}.mclist .mcit span{white-space:normal}
     @media(max-width:760px){.mcgrid{display:none}.mclist{display:flex}}
     .mcdlg{border:0;border-radius:16px;padding:0;width:min(480px,94vw)}.mcdlg::backdrop{background:#0b1230aa}
     .mcdlg .hd{background:var(--navy);color:#fff;padding:14px 18px}.mcdlg .hd h2{color:#fff;margin:0;font-size:1.3rem}
@@ -35,46 +49,57 @@
 
   async function vCal() {
     styleOnce();
-    const { get, esc, main, band } = C();
+    const { get, esc, main } = C();
     st.month = st.month || C().S.meta.today.slice(0, 7);
     const qs = new URLSearchParams({ month: st.month });
-    if (st.market) qs.set('market', st.market);
+    if (st.market) qs.set('market', st.market);  // empty = your own market (server default)
     let d;
-    try { d = await get('/calendar?' + qs); } catch (e) { main.innerHTML = band('<h1>Master calendar</h1>') + `<div class="empty">${esc(e.message)}</div>`; return; }
+    try { d = await get('/calendar?' + qs); } catch (e) { main.innerHTML = `<h1>${TITLE}</h1><div class="empty">${esc(e.message)}</div>`; return; }
     st.d = d;
     const off = new Set(st.off || []);
     const on = d.layers.map(l => l.key).filter(k => !off.has(k));
     const items = d.items.filter(i => on.includes(i.layer));
     const busy = new Set(d.warnings.filter(w => w.kind === 'day').map(w => w.date));
-    const byDay = {};
+    const byDay = {}; const hol = {};
     const add1 = (d1, n) => { const x = new Date(d1 + 'T12:00:00Z'); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
-    // Items with an end date (a marketing push that runs all week) show on every day they run.
-    items.forEach(i => { const stop = i.end && i.end < d.to ? i.end : i.end ? d.to : i.date; for (let x = i.date; x <= stop; x = add1(x, 1)) (byDay[x] = byDay[x] || []).push(i); });
-    Object.values(byDay).forEach(l => l.sort((a, b) => (a.layer === 'holidays' ? -1 : b.layer === 'holidays' ? 1 : (a.time || '').localeCompare(b.time || ''))));
-    const it = i => `<button type="button" class="mcit${i.draft ? ' draft' : ''}" data-mci="${esc(i.id)}" style="border-left-color:${COLOR[i.layer]}" title="${esc(i.title)}${i.sub ? ' · ' + esc(i.sub) : ''}">${i.time ? C().fmtT(i.time).replace(':00', '').replace(' ', '') + ' ' : ''}${esc(i.title)}</button>`;
-    // Grid: Sunday-first weeks covering the month.
+    // Holidays sit beside the day number. Items that run several days (a marketing push) get one line above the grid
+    // instead of repeating on every day, which made the month look cluttered.
+    const running = [];
+    items.forEach(i => {
+      if (i.layer === 'holidays') { hol[i.date] = i.title; return; }
+      if (i.end && i.end > (i.start || i.date)) { running.push(i); return; }
+      (byDay[i.date] = byDay[i.date] || []).push(i);
+    });
+    void add1;
+    Object.values(byDay).forEach(l => l.sort((a, b) => (a.time || '').localeCompare(b.time || '')));
+    const it = i => `<button type="button" class="mcit${i.draft ? ' draft' : ''}" data-mci="${esc(i.id)}" style="color:inherit" title="${esc(i.title)}${i.sub ? ' · ' + esc(i.sub) : ''}"><i style="background:${COLOR[i.layer]};color:${COLOR[i.layer]}"></i><span>${esc(i.title)}</span></button>`;
     const first = new Date(d.from + 'T12:00:00Z'); const start = new Date(first); start.setUTCDate(1 - first.getUTCDay());
     const last = new Date(d.to + 'T12:00:00Z'); const end = new Date(last); end.setUTCDate(last.getUTCDate() + (6 - last.getUTCDay()));
     const cells = [];
     for (let x = new Date(start); x <= end; x.setUTCDate(x.getUTCDate() + 1)) {
       const iso = x.toISOString().slice(0, 10); const inM = iso.slice(0, 7) === d.month; const l = inM ? byDay[iso] || [] : [];
-      cells.push(`<div class="mcday${inM ? '' : ' out'}${busy.has(iso) ? ' busy' : ''}${iso === d.today ? ' today' : ''}"><span class="n">${x.getUTCDate()}</span>${l.slice(0, 4).map(it).join('')}${l.length > 4 ? `<button type="button" class="mcmore" data-mcday="${iso}">+${l.length - 4} more</button>` : ''}</div>`);
+      cells.push(`<div class="mcday${inM ? '' : ' out'}${busy.has(iso) ? ' busy' : ''}${iso === d.today ? ' today' : ''}"><span class="n"><b>${x.getUTCDate()}</b>${inM && hol[iso] ? `<small title="Bank closed">${esc(hol[iso])}</small>` : ''}</span>${l.slice(0, 3).map(it).join('')}${l.length > 3 ? `<button type="button" class="mcmore" data-mcday="${iso}">+${l.length - 3} more</button>` : ''}</div>`);
     }
-    const days = Object.keys(byDay).sort();
+    const days = [...new Set([...Object.keys(byDay), ...Object.keys(hol)])].sort();
     const mk = d.marketing.find(x => x.month === d.month);
-    main.innerHTML = band(`<h1>Master calendar</h1><p>Everything on one calendar: culture days, volunteering, events, marketing and training. Turn kinds on or off and pick a market to check that nothing is overbooked.</p>`)
-      + `<div id="mcP"><div class="mcbar">
-          <button class="btn sm ghost" type="button" data-mcm="-1" aria-label="Previous month">‹</button><h2 style="margin:0;min-width:10ch;text-align:center">${esc(mname(d.month))}</h2><button class="btn sm ghost" type="button" data-mcm="1" aria-label="Next month">›</button>
-          ${d.month !== d.today.slice(0, 7) ? '<button class="btn sm ghost" type="button" data-mcm="0">Today</button>' : ''}
-          <span style="flex:1"></span>
-          ${d.lockedMarket ? `<span class="pill">${esc(d.markets[0] ? d.markets[0].name : '')}</span>` : `<label class="sr-only" for="mc-mk">Market</label><select class="input" id="mc-mk" style="width:auto"><option value="">All markets</option>${d.markets.map(m => `<option value="${m.id}" ${String(m.id) === String(st.market || '') ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}</select>`}
-          ${d.canEditMarketing ? '<button class="btn sm red" type="button" data-mca="add">+ Marketing date</button>' : ''}</div>
-        <div class="mclay" role="group" aria-label="Show">${d.layers.map(l => `<button type="button" data-mcl="${l.key}" aria-pressed="${on.includes(l.key)}"><i style="background:${COLOR[l.key]}"></i>${esc(l.label)} <small>${l.n}</small></button>`).join('')}</div>
-        ${mk && on.includes('marketing') ? `<div class="mcband"><small style="font-weight:700;color:#0f7c8a">Marketing focus this month${mk.final ? '' : ' (draft)'}</small><b>${esc(mk.hook || 'No theme yet')}</b><small class="muted">${mk.consumer.length ? 'Consumer: ' + esc(mk.consumer.join(', ')) : ''}${mk.consumer.length && mk.commercial.length ? ' · ' : ''}${mk.commercial.length ? 'Commercial: ' + esc(mk.commercial.join(', ')) : ''}</small><small class="muted">From the Team Hub marketing calendar. Applies to all markets.</small></div>` : ''}
-        ${d.warnings.length ? `<div style="display:flex;flex-direction:column;gap:4px;margin:10px 0">${d.warnings.map(w => `<div class="mcwarn">${esc(w.text)}</div>`).join('')}</div>` : ''}
-        <div class="mcgrid" style="margin-top:10px">${['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map(x => `<div class="wd">${x}</div>`).join('')}${cells.join('')}</div>
-        <div class="mclist" style="margin-top:10px">${days.map(x => `<div><div class="dh">${C().fmtDate(x, { weekday: 'long', month: 'short', day: 'numeric' })}${busy.has(x) ? ' <span class="pill warn">Busy</span>' : ''}</div>${byDay[x].map(it).join('')}</div>`).join('') || '<div class="empty">Nothing this month for the kinds you have on.</div>'}</div>
-        <p class="xnote">Culture days, training and marketing without a market apply to every market. Volunteer and ticketed events belong to one market. A day turns red when one market has ${3} or more things for employees; dashed items are still being planned.</p></div>`;
+    const mkName = d.market ? (d.markets.find(m => m.id === d.market) || {}).name : 'All markets';
+    const nOn = on.length, nAll = d.layers.length;
+    const nBusy = d.warnings.length;
+    main.innerHTML = `<div id="mcP"><div class="mctop"><h1>${TITLE}</h1>
+        <div class="mcnav"><button class="mcicon" type="button" data-mcm="-1" aria-label="Previous month">‹</button><h2>${esc(mname(d.month))}</h2><button class="mcicon" type="button" data-mcm="1" aria-label="Next month">›</button></div>
+        ${d.month !== d.today.slice(0, 7) ? '<button class="btn sm ghost" type="button" data-mcm="0">Today</button>' : ''}</div>
+      <div class="mcline">
+        ${d.lockedMarket ? `<b>${esc(mkName)}</b>` : `<label class="sr-only" for="mc-mk">Market</label><select class="input" id="mc-mk" style="width:auto;min-height:38px;padding:4px 10px"><option value="all" ${!d.market ? 'selected' : ''}>All markets</option>${d.markets.map(m => `<option value="${m.id}" ${m.id === d.market ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}</select>`}
+        <button type="button" data-mca="filt" aria-expanded="${!!st.filt}">Showing ${nOn === nAll ? 'everything' : `${nOn} of ${nAll} kinds`} ▾</button>
+        ${nBusy ? `<button type="button" data-mca="warn" aria-expanded="${!!st.warn}">⚠ ${nBusy} busy ${nBusy > 1 ? 'spots' : 'spot'}</button>` : '<span>Nothing overbooked</span>'}
+        ${mk && on.includes('marketing') ? `<span>Marketing: <b>${esc(mk.hook || 'no theme yet')}</b>${mk.consumer.length || mk.commercial.length ? ` (${esc([...mk.consumer, ...mk.commercial].slice(0, 3).join(', '))}${mk.consumer.length + mk.commercial.length > 3 ? '…' : ''})` : ''}</span>` : ''}
+        <span style="flex:1"></span>${d.canEditMarketing ? '<button type="button" data-mca="add">+ Marketing date</button>' : ''}</div>
+      ${running.length ? `<div class="mcline">${running.map(i => `<button type="button" class="mcit" data-mci="${esc(i.id)}" style="width:auto;color:inherit;font-size:.82rem"><i style="background:${COLOR[i.layer]}"></i><span><b>${esc(i.title)}</b> · ${C().fmtDate(i.start || i.date, { month: 'short', day: 'numeric' })} to ${C().fmtDate(i.end, { month: 'short', day: 'numeric' })}</span></button>`).join('')}</div>` : ''}
+      <div class="mcfilt${st.filt ? ' open' : ''}" role="group" aria-label="Show">${d.layers.map(l => `<button type="button" data-mcl="${l.key}" aria-pressed="${on.includes(l.key)}"><i style="background:${COLOR[l.key]}"></i>${esc(l.label)} <small class="muted">${l.n}</small></button>`).join('')}</div>
+      <div class="mcwarns${st.warn ? ' open' : ''}">${d.warnings.map(w => `<div class="mcwarn">${esc(w.text)}</div>`).join('')}</div>
+      <div class="mcgrid">${['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map(x => `<div class="wd">${x}</div>`).join('')}${cells.join('')}</div>
+      <div class="mclist">${days.map(x => `<div><div class="dh">${C().fmtDate(x, { weekday: 'long', month: 'short', day: 'numeric' })}${hol[x] ? ` <small class="muted">· ${esc(hol[x])}</small>` : ''}${busy.has(x) ? ' <span class="pill warn">Busy</span>' : ''}</div>${(byDay[x] || []).map(it).join('')}</div>`).join('') || '<div class="empty">Nothing this month for what you have showing.</div>'}</div>
+      <p class="xnote">Tap anything for details. A day turns pink when one market has 3 or more things for employees. Hollow dots are still being planned.</p></div>`;
     wire();
   }
 
@@ -100,7 +125,7 @@
     const { esc } = C(); const off = new Set(st.off || []);
     const l = st.d.items.filter(i => i.date === iso && !off.has(i.layer));
     const dl = document.createElement('dialog'); dl.className = 'mcdlg';
-    dl.innerHTML = `<div class="hd"><h2>${C().fmtDate(iso, { weekday: 'long', month: 'long', day: 'numeric' })}</h2></div><div class="bd">${l.map(i => `<button type="button" class="mcit" data-mci="${esc(i.id)}" style="border-left-color:${COLOR[i.layer]};white-space:normal;font-size:.85rem;padding:6px 8px">${esc(i.title)}${i.sub ? `<br><small class="muted">${esc(i.sub)}</small>` : ''}</button>`).join('')}</div><div class="ft"><button class="btn sm ghost" type="button" data-x="close">Close</button></div>`;
+    dl.innerHTML = `<div class="hd"><h2>${C().fmtDate(iso, { weekday: 'long', month: 'long', day: 'numeric' })}</h2></div><div class="bd">${l.map(i => `<button type="button" class="mcit" data-mci="${esc(i.id)}" style="font-size:.88rem;padding:6px 4px;align-items:flex-start"><i style="background:${COLOR[i.layer]};margin-top:6px"></i><span style="white-space:normal">${esc(i.title)}${i.sub ? `<br><small class="muted">${esc(i.sub)}</small>` : ''}</span></button>`).join('')}</div><div class="ft"><button class="btn sm ghost" type="button" data-x="close">Close</button></div>`;
     document.body.appendChild(dl);
     dl.addEventListener('close', () => dl.remove());
     dl.addEventListener('click', e => {
@@ -143,6 +168,8 @@
       const i = e.target.closest('[data-mci]'); if (i) return detail(st.d.items.find(x => x.id === i.dataset.mci));
       const dy = e.target.closest('[data-mcday]'); if (dy) return dayList(dy.dataset.mcday);
       if (e.target.closest('[data-mca="add"]')) return mktForm(null);
+      if (e.target.closest('[data-mca="filt"]')) { st.filt = !st.filt; return vCal(); }
+      if (e.target.closest('[data-mca="warn"]')) { st.warn = !st.warn; return vCal(); }
     });
     const mk = P.querySelector('#mc-mk'); if (mk) mk.addEventListener('change', () => { st.market = mk.value; keep(); vCal(); });
   }
@@ -150,7 +177,7 @@
   window.CC_MODS.push({
     name: 'mastercal',
     routes: [[/^#\/calendar$/, vCal]],
-    tools: () => [['calendar.view', '#/calendar', 'cal', 'Master calendar']],
+    tools: () => [['calendar.view', '#/calendar', 'cal', TITLE]],
     ccTabs: () => (C().can('calendar.view') && C().can('ccdays.view') ? [['cal', '#/calendar', 'Calendar', 3]] : [])
   });
 })();

@@ -160,7 +160,9 @@ r.get('/calendar', gate, async (req, res) => {
   const [y, m] = month.split('-').map(Number);
   const to = new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
   const markets = await many('SELECT id, name FROM markets ORDER BY name');
-  let market = req.query.market ? int(req.query.market, 'Market', { min: 1 }) : null;
+  // Default: the viewer's own market (Eddie, Dec 13). "all" shows every market.
+  const me = await one('SELECT market_id FROM employees WHERE id=$1', [req.user.id]);
+  let market = req.query.market === 'all' ? null : req.query.market ? int(req.query.market, 'Market', { min: 1 }) : (me && me.market_id) || null;
   if (req.cal.market) market = req.cal.market;  // market admins see their own market
   if (market && !markets.some(x => x.id === market)) throw new Bad('That market was not found.');
   const want = req.query.layers ? String(req.query.layers).split(',').filter(x => req.cal.layers.includes(x)) : req.cal.layers;
