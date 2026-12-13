@@ -505,6 +505,8 @@ async function migrate() {
     devices int NOT NULL DEFAULT 0,
     delivered int NOT NULL DEFAULT 0,
     at timestamptz NOT NULL DEFAULT now())`);
+  // Feature modules (tickets, raffles, rewards store...) create their own tables. See src/modules/index.js.
+  await require('../src/modules').migrate(pool);
 }
 
 if (require.main === module) {

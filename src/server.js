@@ -71,10 +71,13 @@ function createApp() {
   app.use('/api/admin/email', email.adm);
   app.use('/api/email-prefs', email.emp);
   app.use('/api/committee', require('./routes/committee'));
+  // Feature modules (tickets, raffles, rewards store...): one file each in src/modules.
+  require('./modules').mount(app);
   app.use('/api/admin', require('./routes/admin'));
   app.use('/api', require('./routes/employee'));
   app.use('/api', (req, res) => res.status(404).json({ error: 'Not found.' }));
 
+  require('./modules').serveClient(app);
   require('./preview')(app);
   require('./hub/pages')(app);
 
@@ -101,6 +104,7 @@ if (require.main === module) {
   sms.startWorker(); // releases texts held for quiet hours and sends day-before shift reminders
   console.log(`Text messages: ${sms.mode()}`);
   require('./push').startWorker(); // shift reminders and scheduled app notifications
+  require('./modules').startWorker(); // feature modules: ticket releases, raffle and store notices
 }
 
 module.exports = { createApp };
