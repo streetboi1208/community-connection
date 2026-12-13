@@ -2935,7 +2935,7 @@
     const list = pick === 'mine' ? albums.filter(a => a.market === market) : albums;
     const groups = [];
     for (const a of list) { const m = monthName(a.date); const g = groups[groups.length - 1]; if (g && g.m === m) g.items.push(a); else groups.push({ m, items: [a] }); }
-    main.innerHTML = band(`<h1>Photo Gallery</h1><p>${list.length} events, ${list.reduce((x, a) => x + a.count, 0).toLocaleString('en-US')} photos</p>`)
+    main.innerHTML = band(`<h1>Photo gallery</h1><p>${list.length} events, ${list.reduce((x, a) => x + a.count, 0).toLocaleString('en-US')} photos</p>`)
       + `<div class="btnrow galshare"><a class="btn red" href="#/share-photos">${I.camera}Share your photos</a></div>
       ${markets.length > 1 || pick === 'mine' ? `<div class="xseg" role="tablist"><a role="tab" href="#" data-gm="mine" aria-selected="${pick === 'mine'}">${esc(market)}</a><a role="tab" href="#" data-gm="all" aria-selected="${pick !== 'mine'}">All of CNB</a></div>` : ''}
       ${groups.length ? groups.map(g => `<section class="galmonth"><h2>${esc(g.m)}</h2><div class="galgrid">${g.items.map(a => `<a class="galbum" href="#/gallery/${esc(a.id)}"><img src="${esc(a.cover)}" alt="" loading="lazy"><span><b>${esc(a.title)}</b><small>${a.count} photo${a.count === 1 ? '' : 's'}</small></span></a>`).join('')}</div></section>`).join('')
@@ -2947,7 +2947,7 @@
     const paras = t => esc(t).split(/\n{2,}/).map(x => `<p>${x.replace(/\n/g, '<br>')}</p>`).join('');
     main.innerHTML = `<a class="back" href="#/gallery">${I.left}Photo gallery</a>
       <header class="galhead"><h1>${esc(a.title)}</h1><p class="muted">${a.date ? fmtDate(a.date, { month: 'long', day: 'numeric', year: 'numeric' }) + ' · ' : ''}${esc(a.market)}</p></header>
-      <div class="galdesc" id="gdesc">${a.description ? `<h2>What We Did</h2>${paras(a.description)}` : ''}
+      <div class="galdesc" id="gdesc">${a.description ? `<h2>What we did</h2>${paras(a.description)}` : ''}
         ${canEdit ? `<button class="btn ghost sm" type="button" id="gdEdit">${a.description ? 'Edit description' : `${I.plus}Add what we did`}</button>` : ''}</div>
       <div class="btnrow galshare"><a class="btn ghost sm" href="#/share-photos/${esc(a.id)}">${I.camera}Add your photos</a></div>
       ${canEdit ? '<p class="xnote" style="margin:0 0 8px">Tap a photo, then "Make cover" to pick the album cover.</p>' : ''}
