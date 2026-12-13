@@ -31,7 +31,7 @@ r.get('/me', async (req, res) => {
        LEFT JOIN branches b ON b.id=e.branch_id LEFT JOIN departments d ON d.id=e.department_id
       WHERE e.id=$1`, [req.user.id]);
   const perms = ['opps.create', 'opps.createVolunteer', 'rosters.view', 'kiosk.run', 'people.view', 'people.edit',
-    'hours.approve', 'reports.hours', 'reports.cra', 'roster.import', 'roles.assign', 'settings.edit', 'accounts.reset', 'data.import', 'photos.manage', 'content.manage', 'content.review', 'the601.view', 'the601.manage', 'assistant.review', 'meetings.manage'].concat(['contacts.export', 'security.view']).filter(x => A.can(req.user, x));
+    'hours.approve', 'reports.hours', 'reports.cra', 'roster.import', 'roles.assign', 'settings.edit', 'accounts.reset', 'data.import', 'photos.manage', 'content.manage', 'content.review', 'the601.view', 'the601.manage', 'assistant.review', 'meetings.manage', 'email.draft', 'email.send'].concat(['contacts.export', 'security.view']).filter(x => A.can(req.user, x));
   // Same account, same database: Team Hub access is just a permission row on this employee.
   const hub = !!(await one(`SELECT 1 FROM hub_members WHERE employee_id=$1 AND active AND (expires_on IS NULL OR expires_on >= CURRENT_DATE)`, [req.user.id]));
   p.phone = pii.decrypt(p.phone);

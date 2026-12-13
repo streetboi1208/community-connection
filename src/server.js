@@ -48,6 +48,8 @@ function createApp() {
   app.use(['/api/mfa/verify', '/api/mfa/enable'], loginLimiter);
   app.use('/api', rateLimit({ windowMs: 60 * 1000, limit: 600, standardHeaders: 'draft-7', legacyHeaders: false }));
 
+  // "Stop these emails" link: no sign-in, the link carries a personal token.
+  app.use('/email', require('./routes/email').pub);
   app.get('/healthz', (req, res) => res.json({ ok: true }));
   app.use('/api/kiosk', require('./routes/kiosk'));
   app.use('/api', loadUser);
@@ -59,6 +61,9 @@ function createApp() {
   const assistant = require('./routes/assistant');
   app.use('/api/admin/assistant', assistant.adm);
   app.use('/api/assistant', assistant.emp);
+  const email = require('./routes/email');
+  app.use('/api/admin/email', email.adm);
+  app.use('/api/email-prefs', email.emp);
   app.use('/api/committee', require('./routes/committee'));
   app.use('/api/admin', require('./routes/admin'));
   app.use('/api', require('./routes/employee'));
@@ -78,6 +83,8 @@ function createApp() {
     console.error(err);
     res.status(500).json({ error: 'Something went wrong. Please try again.' });
   });
+  // Finish any email that was mid-send when the server restarted.
+  if (process.env.NODE_ENV !== 'test') setTimeout(() => require('./mail').kick(), 5000).unref();
   return app;
 }
 

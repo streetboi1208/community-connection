@@ -27,6 +27,21 @@ services:
         sync: false   # encryption key for emails and phone numbers. Generate it yourself; type it only into the Render dashboard. Never commit it.
       - key: ALERT_WEBHOOK_URL
         sync: false   # optional: Teams or Slack incoming-webhook address that receives security alerts
+      # Email from culture@cnbtx.com (see docs/email-setup.md). Type the secret values in the Render dashboard; never in chat or code.
+      - key: MAIL_PROVIDER
+        sync: false   # graph (Microsoft 365) or postmark
+      - key: MAIL_FROM
+        value: culture@cnbtx.com
+      - key: MAIL_LIVE
+        value: "false"  # set to true only after IT finishes DNS and a test email arrived
+      - key: GRAPH_TENANT_ID
+        sync: false
+      - key: GRAPH_CLIENT_ID
+        sync: false
+      - key: GRAPH_CLIENT_SECRET
+        sync: false
+      - key: PUBLIC_BASE_URL
+        sync: false   # e.g. https://wearecnb.com, used for links in emails
 databases:
   - name: community-connection-db
     plan: 0.1c-256mb  # $6/mo, kept permanently (upgraded for go-live Dec 8 2026). Free databases are deleted after 30 days.
