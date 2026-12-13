@@ -151,6 +151,56 @@ async function migrate() {
     jpg bytea NOT NULL,
     updated_by int REFERENCES employees(id),
     updated_at timestamptz NOT NULL DEFAULT now())`);
+  // Text messages through Twilio (Dec 12 2026): message log (also holds texts waiting out quiet hours),
+  // opt-outs by phone (STOP replies), and inbound replies.
+  await pool.query(`CREATE TABLE IF NOT EXISTS sms_messages (
+    id bigserial PRIMARY KEY,
+    employee_id int REFERENCES employees(id) ON DELETE SET NULL,
+    to_last4 text,
+    body text NOT NULL,
+    kind text NOT NULL DEFAULT 'general',
+    dedupe_key text,
+    status text NOT NULL CHECK (status IN ('queued','sending','logged','sent','delivered','undelivered','failed','skipped')),
+    reason text,
+    provider text,
+    provider_id text,
+    error_code text,
+    send_after timestamptz,
+    urgent boolean NOT NULL DEFAULT false,
+    created_by int REFERENCES employees(id),
+    created_at timestamptz NOT NULL DEFAULT now(),
+    sent_at timestamptz)`);
+  await pool.query(`CREATE UNIQUE INDEX IF NOT EXISTS sms_messages_dedupe ON sms_messages(dedupe_key) WHERE dedupe_key IS NOT NULL`);
+  await pool.query(`CREATE INDEX IF NOT EXISTS sms_messages_queued ON sms_messages(send_after) WHERE status='queued'`);
+  await pool.query(`CREATE INDEX IF NOT EXISTS sms_messages_pid ON sms_messages(provider, provider_id) WHERE provider_id IS NOT NULL`);
+  await pool.query(`CREATE INDEX IF NOT EXISTS sms_messages_emp ON sms_messages(employee_id, created_at)`);
+  // Opt-outs: keyed hash for lookups, number encrypted (never plain text). See src/pii.js.
+  // Mass texts (to everyone, a market, or everyone signed up for an opportunity): one row per send, results tallied.
+  await pool.query(`CREATE TABLE IF NOT EXISTS sms_broadcasts (
+    id serial PRIMARY KEY,
+    audience jsonb NOT NULL,
+    label text NOT NULL DEFAULT '',
+    body text NOT NULL,
+    urgent boolean NOT NULL DEFAULT false,
+    total int NOT NULL DEFAULT 0,
+    results jsonb NOT NULL DEFAULT '{}',
+    created_by int REFERENCES employees(id),
+    created_at timestamptz NOT NULL DEFAULT now())`);
+  await pool.query(`CREATE TABLE IF NOT EXISTS sms_optouts (
+    phone_hash text PRIMARY KEY,
+    phone_enc text NOT NULL,
+    source text NOT NULL,
+    opted_out_at timestamptz NOT NULL DEFAULT now())`);
+  await pool.query(`CREATE TABLE IF NOT EXISTS sms_inbound (
+    id bigserial PRIMARY KEY,
+    from_last4 text,
+    employee_id int REFERENCES employees(id) ON DELETE SET NULL,
+    keyword text,
+    body text,
+    received_at timestamptz NOT NULL DEFAULT now())`);
+  for (const [k, v] of Object.entries(require('../src/sms').DEFAULTS)) {
+    await pool.query(`INSERT INTO settings (key, value) VALUES ($1, $2) ON CONFLICT DO NOTHING`, [k, JSON.stringify(v)]);
+  }
   // Content library (Dec 12 2026): what games draw from. See src/content.js for the rules.
   await pool.query(`CREATE TABLE IF NOT EXISTS content_items (
     id serial PRIMARY KEY,
@@ -282,6 +332,7 @@ async function migrate() {
   // Keep only what's needed: expired sessions (with their network address and browser) are removed.
   await pool.query(`DELETE FROM sessions WHERE expires_at < now() - interval '1 day'`);
   await require('../src/pii').protectStoredData(pool);
+  await require('../src/sms').protectOptOuts(pool);
   await pool.query(`CREATE UNIQUE INDEX IF NOT EXISTS employees_work_email_hash ON employees(work_email_hash) WHERE work_email_hash IS NOT NULL`);
   await pool.query(`INSERT INTO settings (key, value) VALUES ('featured_game', '"auto"') ON CONFLICT DO NOTHING`);
   await pool.query(`INSERT INTO settings (key, value) VALUES ('profile_check_months', '12') ON CONFLICT DO NOTHING`);
