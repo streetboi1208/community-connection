@@ -75,6 +75,10 @@ function render({ items, title = 'Game Answer Book', subtitle, note }) {
     [`  Words and clues (Sunword, Crosstown, Word Scramble)`, by('word').length],
     [`  Huddle category sets`, by('category_set').length],
     [`  "Did you know?" facts (after each daily puzzle)`, by('fact').length],
+    [`  Who to Call scenarios`, by('scenario').length],
+    [`  Name That Branch match sets`, by('match_set').filter(x => x.data.game === 'branch').length],
+    [`  Product Match sets`, by('match_set').filter(x => x.data.game === 'product').length],
+    [`  Timelines`, by('timeline').length],
     ['Part 2: Built-in content (live today)', ''],
     ['  Community Quiz questions', B.quiz.length], ['  Word Scramble words', B.scramble.length], ['  Scam or Safe cards', B.scam.length],
     ['  Word Hunt themes', B.hunt.length], ['  Huddle sets', B.huddle.length], ['  Crosstown words and clues', B.clues.length],
@@ -112,6 +116,40 @@ function render({ items, title = 'Game Answer Book', subtitle, note }) {
   h1('Part 1. "Did you know?" facts');
   p('One fact shows after each daily puzzle. "This month\'s priority" facts show first, labeled "This month at CNB."', { color: GRAY, size: 9 }); doc.moveDown(0.4);
   by('fact').forEach(it => { head(it, `F${it.n}.  ${it.data.fact}`); p(src(it), { x: L + 16, size: 8, color: GRAY }); rule(); });
+
+  const matchSec = (game, name, letter, blurb) => {
+    const list = by('match_set').filter(x => x.data.game === game);
+    if (!list.length) return;
+    h1('Part 1. ' + name); p(blurb, { color: GRAY, size: 9 }); doc.moveDown(0.4);
+    list.forEach(it => {
+      head(it, `${letter}${list.indexOf(it) + 1}.  ${it.title}`);
+      if (it.data.prompt) p(it.data.prompt, { x: L + 16, size: 9.5, italic: true });
+      it.data.pairs.forEach(x => { p(x.left + '  →  ', { x: L + 16, cont: true, size: 10 }); p(x.right, { bold: true, color: NAVY, size: 10 }); });
+      p(src(it), { x: L + 16, size: 8, color: GRAY }); rule();
+    });
+  };
+  if (by('scenario').length) {
+    h1('Part 1. Who to Call');
+    p('Five scenarios a game, from each person\'s own rotation (this month\'s priority first). The answers are shuffled in the game.', { color: GRAY, size: 9 }); doc.moveDown(0.4);
+    by('scenario').forEach(it => {
+      const d = it.data; head(it, `WC${it.n}.  ${d.question}`);
+      p('Answer: ' + d.answer, { x: L + 16, bold: true, color: NAVY });
+      p('Wrong: ' + d.wrong.join('   ·   '), { x: L + 16, color: GRAY, size: 9.5 });
+      if (d.explanation) p('Shown after: ' + d.explanation, { x: L + 16, size: 9.5, italic: true });
+      p(src(it), { x: L + 16, size: 8, color: GRAY }); rule();
+    });
+  }
+  matchSec('branch', 'Name That Branch', 'NB', 'One set a game. Players tap a clue on the left, then the branch it belongs to. The correct match is shown after each arrow.');
+  matchSec('product', 'Product Match', 'PM', 'One set a game. A set marked "This month\'s priority" (for example Product of the Month) is played first by everyone.');
+  if (by('timeline').length) {
+    h1('Part 1. Timeline');
+    p('One timeline a game. Players see the events shuffled, without dates, and tap them earliest first. The correct order is below.', { color: GRAY, size: 9 }); doc.moveDown(0.4);
+    by('timeline').forEach(it => {
+      head(it, `T${it.n}.  ${it.title}`);
+      it.data.events.forEach((e, i) => { p(`${i + 1}.  ${e.when}:  `, { x: L + 16, bold: true, cont: true, size: 10 }); p(e.what, { size: 10 }); });
+      p(src(it), { x: L + 16, size: 8, color: GRAY }); rule();
+    });
+  }
 
   // ---------- Part 2: built-in ----------
   h1('Part 2. Built-in content (live today)');

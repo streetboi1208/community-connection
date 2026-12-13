@@ -98,7 +98,7 @@ r.put('/:id', manage, async (req, res) => {
 
 r.post('/:id/checked', manage, async (req, res) => {
   const id = int(req.params.id, 'id', { min: 1 });
-  const x = await q(`UPDATE the601_items SET last_checked=CURRENT_DATE, checked_by=$2, updated_at=now() WHERE id=$1`, [id, req.user.id]);
+  const x = await q(`UPDATE the601_items SET last_checked=$3, checked_by=$2, updated_at=now() WHERE id=$1`, [id, req.user.id, today()]);
   if (!x.rowCount) throw new Bad('Not found.', 404);
   await audit(req.user.id, 'the601.checked', `601:${id}`, {});
   res.json({ ok: true });

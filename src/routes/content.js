@@ -41,6 +41,8 @@ r.get('/', view, async (req, res) => {
       count(*) FILTER (WHERE kind='question')::int AS question, count(*) FILTER (WHERE kind='word')::int AS word,
       count(*) FILTER (WHERE kind='category_set')::int AS category_set, count(*) FILTER (WHERE kind='fact')::int AS fact,
       count(*) FILTER (WHERE kind='photo_set')::int AS photo_set,
+      count(*) FILTER (WHERE kind='scenario')::int AS scenario, count(*) FILTER (WHERE kind='match_set')::int AS match_set,
+      count(*) FILTER (WHERE kind='timeline')::int AS timeline,
       count(*) FILTER (WHERE ${C.ATTENTION_SQL})::int AS attention,
       count(*) FILTER (WHERE c.needs_compliance AND c.reviewed_at IS NULL AND c.status <> 'retired')::int AS compliance,
       count(*) FILTER (WHERE ${C.USABLE})::int AS live,

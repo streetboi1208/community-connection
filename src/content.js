@@ -10,8 +10,12 @@ const KINDS = {
   word: { label: 'Word and clue', plural: 'Words', usedBy: 'Sunword (5-letter words), Crosstown (words with clues) and Word Scramble' },
   category_set: { label: 'Category set', plural: 'Category sets', usedBy: 'Huddle' },
   fact: { label: 'Fact', plural: 'Facts', usedBy: '"Did you know?" after each daily puzzle' },
-  photo_set: { label: 'Photo set', plural: 'Photo sets', usedBy: 'Photo Match' }
+  photo_set: { label: 'Photo set', plural: 'Photo sets', usedBy: 'Photo Match' },
+  scenario: { label: 'Who to Call scenario', plural: 'Scenarios', usedBy: 'Who to Call' },
+  match_set: { label: 'Match set', plural: 'Match sets', usedBy: 'Name That Branch (branch sets) and Product Match (product sets)' },
+  timeline: { label: 'Timeline', plural: 'Timelines', usedBy: 'Timeline' }
 };
+const MATCH_GAMES = { branch: 'Name That Branch', product: 'Product Match' };
 const TOPICS = {
   cnb: { label: 'About CNB', owner: 'HR / Employee Engagement' },
   history: { label: 'CNB history and milestones', owner: 'HR / Employee Engagement' },
@@ -56,13 +60,14 @@ const ATTENTION_SQL = `(c.status <> 'retired' AND ((c.expires_on IS NOT NULL AND
   OR (c.kind='photo_set' AND COALESCE((c.data->>'faces')::boolean, true) AND c.consent_at IS NULL)
   OR (c.review_date IS NOT NULL AND c.review_date <= CURRENT_DATE + interval '1 month') OR c.source IS NULL))`;
 
+const lines = v => (Array.isArray(v) ? v.map(x => (Array.isArray(x) ? x.join(' | ') : String(x))) : String(v || '').split(/\r?\n|;\s*/)).map(x => x.trim()).filter(Boolean);
 const clean = s => String(s == null ? '' : s).replace(/\s+/g, ' ').trim();
 const LETTERS = /^[A-Za-z]+$/;
 const TILE = /^[A-Za-z][A-Za-z '\-]{0,15}$/;
 
 // Validate the kind-specific part. Returns { title, data, key, text } or throws Bad.
 function readData(kind, b) {
-  if (kind === 'question') {
+  if (kind === 'question' || kind === 'scenario') {
     const question = str(clean(b.question), 'Question', { max: 300 });
     const answer = str(clean(b.answer), 'Correct answer', { max: 150 });
     const wrong = [b.wrong1, b.wrong2, b.wrong3].map(clean).filter(Boolean);
@@ -90,6 +95,26 @@ function readData(kind, b) {
     if (new Set(all).size !== 16) throw new Bad('All 16 words must be different.');
     const title = str(clean(b.title), 'Title', { max: 80, required: false }) || groups.map(g => g.name).join(' · ');
     return { title, data: { groups }, key: all.slice().sort().join('|').toLowerCase(), text: [title, ...groups.map(g => g.name), ...all].join(' ') };
+  }
+  if (kind === 'match_set') {
+    const game = String(b.game || '').trim().toLowerCase();
+    if (!MATCH_GAMES[game]) throw new Bad('Choose which game this set is for: branch or product.');
+    const title = str(clean(b.title), 'Title', { max: 80 });
+    const prompt = str(clean(b.prompt), 'Instructions', { max: 120, required: false });
+    const pairs = lines(b.pairs).map(l => l.split('|').map(clean));
+    if (pairs.length < 4 || pairs.length > 6) throw new Bad('A match set needs 4 to 6 pairs, one per line, like "3005 W. Cuthbert Ave | Cuthbert".');
+    pairs.forEach(x => { if (x.length !== 2 || !x[0] || !x[1]) throw new Bad('Each pair needs two sides separated by "|".'); if (x[0].length > 90 || x[1].length > 60) throw new Bad('Keep each side short (90 characters on the left, 60 on the right).'); });
+    if (new Set(pairs.map(x => x[0].toLowerCase())).size !== pairs.length || new Set(pairs.map(x => x[1].toLowerCase())).size !== pairs.length) throw new Bad('Every left side and every right side must be different, so each has only one match.');
+    const data = { game, prompt, pairs: pairs.map(([left, right]) => ({ left, right })) };
+    return { title, data, key: game + ':' + title.toLowerCase(), text: [title, prompt, ...pairs.flat()].join(' ') };
+  }
+  if (kind === 'timeline') {
+    const title = str(clean(b.title), 'Title', { max: 80 });
+    const events = lines(b.events).map(l => l.split('|').map(clean));
+    if (events.length < 4 || events.length > 6) throw new Bad('A timeline needs 4 to 6 events, earliest first, one per line, like "1984 | CNB opens its doors".');
+    events.forEach(x => { if (x.length !== 2 || !x[0] || !x[1]) throw new Bad('Each event needs a date and what happened, separated by "|".'); if (x[0].length > 30 || x[1].length > 100) throw new Bad('Keep the date under 30 characters and the event under 100.'); });
+    if (new Set(events.map(x => x[1].toLowerCase())).size !== events.length) throw new Bad('Each event must be different.');
+    return { title, data: { events: events.map(([when, what]) => ({ when, what })) }, key: title.toLowerCase(), text: [title, ...events.flat()].join(' ') };
   }
   if (kind === 'fact') {
     const fact = str(clean(b.fact), 'Fact', { max: 300 });
@@ -146,6 +171,13 @@ const CSV = {
   category_set: { cols: ['title', 'group_1', 'group_1_words', 'group_2', 'group_2_words', 'group_3', 'group_3_words', 'group_4', 'group_4_words'],
     map: r => ({ title: r.title, g1_name: r.group_1, g1_words: r.group_1_words, g2_name: r.group_2, g2_words: r.group_2_words, g3_name: r.group_3, g3_words: r.group_3_words, g4_name: r.group_4, g4_words: r.group_4_words }),
     example: [['West Texas mix', 'Texas cities', 'Austin, Midland, Lubbock, Odessa', 'Shades of red', 'Crimson, Scarlet, Ruby, Cherry', 'In your wallet', 'Cash, Receipt, License, Photo', '___ball', 'Foot, Basket, Base, Volley', 'fun', '', 'EXAMPLE: replace with the source (e.g. written by the Culture Committee)', 'Culture Committee', '', '']] },
+  scenario: { cols: ['situation', 'correct_answer', 'wrong_answer_1', 'wrong_answer_2', 'wrong_answer_3', 'explanation'],
+    map: r => ({ question: r.situation, answer: r.correct_answer, wrong1: r.wrong_answer_1, wrong2: r.wrong_answer_2, wrong3: r.wrong_answer_3, explanation: r.explanation }),
+    example: [['A customer lost their debit card on a Saturday night. Who should they call?', 'EXAMPLE: the right number', 'Wrong 1', 'Wrong 2', 'Wrong 3', 'Why it is right', 'cnb', '', 'EXAMPLE: replace with the source (e.g. The 601 > Contact)', 'HR / Employee Engagement', '', '']] },
+  match_set: { cols: ['game', 'title', 'instructions', 'pairs'], map: r => ({ game: r.game, title: r.title, prompt: r.instructions, pairs: r.pairs }),
+    example: [['branch', 'Match the address', 'Match each address to its branch.', '3005 W. Cuthbert Ave | Cuthbert; 719 W. Louisiana Ave | A Street; 2101 W. Wadley Ave | Plaza Oaks; 5329 W. Loop 250 North | Tremont', 'market', '', 'EXAMPLE: replace with the source', 'Market leaders', '', '']] },
+  timeline: { cols: ['title', 'events'], map: r => ({ title: r.title, events: r.events }),
+    example: [['Early years', '1983 | Charter obtained; 1984 | CNB opens; 1985 | First permanent building; 1991 | San Miguel opens', 'history', '', 'EXAMPLE: replace with the source', 'HR / Employee Engagement', '', '']] },
   fact: { cols: ['fact', 'link'], map: r => ({ fact: r.fact, link: r.link }),
     example: [['Our employees volunteered more than 2,000 hours in 2025.', '', 'volunteering', '', 'EXAMPLE: replace with the source (e.g. Community Connection report, Jan 2026)', 'Culture Committee', '', '2027-01-31']] }
 };
@@ -154,4 +186,4 @@ const templateFor = kind => {
   return { file: `content-${kind.replace('_', '-')}-template.csv`, head: [...t.cols, ...COMMON_COLS], rows: t.example.map(r => [...r, '']) };
 };
 
-module.exports = { KINDS, TOPICS, STATUSES, USABLE, ATTENTION_SQL, CSV, COMMON_COLS, needsCompliance, attention, readData, readCommon, templateFor, defaultReview };
+module.exports = { MATCH_GAMES, KINDS, TOPICS, STATUSES, USABLE, ATTENTION_SQL, CSV, COMMON_COLS, needsCompliance, attention, readData, readCommon, templateFor, defaultReview };

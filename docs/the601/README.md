@@ -25,7 +25,7 @@ source that training, games, trivia and new-employee material are written from.
 
 ## Games written from The 601
 
-Loaded once as **drafts** (80 questions, 35 words and clues, 5 Huddle sets, 40 facts). Nothing reaches
+Loaded once as **drafts**: 80 questions, 35 words and clues, 5 Huddle sets, 40 facts, plus the four knowledge games Eddie approved Dec 12: **Who to Call** (15 scenarios), **Name That Branch** (5 match sets), **Product Match** (4 match sets) and **Timeline** (6 timelines). The knowledge games appear on Play only once they have approved content. Nothing reaches
 employees until:
 
 1. Eddie approves the answer book (Content library > **Answer book (PDF)**, or the copy in project files).

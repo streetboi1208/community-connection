@@ -13,6 +13,14 @@ const SOLO = [
   { key: 'match', title: 'Photo Match', blurb: 'Flip cards to find eight matching pairs of photos from CNB events, in as few moves as you can.', minutes: 3, max: 100 },
   { key: 'scramble', title: 'Word Scramble', blurb: 'Unscramble five words from banking and volunteering.', minutes: 2, max: 100 }
 ];
+// Knowledge games written from The 601. They only show on Play once the Content library has approved
+// content for them (until then there is nothing to play).
+const KNOW = [
+  { key: 'branches', title: 'Name That Branch', blurb: 'Match addresses, opening years and clues to the right CNB branch.', minutes: 2, max: 100, kind: 'match_set', game: 'branch' },
+  { key: 'whocall', title: 'Who to Call', blurb: 'A customer needs help. Pick the right number or team.', minutes: 2, max: 100, kind: 'scenario' },
+  { key: 'timeline', title: 'Timeline', blurb: 'Tap CNB moments in order, from earliest to latest.', minutes: 2, max: 100, kind: 'timeline' },
+  { key: 'products', title: 'Product Match', blurb: 'Match each CNB product to what it does or who it helps.', minutes: 2, max: 100, kind: 'match_set', game: 'product' }
+];
 // In the full preview (sample data) until they're wired to the live app.
 const PREVIEW = [
   { key: 'daily', title: 'Daily Five and scratch card', blurb: 'Five new questions every morning, plus streaks.', view: 'games' },
@@ -45,4 +53,4 @@ function featuredFor(week, pinned) {
 }
 const nextAfter = key => SOLO[(SOLO.findIndex(g => g.key === key) + 1) % SOLO.length].key;
 
-module.exports = { SOLO, PREVIEW, isoWeek, weekRange, featuredFor, nextAfter };
+module.exports = { SOLO, KNOW, PREVIEW, isoWeek, weekRange, featuredFor, nextAfter };
