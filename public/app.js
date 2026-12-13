@@ -234,6 +234,8 @@
       if (!m) return go('#/');
       main.innerHTML = '<p class="muted">Loading…</p>';
       await m[1](...hash.match(m[0]).slice(1));
+      // Feature modules can add to a screen once it has painted (a tab, a panel, the header bell).
+      MODS().forEach(x => { if (x.after) { try { x.after(hash); } catch (err) { console.error(err); } } });
       window.scrollTo(0, 0);
       if (S.checkin && S.checkin.due && !S.checkinShown && S.meta) { S.checkinShown = true; checkinModal(); }
     } catch (e) {
@@ -1531,6 +1533,8 @@
       $('#crah').innerHTML = both ? '<span class="pill ok">CRA qualifying</span> Both answers are yes. Compliance confirms before it is reported.' : 'Counts as CRA community development service only when both answers are yes.';
     };
     $('#ot').addEventListener('change', sync); $('#of').addEventListener('change', e => { if (e.target.name && e.target.name.startsWith('cra_')) sync(); }); sync();
+    // Feature modules can add fields to this form (nonprofit picker, repeats...) and send them with the save.
+    MODS().forEach(m => m.oppForm && m.oppForm({ form: $('#of'), opp: o, shifts: d.shifts, isNew }));
     $('#addS').addEventListener('click', () => {
       const rows = $('#shifts').querySelectorAll('.shiftedit');
       const last = rows[rows.length - 1];
@@ -1549,6 +1553,7 @@
       const body = { otype: f.otype.value, market_id: Number(mktLocked ? S.me.market_id : f.market_id.value), title: f.title.value, nonprofit: f.nonprofit.value,
         location: f.location.value, address: f.address.value, description: f.description.value, collect_shirts: f.collect_shirts.checked, max_guests: Number(f.max_guests.value),
         cra_lmi: f.cra_lmi.checked, cra_finance: f.cra_finance.checked, cra_note: f.cra_note.value, status: f.status.value, shifts };
+      MODS().forEach(m => m.oppBody && Object.assign(body, m.oppBody(f)));
       try {
         await api(isNew ? 'POST' : 'PUT', isNew ? '/admin/opps' : '/admin/opps/' + id, body);
         S.meta = await get('/meta'); toast('Saved.'); go('#/admin/opps');
