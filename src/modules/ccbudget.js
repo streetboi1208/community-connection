@@ -3,12 +3,14 @@
 // Rules (Eddie, Nov 15-16 2026):
 //   - Executive-level finance view that doesn't invite "y'all are wasting money": cost per employee per month,
 //     % of the annual budget used vs. how far through the year we are, and "where it goes" as a share, not dollars.
-//   - Event budgets: each line has Proposed (what the team asks for), Estimated (the working budget the Treasurer
-//     approves; blank = same as proposed) and Actual (adds up from receipts tied to the line).
-//     Flow: Draft (propose) > Submitted > Approved (spending) > Closed (close-out notes per line for next year).
+//   - Event budgets: each line has Proposed (what the team asks for), Estimated (the working budget; blank = same
+//     as proposed) and Actual (adds up from receipts tied to the line).
+//     Flow: Draft (propose) > Submitted > Reviewed by the Treasurer > Approved (spending) > Closed (close-out notes).
+//   - Eddie, Dec 13 2026: the Treasurer REVIEWS budgets and receipts; only an Administrator (Eddie, the liaison)
+//     APPROVES them. The Treasurer can still send a budget or receipt back with a note.
 //     "What we used" list + CSV, and "Start next year's budgets" (proposed = last year's actual, rounded up to $5).
-//   - Every expense needs a receipt photo; the Treasurer (or an Administrator) approves it, and nobody approves
-//     their own expense. The event lead can propose and track their own event.
+//   - Every expense needs a receipt photo; the Treasurer reviews it, an Administrator approves it, and nobody
+//     approves their own expense. The event lead can propose and track their own event.
 //   - Members see percentages only; dollars, receipts and other people's expenses are for the Treasurer and the
 //     liaison (Administrators). Members can turn in their own receipts for reimbursement.
 const express = require('express');
@@ -62,6 +64,11 @@ async function migrate(pool) {
     decision_note text,
     created_at timestamptz NOT NULL DEFAULT now())`);
   await pool.query(`CREATE INDEX IF NOT EXISTS cc_expenses_event_idx ON cc_expenses(event_id)`);
+  // Treasurer review (Dec 13 2026): recorded on both budgets and receipts; approval stays with Administrators.
+  for (const t of ['cc_events', 'cc_expenses']) {
+    await pool.query(`ALTER TABLE ${t} ADD COLUMN IF NOT EXISTS reviewed_by int REFERENCES employees(id)`);
+    await pool.query(`ALTER TABLE ${t} ADD COLUMN IF NOT EXISTS reviewed_at timestamptz`);
+  }
 }
 
 const num = v => (v === null || v === undefined ? null : Number(v));
@@ -95,11 +102,16 @@ const gate = need => async (req, res, next) => {
 };
 const member = gate('member');
 const finance = gate('finance');
+const nameOf = async id => (id ? ((await one(`SELECT first_name || ' ' || last_name AS n FROM employees WHERE id=$1`, [id])) || {}).n || null : null);
+async function notify(ids, msg) { if (!ids.length) return; try { await require('../push').sendTo(ids, msg); } catch (err) { console.error('cc push:', err.message); } }
+const adminIds = async () => (await many(`SELECT id FROM employees WHERE active AND 'admin' = ANY(roles)`)).map(x => x.id);
 
 // ---------- money ----------
 async function eventsWithTotals(where = 'TRUE', args = []) {
-  const ev = await many(`SELECT e.*, to_char(e.date,'YYYY-MM-DD') AS d, l.first_name || ' ' || l.last_name AS lead_name
-    FROM cc_events e LEFT JOIN employees l ON l.id=e.lead_id WHERE ${where} ORDER BY e.date, e.id`, args);
+  const ev = await many(`SELECT e.*, to_char(e.date,'YYYY-MM-DD') AS d, l.first_name || ' ' || l.last_name AS lead_name,
+      rv.first_name || ' ' || rv.last_name AS reviewed_name, ap.first_name || ' ' || ap.last_name AS approved_name
+    FROM cc_events e LEFT JOIN employees l ON l.id=e.lead_id LEFT JOIN employees rv ON rv.id=e.reviewed_by LEFT JOIN employees ap ON ap.id=e.approved_by
+    WHERE ${where} ORDER BY e.date, e.id`, args);
   if (!ev.length) return [];
   const ids = ev.map(e => e.id);
   const lines = await many(`SELECT * FROM cc_lines WHERE event_id = ANY($1::int[]) ORDER BY sort, id`, [ids]);
@@ -114,11 +126,12 @@ async function eventsWithTotals(where = 'TRUE', args = []) {
     const unassigned = r2(act.filter(a => a.event_id === e.id && (a.line_id === null || !L.some(l => l.id === a.line_id))).reduce((s, a) => s + Number(a.a), 0));
     const base = hasEst ? est : prop;
     return { id: e.id, name: e.name, kind: e.kind, category: e.category, date: e.d, lead_id: e.lead_id, lead: e.lead_name, status: e.status, from_id: e.from_id,
+      reviewed: e.reviewed_at ? { by: e.reviewed_name, at: ymd(e.reviewed_at) } : null, approved: e.approved_at ? { by: e.approved_name, at: ymd(e.approved_at) } : null,
       lines: L, proposed: prop, estimated: hasEst ? est : null, actual, unassigned, budget: base, pct: base ? Math.round(actual / base * 100) : (actual ? 100 : 0) };
   });
 }
 // What a member who isn't the Treasurer, liaison or the event's lead sees: percentages only.
-const memberEvent = (e, me) => ({ id: e.id, name: e.name, kind: e.kind, category: e.category, date: e.date, lead: e.lead, status: e.status, pct: e.pct, mine: e.lead_id === me });
+const memberEvent = (e, me) => ({ id: e.id, name: e.name, kind: e.kind, category: e.category, date: e.date, lead: e.lead, status: e.status, reviewed: !!e.reviewed, pct: e.pct, mine: e.lead_id === me });
 const canEditOwn = (cc, e) => cc.finance || e.lead_id === cc.id;
 
 async function yearBudget(y) { const b = await setting('cc_budget', {}); return b && b[y] !== undefined ? Number(b[y]) : null; }
@@ -141,7 +154,7 @@ r.get('/cc/hub', member, async (req, res) => {
   const overview = { year: y, perEmployeeMonth: headcount && monthsIn ? r2(spent / headcount / monthsIn) : 0, pct: budget ? Math.round(spent / budget * 100) : null, yrPct,
     whereItGoes: CATS.map(([c, d]) => { const v = Number((byCat.find(x => x.category === c) || { s: 0 }).s); return { c, d, pct: spent ? Math.round(v / spent * 100) : 0 }; }), impact };
   const tr = await treasurerId();
-  const base = { role: cc, overview, treasurer: tr ? (await one(`SELECT first_name || ' ' || last_name AS n FROM employees WHERE id=$1`, [tr]) || {}).n || null : null, cats: CATS, kinds: KINDS, pay: PAY };
+  const base = { role: cc, overview, treasurer: await nameOf(tr), cats: CATS, kinds: KINDS, pay: PAY };
   if (!cc.finance) {
     const mine = await many(`SELECT x.id, to_char(x.date,'YYYY-MM-DD') AS date, x.vendor, x.amount, x.category, x.status, x.decision_note, e.name AS event, x.receipt IS NOT NULL AS has_receipt
       FROM cc_expenses x LEFT JOIN cc_events e ON e.id=x.event_id WHERE x.by_id=$1 ORDER BY x.date DESC, x.id DESC`, [cc.id]);
@@ -149,14 +162,19 @@ r.get('/cc/hub', member, async (req, res) => {
       eventsForReceipts: evs.filter(e => e.status !== 'Closed').map(e => ({ id: e.id, name: e.name, lines: e.lead_id === cc.id ? e.lines.map(l => ({ id: l.id, name: l.name })) : [] })) });
   }
   const committed = r2(evs.filter(e => e.date.startsWith(String(y)) && e.status !== 'Draft').reduce((s, e) => s + Math.max(0, e.budget - e.actual), 0));
-  const needs = (await one(`SELECT count(*)::int AS n FROM cc_expenses WHERE status IN ('Needs receipt','Pending approval')`)).n + evs.filter(e => e.status === 'Submitted').length;
+  // Needs attention: the Treasurer's queue is what isn't reviewed yet; an Administrator's is everything waiting.
+  const needs = cc.admin
+    ? (await one(`SELECT count(*)::int AS n FROM cc_expenses WHERE status IN ('Needs receipt','Pending approval')`)).n + evs.filter(e => e.status === 'Submitted').length
+    : (await one(`SELECT count(*)::int AS n FROM cc_expenses WHERE status='Pending approval' AND reviewed_at IS NULL AND by_id <> $1`, [cc.id])).n + evs.filter(e => e.status === 'Submitted' && !e.reviewed).length;
   res.json({ ...base, budget, spent: r2(spent), committed, needs, headcount, events: evs, expenses: await expenseList(), used: usedRows(evs, y), openPast: evs.filter(e => e.date.startsWith(String(y)) && e.status !== 'Closed' && e.date < on).length,
     members: await many(`SELECT id, first_name || ' ' || last_name AS name FROM employees WHERE active AND (culture_committee OR 'ccm' = ANY(roles) OR 'admin' = ANY(roles)) AND emp_no NOT LIKE 'D-%' ORDER BY last_name, first_name`) });
 });
 async function expenseList(where = 'TRUE', args = []) {
   const rows = await many(`SELECT x.id, to_char(x.date,'YYYY-MM-DD') AS date, x.vendor, x.amount, x.category, x.event_id, x.line_id, x.paid_with, x.status, x.decision_note, x.by_id,
-      b.first_name || ' ' || b.last_name AS by, e.name AS event, l.name AS line, x.receipt IS NOT NULL AS has_receipt, d.first_name || ' ' || d.last_name AS decided_by_name
+      b.first_name || ' ' || b.last_name AS by, e.name AS event, l.name AS line, x.receipt IS NOT NULL AS has_receipt, d.first_name || ' ' || d.last_name AS decided_by_name,
+      rv.first_name || ' ' || rv.last_name AS reviewed_by_name, to_char(x.reviewed_at,'YYYY-MM-DD') AS reviewed_on
     FROM cc_expenses x JOIN employees b ON b.id=x.by_id LEFT JOIN cc_events e ON e.id=x.event_id LEFT JOIN cc_lines l ON l.id=x.line_id LEFT JOIN employees d ON d.id=x.decided_by
+    LEFT JOIN employees rv ON rv.id=x.reviewed_by
     WHERE ${where} ORDER BY x.date DESC, x.id DESC`, args);
   return rows.map(x => ({ ...x, amount: Number(x.amount) }));
 }
@@ -232,21 +250,38 @@ r.put('/cc/events/:id/lines', member, async (req, res) => {
   });
   res.json({ ok: true });
 });
-const MOVES = { 'Draft>Submitted': 'own', 'Submitted>Approved': 'finance', 'Submitted>Draft': 'finance', 'Approved>Closed': 'own', 'Closed>Approved': 'finance' };
+// Approving a budget is an Administrator's job (Eddie, Dec 13 2026); the Treasurer reviews (POST .../review) or sends it back.
+const MOVES = { 'Draft>Submitted': 'own', 'Submitted>Approved': 'admin', 'Submitted>Draft': 'finance', 'Approved>Closed': 'own', 'Closed>Approved': 'finance' };
+const MOVE_ERR = { finance: 'Only the Treasurer and the liaison can do that.', admin: 'The Treasurer reviews budgets. Only an Administrator approves them.', own: 'Only the event lead, the Treasurer and the liaison can do that.' };
 r.post('/cc/events/:id/status', member, async (req, res) => {
   const [e] = await eventsWithTotals('e.id=$1', [int(req.params.id, 'id', { min: 1 })]);
   if (!e) throw new Bad('That event was not found.', 404);
   const to = oneOf(req.body.status, 'Status', STAGES);
   const who = MOVES[e.status + '>' + to];
   if (!who) throw new Bad(`A budget that is ${e.status.toLowerCase()} can't move to ${to.toLowerCase()}.`);
-  if (who === 'finance' ? !req.cc.finance : !canEditOwn(req.cc, e)) throw new Bad(who === 'finance' ? 'Only the Treasurer and the liaison can do that.' : 'Only the event lead, the Treasurer and the liaison can do that.', 403);
+  if (who === 'finance' ? !req.cc.finance : who === 'admin' ? !req.cc.admin : !canEditOwn(req.cc, e)) throw new Bad(MOVE_ERR[who], 403);
   if (to === 'Submitted' && !e.lines.length) throw new Bad('Add at least one budget line first.');
-  await q(`UPDATE cc_events SET status=$2, updated_at=now()${to === 'Approved' && e.status === 'Submitted' ? ', approved_by=$3, approved_at=now()' : ''} WHERE id=$1`, to === 'Approved' && e.status === 'Submitted' ? [e.id, to, req.user.id] : [e.id, to]);
+  const approving = to === 'Approved' && e.status === 'Submitted';
+  // Sending back or resubmitting clears the Treasurer's review, so a changed budget gets a fresh look.
+  const clearReview = to === 'Draft' || to === 'Submitted';
+  await q(`UPDATE cc_events SET status=$2, updated_at=now()${approving ? ', approved_by=$3, approved_at=now()' : ''}${clearReview ? ', reviewed_by=NULL, reviewed_at=NULL' : ''} WHERE id=$1`, approving ? [e.id, to, req.user.id] : [e.id, to]);
   await audit(req.user.id, 'cc.event.' + to.toLowerCase(), 'cc_events:' + e.id, { from: e.status });
   if (to === 'Submitted') {
-    const ids = (await many(`SELECT id FROM employees WHERE active AND ('admin' = ANY(roles) OR id=$1)`, [await treasurerId()])).map(x => x.id).filter(x => x !== req.user.id);
-    try { await require('../push').sendTo(ids, { title: 'Budget to approve', body: `${e.name}: proposed $${e.proposed.toLocaleString('en-US')}.`, url: `/#/cc/event/${e.id}` }); } catch (err) { console.error('cc push:', err.message); }
+    const tr = await treasurerId();
+    const ids = [...new Set([...(tr ? [tr] : []), ...(await adminIds())])].filter(x => x !== req.user.id);
+    await notify(ids, { title: 'Budget submitted', body: `${e.name}: proposed $${e.proposed.toLocaleString('en-US')}. The Treasurer reviews it, then an Administrator approves it.`, url: `/#/cc/event/${e.id}` });
   }
+  res.json({ ok: true });
+});
+// Treasurer review: "I've looked at it." It doesn't approve anything; an Administrator still approves.
+r.post('/cc/events/:id/review', finance, async (req, res) => {
+  const [e] = await eventsWithTotals('e.id=$1', [int(req.params.id, 'id', { min: 1 })]);
+  if (!e) throw new Bad('That event was not found.', 404);
+  if (e.status !== 'Submitted') throw new Bad('Only a submitted budget can be reviewed.');
+  if (e.reviewed) throw new Bad('This budget was already reviewed.');
+  await q('UPDATE cc_events SET reviewed_by=$2, reviewed_at=now(), updated_at=now() WHERE id=$1', [e.id, req.user.id]);
+  await audit(req.user.id, 'cc.event.reviewed', 'cc_events:' + e.id);
+  await notify((await adminIds()).filter(x => x !== req.user.id), { title: 'Budget ready for your approval', body: `${e.name} was reviewed by ${await nameOf(req.user.id)}.`, url: `/#/cc/event/${e.id}` });
   res.json({ ok: true });
 });
 async function copyNext(c, e, by) {
@@ -316,7 +351,8 @@ r.post('/cc/expenses/:id/receipt', member, async (req, res) => {
   if (x.by_id !== req.user.id && !req.cc.finance) throw new Bad("You can only add a receipt to your own expense.", 403);
   const buf = readReceipt(req.body.receipt);
   if (!buf) throw new Bad('Add the receipt photo.');
-  await q(`UPDATE cc_expenses SET receipt=$2, status=CASE WHEN status IN ('Needs receipt','Rejected') THEN 'Pending approval' ELSE status END WHERE id=$1`, [id, buf]);
+  await q(`UPDATE cc_expenses SET receipt=$2, reviewed_by=CASE WHEN status='Approved' THEN reviewed_by END, reviewed_at=CASE WHEN status='Approved' THEN reviewed_at END,
+    status=CASE WHEN status IN ('Needs receipt','Rejected') THEN 'Pending approval' ELSE status END WHERE id=$1`, [id, buf]);
   res.json({ ok: true });
 });
 r.get('/cc/expenses/:id/receipt', member, async (req, res) => {
@@ -325,11 +361,13 @@ r.get('/cc/expenses/:id/receipt', member, async (req, res) => {
   if (x.by_id !== req.user.id && !req.cc.finance) return res.status(403).end();
   res.set('Cache-Control', 'private, max-age=300').type('image/jpeg').send(x.receipt);
 });
+// Approve (Administrators only) or send back (the Treasurer can send back during review).
 r.post('/cc/expenses/:id/status', finance, async (req, res) => {
   const id = int(req.params.id, 'id', { min: 1 });
   const to = oneOf(req.body.status, 'Status', ['Approved', 'Rejected']);
   const x = await one('SELECT by_id, status, receipt IS NOT NULL AS has FROM cc_expenses WHERE id=$1', [id]);
   if (!x) throw new Bad('That expense was not found.', 404);
+  if (to === 'Approved' && !req.cc.admin) throw new Bad('The Treasurer reviews receipts. Only an Administrator approves them.', 403);
   if (x.by_id === req.user.id) throw new Bad('Someone else has to approve your own expense.');
   if (to === 'Approved' && !x.has) throw new Bad('This expense needs a receipt before it can be approved.');
   const note = to === 'Rejected' ? str(req.body.note, 'Reason', { max: 300 }) : null;
@@ -337,12 +375,23 @@ r.post('/cc/expenses/:id/status', finance, async (req, res) => {
   await audit(req.user.id, 'cc.expense.' + to.toLowerCase(), 'cc_expenses:' + id, note ? { note } : null);
   res.json({ ok: true });
 });
+r.post('/cc/expenses/:id/review', finance, async (req, res) => {
+  const id = int(req.params.id, 'id', { min: 1 });
+  const x = await one('SELECT by_id, status, reviewed_at, vendor, amount FROM cc_expenses WHERE id=$1', [id]);
+  if (!x) throw new Bad('That expense was not found.', 404);
+  if (x.by_id === req.user.id) throw new Bad('Someone else has to review your own expense.');
+  if (x.status !== 'Pending approval') throw new Bad('Only a receipt waiting for approval can be reviewed.');
+  if (x.reviewed_at) throw new Bad('This receipt was already reviewed.');
+  await q('UPDATE cc_expenses SET reviewed_by=$2, reviewed_at=now() WHERE id=$1', [id, req.user.id]);
+  await audit(req.user.id, 'cc.expense.reviewed', 'cc_expenses:' + id);
+  res.json({ ok: true });
+});
 r.get('/cc/expenses.csv', finance, async (req, res) => {
   const y = req.query.year ? int(req.query.year, 'Year', { min: 2000, max: 2100 }) : Number(today().slice(0, 4));
   const rows = await expenseList(`to_char(x.date,'YYYY')=$1`, [String(y)]);
   res.type('text/csv').set('Content-Disposition', `attachment; filename="committee-expenses-${y}.csv"`)
-    .send(toCsv(['Date', 'Vendor', 'Amount', 'Category', 'Event', 'Budget line', 'Paid with', 'Submitted by', 'Status', 'Decided by', 'Receipt'],
-      rows.map(x => [x.date, x.vendor, x.amount.toFixed(2), x.category, x.event || '', x.line || '', x.paid_with, x.by, x.status, x.decided_by_name || '', x.has_receipt ? 'Yes' : 'No'])));
+    .send(toCsv(['Date', 'Vendor', 'Amount', 'Category', 'Event', 'Budget line', 'Paid with', 'Submitted by', 'Status', 'Reviewed by', 'Decided by', 'Receipt'],
+      rows.map(x => [x.date, x.vendor, x.amount.toFixed(2), x.category, x.event || '', x.line || '', x.paid_with, x.by, x.status, x.reviewed_by_name || '', x.decided_by_name || '', x.has_receipt ? 'Yes' : 'No'])));
 });
 r.get('/cc/used.csv', finance, async (req, res) => {
   const y = req.query.year ? int(req.query.year, 'Year', { min: 2000, max: 2100 }) : Number(today().slice(0, 4));

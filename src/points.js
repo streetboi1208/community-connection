@@ -5,16 +5,19 @@
 //     (the two rates above are for nonprofit opportunities posted in the app: kiosk check-in or added by an admin)
 //   Volunteering logged on your own ......... 0.5 pt / hour, any time of day (Eddie, Dec 13 2026)
 //   CNB event (internal volunteering) ...... 0.5 pt / hour, any time of day (Eddie, Dec 13 2026; never in impact $)
-//   Evening dinner or event ................ 0.5 pt / hour, up to 2 hours counted
-//   Luncheon ............................... 0.25 pt / hour, up to 2 hours counted
-//   Off-the-clock event .................... event rate (0.5, up to 2 hours) or none: admin setting
+//   Evening dinner or event ................ 0.5 pt / hour x a flat 90 minutes = 0.75 pt each time
+//   Luncheon ............................... 0.25 pt / hour x a flat 90 minutes = 0.38 pt each time
+//   Off-the-clock event .................... event rate (0.5 x 90 minutes) or none: admin setting
+//     Events count a flat credit however long they run (Eddie, Dec 13 2026: they already get free food and drinks,
+//     and nobody has to log hours). Credit comes only from confirmed attendance (ticket check-in or an admin marking it).
+//     The 90 minutes is an admin setting (points_event_minutes).
 //   Board service .......................... 0.5 pt / hour, any time of day (Eddie, Dec 13 2026) or none: admin setting
 // Points are worked out from the hours every time, so a fixed entry or a rule change shows up everywhere at once.
 // No tracked hours, no points. Rejected or pending hours earn nothing until approved.
 const { many, setting } = require('./db');
 
 const RATE = { after: 1, work: 0.75, evening: 0.5, luncheon: 0.25, board: 0.5, self: 0.5, cnb: 0.5 };
-const EVENT_CAP_MIN = 120;
+const EVENT_CREDIT_MIN = 90;
 const WORK_START = 8 * 60, WORK_END = 17 * 60;
 const KIND_LABEL = { evening: 'Evening dinner or event', luncheon: 'Luncheon', social: 'Off-the-clock event', board: 'Board service' };
 
@@ -48,12 +51,13 @@ function flatRate({ otype, source }) { return otype === 'bank' ? RATE.cnb : sour
 function hoursLine(h) { const p = volunteer(h); const r = flatRate(h); return r == null ? p : { ...p, points: round2(h.minutes / 60 * r) }; }
 
 // One event attendance -> { counted, points, when }.
-function event({ minutes, kind }, socialRate) {
+function event({ minutes, kind }, socialRate, creditMin = EVENT_CREDIT_MIN) {
   const rate = kind === 'luncheon' ? RATE.luncheon : kind === 'social' ? socialRate : RATE.evening;
-  const counted = Math.min(minutes, EVENT_CAP_MIN);
+  const counted = minutes > 0 ? creditMin : 0;
   return { counted, points: round2(counted / 60 * rate), when: KIND_LABEL[kind] || 'Event', rate };
 }
 
+async function eventMinutes() { const n = Number(await setting('points_event_minutes', EVENT_CREDIT_MIN)); return Number.isFinite(n) && n > 0 ? n : EVENT_CREDIT_MIN; }
 async function socialRate() { return (await setting('points_social', 'event')) === 'none' ? 0 : RATE.evening; }
 // Board service earns a flat 0.5 pt / hour (lower than hands-on volunteering, no work/after split) unless an admin turns it off.
 async function boardEarns() { return (await setting('points_board', 'volunteer')) !== 'none'; }
@@ -84,12 +88,13 @@ async function ledger({ employeeIds = null, from = '1900-01-01', to = '2999-12-3
             to_char(b.start_time,'HH24:MI') AS start, to_char(b.end_time,'HH24:MI') AS "end"
        FROM board_hours b WHERE b.status='approved' AND b.date BETWEEN $1 AND $2 AND ($3::int[] IS NULL OR b.employee_id = ANY($3::int[]))`, [from, to, ids]);
   const sr = await socialRate();
+  const em = await eventMinutes();
   const be = await boardEarns();
   const SRC = { kiosk: 'Kiosk check-in', self: 'Self-reported, approved', admin: 'Added by admin' };
   const lines = [
     ...vol.map(h => { const p = hoursLine(h); return { key: 'h' + h.id, employee_id: h.employee_id, date: h.date, what: h.what, org: h.org, kind: h.otype === 'bank' ? 'bank' : 'volunteer', hours: round2(h.minutes / 60), counted: round2(h.minutes / 60), when: p.when, points: p.points, src: SRC[h.source] || '' }; }),
     ...bh.map(b => { const p = board(b, be); return { key: 'b' + b.id, employee_id: b.employee_id, date: b.date, what: b.what, org: null, kind: 'board', hours: round2(b.minutes / 60), counted: round2(b.minutes / 60), when: 'Board service, ' + p.when.charAt(0).toLowerCase() + p.when.slice(1), points: p.points, src: 'Board service' }; }),
-    ...ev.map(x => { const p = event(x, sr); return { key: 'e' + x.id, employee_id: x.employee_id, date: x.date, what: x.what, org: x.org, kind: x.kind, hours: round2(x.minutes / 60), counted: round2(p.counted / 60), when: p.when, points: p.points, src: 'Event attendance' }; })
+    ...ev.map(x => { const p = event(x, sr, em); return { key: 'e' + x.id, employee_id: x.employee_id, date: x.date, what: x.what, org: x.org, kind: x.kind, hours: round2(x.minutes / 60), counted: round2(p.counted / 60), when: p.when, points: p.points, src: 'Event attendance' }; })
   ];
   for (const src of SOURCES) lines.push(...(await src({ ids, from, to })));
   lines.sort((a, b) => b.date.localeCompare(a.date) || a.key.localeCompare(b.key));
@@ -110,18 +115,21 @@ function totals(lines) {
 
 async function rules() {
   const sr = await socialRate();
+  const em = await eventMinutes();
   const be = await boardEarns();
+  const each = r => `${round2(r * em / 60)} pt each time`;
+  const mins = `${em} minutes counted, however long it runs`;
   return [
     ['Volunteer hour at a nonprofit event in the app, after work hours', '1 pt / hour'],
     ['Volunteer hour at a nonprofit event in the app, during work hours', '0.75 pt / hour'],
     ['Volunteering you log on your own', '0.5 pt / hour'],
     ['CNB event (internal volunteering, not in impact $)', '0.5 pt / hour'],
-    ['Evening dinner or event (up to 2 hrs counted)', '0.5 pt / hour'],
-    ['Luncheon (up to 2 hrs counted)', '0.25 pt / hour'],
-    ['Off-the-clock event' + (sr ? ' (up to 2 hrs counted)' : ''), sr ? '0.5 pt / hour' : 'No points'],
+    [`Evening dinner or event (${mins})`, each(RATE.evening)],
+    [`Luncheon (${mins})`, each(RATE.luncheon)],
+    ['Off-the-clock event' + (sr ? ` (${mins})` : ''), sr ? each(sr) : 'No points'],
     ['Board service', be ? '0.5 pt / hour' : 'No points'],
     ...SOURCES.filter(f => f.rule).map(f => f.rule)
   ];
 }
 
-module.exports = { addSource, RATE, EVENT_CAP_MIN, volunteer, hoursLine, flatRate, event, board, ledger, totals, rules, socialRate, boardEarns, round2, KIND_LABEL };
+module.exports = { addSource, RATE, EVENT_CREDIT_MIN, eventMinutes, volunteer, hoursLine, flatRate, event, board, ledger, totals, rules, socialRate, boardEarns, round2, KIND_LABEL };

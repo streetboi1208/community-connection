@@ -71,9 +71,16 @@ test('budget flow: lead proposes, Treasurer sets estimated and approves, receipt
   ev = (await C.tess.get('/api/cc/events/' + id)).data.event;
   const tl = ev.lines.map(l => ({ ...l })); tl[0].estimated = 500;
   assert.equal((await C.tess.put(`/api/cc/events/${id}/lines`, { lines: tl })).status, 200);
-  assert.equal((await C.tess.post(`/api/cc/events/${id}/status`, { status: 'Approved' })).status, 200);
+  // Dec 13: the Treasurer reviews; only an Administrator approves.
+  assert.equal((await C.tess.post(`/api/cc/events/${id}/status`, { status: 'Approved' })).status, 403, 'Treasurer cannot approve');
+  assert.equal((await C.lee.post(`/api/cc/events/${id}/review`)).status, 403, 'lead cannot review');
+  assert.equal((await C.tess.post(`/api/cc/events/${id}/review`)).status, 200);
+  assert.equal((await C.tess.post(`/api/cc/events/${id}/review`)).status, 400, 'reviewed once');
   ev = (await C.tess.get('/api/cc/events/' + id)).data.event;
-  assert.equal(ev.estimated, 750); assert.equal(ev.status, 'Approved');
+  assert.equal(ev.status, 'Submitted'); assert.equal(ev.reviewed.by, 'tess Tester');
+  assert.equal((await C.ada.post(`/api/cc/events/${id}/status`, { status: 'Approved' })).status, 200);
+  ev = (await C.tess.get('/api/cc/events/' + id)).data.event;
+  assert.equal(ev.estimated, 750); assert.equal(ev.status, 'Approved'); assert.equal(ev.approved.by, 'ada Tester');
   // Lines are locked after approval (except estimated and notes).
   const locked = ev.lines.map(l => ({ ...l, proposed: 9999 }));
   await C.lee.put(`/api/cc/events/${id}/lines`, { lines: locked });
@@ -83,14 +90,17 @@ test('budget flow: lead proposes, Treasurer sets estimated and approves, receipt
   assert.equal(r.data.status, 'Pending approval'); const x1 = r.data.id;
   r = await C.mo.post('/api/cc/expenses', { vendor: 'Party City', amount: 50, date: `${Y}-10-25`, category: 'Volunteer events', event_id: id, paid_with: 'Reimbursement' });
   assert.equal(r.data.status, 'Needs receipt'); const x2 = r.data.id;
-  assert.equal((await C.tess.post(`/api/cc/expenses/${x2}/status`, { status: 'Approved' })).status, 400, 'no receipt, no approval');
+  assert.equal((await C.ada.post(`/api/cc/expenses/${x2}/status`, { status: 'Approved' })).status, 400, 'no receipt, no approval');
   assert.equal((await C.lee.post(`/api/cc/expenses/${x2}/receipt`, { receipt: JPG })).status, 403, 'not your expense');
   assert.equal((await C.mo.post(`/api/cc/expenses/${x2}/receipt`, { receipt: JPG })).status, 200);
-  assert.equal((await C.tess.post(`/api/cc/expenses/${x1}/status`, { status: 'Approved' })).status, 200);
+  assert.equal((await C.tess.post(`/api/cc/expenses/${x1}/status`, { status: 'Approved' })).status, 403, 'Treasurer reviews receipts, does not approve');
+  assert.equal((await C.tess.post(`/api/cc/expenses/${x1}/review`)).status, 200);
+  assert.equal((await C.tess.get('/api/cc/hub')).data.expenses.find(x => x.id === x1).reviewed_by_name, 'tess Tester');
+  assert.equal((await C.ada.post(`/api/cc/expenses/${x1}/status`, { status: 'Approved' })).status, 200);
   assert.equal((await C.mo.get(`/api/cc/expenses/${x1}/receipt`)).status, 403, 'other people’s receipts are private');
   // Nobody approves their own.
   const own = (await C.tess.post('/api/cc/expenses', { vendor: 'Plates', amount: 10, date: `${Y}-10-26`, category: 'Supplies', receipt: JPG })).data.id;
-  assert.equal((await C.tess.post(`/api/cc/expenses/${own}/status`, { status: 'Approved' })).status, 400);
+  assert.equal((await C.tess.post(`/api/cc/expenses/${own}/review`)).status, 400, 'no reviewing your own');
   assert.equal((await C.ada.post(`/api/cc/expenses/${own}/status`, { status: 'Rejected', note: 'Not a committee expense' })).status, 200);
   ev = (await C.tess.get('/api/cc/events/' + id)).data.event;
   assert.equal(ev.actual, 513.18); assert.equal(ev.lines[0].actual, 463.18); assert.equal(ev.unassigned, 50);

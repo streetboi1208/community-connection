@@ -149,7 +149,8 @@ test('terms: first sign-in must accept terms and texts; declining blocks and lis
     const c = await new Client().login('new.person');
     const me = await c.get('/api/me');
     assert.equal(me.data.terms.version, 1);
-    assert.match(me.data.terms.text, /competitors/);
+    assert.match(me.data.terms.text, /share photos and videos from CNB events with your family and friends/);
+    assert.doesNotMatch(me.data.terms.text, /Keep CNB information inside CNB/);
     assert.equal((await c.get('/api/home')).status, 428, 'blocked until accepted');
     assert.equal((await c.post('/api/terms/accept', { version: 1, agree: true, texts: false, phone: '432-555-0100' })).status, 400, 'texts required');
     assert.equal((await c.post('/api/terms/accept', { version: 1, agree: true, texts: true, phone: '555' })).status, 400, 'needs a real number');
@@ -174,6 +175,25 @@ test('terms: first sign-in must accept terms and texts; declining blocks and lis
     assert.equal((await c2.get('/api/home')).status, 428);
     await setS('terms_version', 1); await q(`DELETE FROM settings WHERE key IN ('terms_text','terms_updated_on')`);
   } finally { process.env.TERMS_GATE = 'off'; }
+});
+
+test('terms: photo-sharing revision swaps saved old wording and asks everyone again, once', async () => {
+  const Terms = require('../src/terms');
+  const oldText = "Intro\n\n2. Keep CNB information inside CNB. Do not share what you see here (coworker names, schedules, photos, bank information, training content or reports) with anyone outside the bank, including competitors and the media. CNB's Code of Conduct and confidentiality policies apply here just as they do at work.\n\n4. Be respectful. Only share photos and comments you would be comfortable sharing at work.\n\nReply STOP at any time.";
+  await q(`DELETE FROM settings WHERE key='terms_rev_photo_sharing'`);
+  await setS('terms_text', oldText); await setS('terms_version', 3);
+  await q('UPDATE employees SET terms_version=3 WHERE id=$1', [ids.admin]);
+  await Terms.migratePhotoSharing(pool);
+  let c = await Terms.current();
+  assert.equal(c.version, 4);
+  assert.match(c.text, /share photos and videos from CNB events with your family and friends/);
+  assert.match(c.text, /embarrass, harass or harm/);
+  assert.doesNotMatch(c.text, /competitors/);
+  assert.match(c.text, /^Intro/); assert.match(c.text, /Reply STOP at any time\.$/);
+  await Terms.migratePhotoSharing(pool);
+  assert.equal((await Terms.current()).version, 4, 'runs only once');
+  await setS('terms_version', 1); await q(`DELETE FROM settings WHERE key IN ('terms_text','terms_updated_on')`);
+  await q('UPDATE employees SET terms_version=1 WHERE id=$1', [ids.admin]);
 });
 
 test('push: subscribe, 24-hour shift reminder once, scheduled message, day-of update', async () => {

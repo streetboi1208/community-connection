@@ -7,6 +7,7 @@ const { Bad, str, int, bool, isoDate, hhmm, oneOf, today, parseCsv, toCsv } = re
 const { promoteWaitlist, SPOTS } = require('../waitlist');
 const pii = require('../pii');
 const security = require('../security');
+const U = require('../usernames');
 const r = express.Router();
 
 // Every admin route needs a signed-in user with at least one role.
@@ -271,16 +272,30 @@ r.post('/hours', A.requirePerm('hours.approve'), async (req, res) => {
 r.get('/people', A.requirePerm('people.view', 'accounts.reset'), async (req, res) => {
   const m = A.marketScope(req.user);
   const s = String(req.query.q || '').trim().toLowerCase().slice(0, 60);
+  // Filters: market, branch, role, status (active | inactive | all), sign-in (yes | no). 50 a page.
+  const mk = m != null ? m : (Number(req.query.market) || null);
+  const br = Number(req.query.branch) || null;
+  const role = /^[a-z]{1,12}$/.test(String(req.query.role || '')) ? String(req.query.role) : '';
+  const status = ['inactive', 'all'].includes(req.query.status) ? req.query.status : 'active';
+  const signin = ['yes', 'no'].includes(req.query.signin) ? req.query.signin : '';
+  const per = 50, page = Math.max(1, Math.min(1000, Number(req.query.page) || 1));
+  const where = `WHERE ($1::int IS NULL OR e.market_id=$1)
+        AND ($2 = '' OR lower(e.first_name||' '||e.last_name) LIKE '%'||$2||'%' OR lower(COALESCE(e.username,'')) LIKE '%'||$2||'%' OR e.emp_no = $2)
+        AND ($3::int IS NULL OR e.branch_id=$3)
+        AND ($4 = '' OR ($4 = 'none' AND cardinality(e.roles) = 0) OR $4 = ANY(e.roles))
+        AND ($5 = 'all' OR ($5 = 'active') = e.active)
+        AND ($6 = '' OR ($6 = 'yes') = (e.username IS NOT NULL))`;
+  const args = [mk, s, br, role, status, signin];
+  const { n } = await one(`SELECT count(*)::int AS n FROM employees e ${where}`, args);
   const rows = await many(
     `SELECT e.id, e.emp_no, e.first_name, e.last_name, e.username, e.roles, e.active, e.officer, e.title,
             mk.name AS market, b.name AS branch, d.name AS department,
-            (SELECT COALESCE(sum(minutes),0)::int FROM hours WHERE employee_id=e.id AND status='approved' AND date >= date_trunc('year', $3::date)) AS ytd_min
+            (SELECT COALESCE(sum(minutes),0)::int FROM hours WHERE employee_id=e.id AND status='approved' AND date >= date_trunc('year', $7::date)) AS ytd_min
        FROM employees e JOIN markets mk ON mk.id=e.market_id LEFT JOIN branches b ON b.id=e.branch_id LEFT JOIN departments d ON d.id=e.department_id
-      WHERE ($1::int IS NULL OR e.market_id=$1)
-        AND ($2 = '' OR lower(e.first_name||' '||e.last_name) LIKE '%'||$2||'%' OR lower(COALESCE(e.username,'')) LIKE '%'||$2||'%' OR e.emp_no = $2)
-      ORDER BY e.active DESC, e.last_name, e.first_name LIMIT 500`, [m, s, today()]);
+      ${where}
+      ORDER BY e.active DESC, e.last_name, e.first_name LIMIT ${per} OFFSET ${(page - 1) * per}`, [...args, today()]);
   if (!A.can(req.user, 'people.view')) rows.forEach(r => { r.ytd_min = null; }); // help desk doesn't need hours
-  res.json({ rows });
+  res.json({ rows, total: n, page, per, marketLocked: m != null });
 });
 
 r.get('/people/:id', A.requirePerm('people.view', 'accounts.reset'), async (req, res) => {
@@ -410,20 +425,29 @@ r.post('/people/:id/account', A.requirePerm('people.edit', 'accounts.reset'), as
   // reset can't be used to take over a more powerful account.
   if (e.roles.length && !req.user.roles.includes('admin')) throw new Bad('Only an Administrator can reset the sign-in for someone with an admin role.', 403);
   if (e.id === req.user.id) throw new Bad('Use Change password on your own profile.', 400);
-  const active = await one('SELECT active FROM employees WHERE id=$1', [e.id]);
-  if (!active.active) throw new Bad("That person is marked inactive. An admin must reactivate them first.", 409);
+  const cur = await one('SELECT active, work_email, first_name, last_name, id FROM employees WHERE id=$1', [e.id]);
+  if (!cur.active) throw new Bad("That person is marked inactive. An admin must reactivate them first.", 409);
+  // Username: the one the admin typed, else the one they already have, else from their work email (emontoya@cnbtx.com -> emontoya).
+  const typedName = String(req.body?.username || '').trim().toLowerCase();
   let username = e.username;
-  if (!username) {
-    const base = `${e.first_name}.${e.last_name}`.toLowerCase().normalize('NFD').replace(/[^a-z.]/g, '').slice(0, 40) || `user${e.id}`;
-    username = base;
-    for (let i = 2; await one('SELECT 1 FROM employees WHERE lower(username)=$1', [username]); i++) username = `${base}${i}`;
+  if (typedName) {
+    if (!U.RULE.test(typedName)) throw new Bad(U.RULE_TEXT);
+    if (await U.taken(typedName, e.id)) throw new Bad(`The username ${typedName} is already taken.`, 409);
+    username = typedName;
+  } else if (!username) username = await U.unique(U.suggested(cur), e.id);
+  // Temporary password: the one the admin typed, else a random readable one.
+  const typedPw = String(req.body?.password || '');
+  if (typedPw) {
+    const prob = A.passwordProblem(typedPw, username);
+    if (prob) throw new Bad(`Temporary password: ${prob}`);
   }
-  const temp = A.tempPassword();
-  await q(`UPDATE employees SET username=$2, pass_hash=$3, must_change=true, failed_logins=0, locked_until=NULL, updated_at=now() WHERE id=$1`,
+  const temp = typedPw || A.tempPassword();
+  await q(`UPDATE employees SET username=$2, pass_hash=$3, must_change=true, starter_until=NULL, failed_logins=0, locked_until=NULL, updated_at=now() WHERE id=$1`,
     [e.id, username, A.hashPassword(temp)]);
   await q('DELETE FROM sessions WHERE employee_id=$1', [e.id]);
-  await audit(req.user.id, e.username ? 'account.reset' : 'account.created', `employee:${e.id}`);
-  res.json({ ok: true, username, tempPassword: temp });
+  await audit(req.user.id, e.username ? 'account.reset' : 'account.created', `employee:${e.id}`, { typed_password: !!typedPw, typed_username: !!typedName });
+  // A password the admin typed is never sent back; they already know it.
+  res.json({ ok: true, username, tempPassword: typedPw ? null : temp, typed: !!typedPw });
 });
 
 // ================= Roster import (all employees, for participation %) =================
@@ -670,7 +694,7 @@ r.post('/profile-requests/:id/decide', A.requirePerm('people.edit'), async (req,
 r.get('/settings', A.requirePerm('settings.edit'), async (req, res) => {
   res.json({ impact_rate: Number(await setting('impact_rate', 34.99)), helpdesk_email: await setting('helpdesk_email', ''),
     profile_check_months: Number(await setting('profile_check_months', 12)), featured_game: await setting('featured_game', 'auto'),
-    points_social: await setting('points_social', 'event'), points_board: await setting('points_board', 'volunteer'),
+    points_social: await setting('points_social', 'event'), points_board: await setting('points_board', 'volunteer'), points_event_minutes: Number(await setting('points_event_minutes', 90)),
     games: require('../games').SOLO.map(g => ({ key: g.key, title: g.title })) });
 });
 r.put('/settings', A.requirePerm('settings.edit'), async (req, res) => {
@@ -702,7 +726,13 @@ r.put('/settings', A.requirePerm('settings.edit'), async (req, res) => {
     boardPts = oneOf(String(req.body.points_board), 'Board service points', ['volunteer', 'none']);
     await q(`INSERT INTO settings (key, value) VALUES ('points_board', $1) ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value`, [JSON.stringify(boardPts)]);
   }
-  await audit(req.user.id, 'settings.updated', 'settings', { rate, helpdesk_email: email, profile_check_months: months, featured_game: featured, points_social: social, points_board: boardPts });
+  let eventMin = null;
+  if (req.body?.points_event_minutes !== undefined) {
+    eventMin = Number(req.body.points_event_minutes);
+    if (![30, 45, 60, 75, 90, 105, 120, 150, 180].includes(eventMin)) throw new Bad('Event credit must be 30 to 180 minutes.');
+    await q(`INSERT INTO settings (key, value) VALUES ('points_event_minutes', $1) ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value`, [JSON.stringify(eventMin)]);
+  }
+  await audit(req.user.id, 'settings.updated', 'settings', { rate, helpdesk_email: email, profile_check_months: months, featured_game: featured, points_social: social, points_board: boardPts, points_event_minutes: eventMin });
   res.json({ ok: true });
 });
 

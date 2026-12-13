@@ -56,36 +56,69 @@ const money = v => '$' + Math.round(Number(v)).toLocaleString('en-US');
 const dstr = (v, o) => new Date(String(v instanceof Date ? v.toISOString() : v).slice(0, 10) + 'T12:00:00Z').toLocaleDateString('en-US', { timeZone: 'UTC', ...o });
 const since = d => dstr(d, { month: 'long', year: 'numeric' });
 
-function resumePdf(r) {
-  const doc = new PDFDocument({ size: 'LETTER', margin: 0, info: { Title: `Volunteer Résumé: ${r.me.first_name} ${r.me.last_name}`, Author: 'Community National Bank · Community Connection' } });
+// Shared letterhead pieces (résumé and the supervisor team overview use the same look).
+const SB = 188;                     // navy side panel width
+function newDoc(title) {
+  const doc = new PDFDocument({ size: 'LETTER', margin: 0, info: { Title: title, Author: 'Community National Bank · Community Connection' } });
   const chunks = []; doc.on('data', c => chunks.push(c));
   const done = new Promise(res => doc.on('end', () => res(Buffer.concat(chunks))));
+  return { doc, done };
+}
+// Navy side panel with the white CNB logo. body(y) draws the first page's stats; later pages show name + label.
+// Brand: the swoosh is never floating. It sits on the bottom edge of the page, right behind #WeAreCommunity.
+function panelFrame(doc, { first, name, contLabel, body }) {
+  const H = doc.page.height;
+  doc.rect(0, 0, SB, H).fill(NAVY);
+  doc.save().rect(0, 0, SB, H).clip();
+  try {
+    const w = SB + 260, h = w * (375 / 800);   // swoosh.png is 800 x 375
+    doc.opacity(0.35).image(ASSET('swoosh.png'), -150, H - h + 1, { width: w });
+  } catch { /* optional art */ }
+  doc.restore().opacity(1);
+  try { doc.image(ASSET('logo-white.png'), 24, 30, { width: SB - 48 }); } catch { doc.fillColor('#fff').font('Helvetica-Bold').fontSize(22).text('CNB', 24, 34); }
+  let y = 30 + (SB - 48) * (384 / 900) + 8;
+  doc.fillColor('#ffffff').font('Helvetica').fontSize(7.5).text('COMMUNITY NATIONAL BANK', 20, y, { width: SB - 40, align: 'center', characterSpacing: 0.9 });
+  y = doc.y + 22;
+  if (!first) {
+    doc.fillColor('#fff').font('Helvetica-Bold').fontSize(13).text(name, 24, y, { width: SB - 48 });
+    doc.fillColor('#c9cff0').font('Helvetica').fontSize(9).text(contLabel, 24, doc.y + 2, { width: SB - 48 });
+  } else {
+    doc.moveTo(24, y - 10).lineTo(SB - 24, y - 10).lineWidth(2).strokeColor(RED).stroke();
+    body(y);
+  }
+  doc.fillColor('#ffffff').font('Helvetica-BoldOblique').fontSize(15).text('#WeAre', 24, H - 52, { continued: true }).fillColor('#ff4d4d').text('Community');
+}
+// One big number with a small label under it, in the side panel. Returns the next y.
+function panelStat(doc, y, big, label) {
+  doc.fillColor('#fff').font('Helvetica-Bold').fontSize(24).text(big, 24, y, { width: SB - 48 });
+  doc.fillColor('#c9cff0').font('Helvetica').fontSize(8.5).text(label.toUpperCase(), 24, doc.y, { width: SB - 48, characterSpacing: 0.6 });
+  return doc.y + 12;
+}
+
+function resumePdf(r) {
+  const { doc, done } = newDoc(`Volunteer Résumé: ${r.me.first_name} ${r.me.last_name}`);
+  drawResume(doc, r);
+  doc.end();
+  return done;
+}
+// Many résumés in one PDF (for printing and handing out). Each person starts on a new page.
+function resumesPdf(list) {
+  const { doc, done } = newDoc('CNB Volunteer Résumés');
+  list.forEach((r, i) => { if (i) doc.addPage(); drawResume(doc, r); });
+  doc.end();
+  return done;
+}
+
+function drawResume(doc, r) {
   const W = doc.page.width, H = doc.page.height;
-  const SB = 188;                   // navy side panel width
   const L = SB + 32, R = W - 36, CW = R - L;
   const name = `${r.me.first_name} ${r.me.last_name}`;
   const role = r.me.officer_title || r.me.title;
   let page = 1;
 
   function sidePanel(first) {
-    doc.rect(0, 0, SB, H).fill(NAVY);
-    doc.save().rect(0, 0, SB, H).clip();
-    try { doc.opacity(0.35).image(ASSET('swoosh.png'), -150, H - 300, { width: SB + 260 }); } catch { /* optional art */ }
-    doc.restore().opacity(1);
-    try { doc.image(ASSET('logo-white.png'), 24, 30, { width: SB - 48 }); } catch { doc.fillColor('#fff').font('Helvetica-Bold').fontSize(22).text('CNB', 24, 34); }
-    let y = 30 + (SB - 48) * (384 / 900) + 8;
-    doc.fillColor('#ffffff').font('Helvetica').fontSize(7.5).text('COMMUNITY NATIONAL BANK', 20, y, { width: SB - 40, align: 'center', characterSpacing: 0.9 });
-    y = doc.y + 22;
-    if (!first) {
-      doc.fillColor('#fff').font('Helvetica-Bold').fontSize(13).text(name, 24, y, { width: SB - 48 });
-      doc.fillColor('#c9cff0').font('Helvetica').fontSize(9).text('Volunteer résumé, continued', 24, doc.y + 2, { width: SB - 48 });
-    } else {
-      const stat = (big, label) => {
-        doc.fillColor('#fff').font('Helvetica-Bold').fontSize(24).text(big, 24, y, { width: SB - 48 });
-        doc.fillColor('#c9cff0').font('Helvetica').fontSize(8.5).text(label.toUpperCase(), 24, doc.y, { width: SB - 48, characterSpacing: 0.6 });
-        y = doc.y + 12;
-      };
-      doc.moveTo(24, y - 10).lineTo(SB - 24, y - 10).lineWidth(2).strokeColor(RED).stroke();
+    panelFrame(doc, { first, name, contLabel: 'Volunteer résumé, continued', body: y => {
+      const stat = (big, label) => { y = panelStat(doc, y, big, label); };
       stat(n1(r.totals.hours), 'Volunteer hours');
       stat(String(r.totals.events), 'Activities');
       stat(String(r.totals.orgs), r.totals.orgs === 1 ? 'Organization served' : 'Organizations served');
@@ -109,8 +142,7 @@ function resumePdf(r) {
         y += 26;
         if (r.next) doc.fillColor('#c9cff0').font('Helvetica').fontSize(8).text(`${n1(r.next - r.totals.hours)} hours to the ${r.next}-hour milestone.`, 24, y, { width: SB - 48 });
       }
-    }
-    doc.fillColor('#ffffff').font('Helvetica-BoldOblique').fontSize(15).text('#WeAre', 24, H - 52, { continued: true }).fillColor('#ff4d4d').text('Community');
+    } });
   }
   function footer() {
     doc.fillColor(GRAY).font('Helvetica').fontSize(7.5).text(`Approved hours in Community Connection as of ${dstr(r.today, { month: 'short', day: 'numeric', year: 'numeric' })}  ·  Page ${page}`,
@@ -218,8 +250,8 @@ function resumePdf(r) {
     if (r.activity.length > shown) doc.fillColor(GRAY).font('Helvetica-Oblique').fontSize(8).text(`Most recent entries shown. The full history is in Community Connection under My activity.`, L, Math.min(doc.y + 2, H - 46), { width: CW });
   }
   footer();
-  doc.end();
-  return done;
 }
 
-module.exports = { resumeData, resumePdf, MILESTONES };
+module.exports = { resumeData, resumePdf, resumesPdf, MILESTONES,
+  // shared letterhead pieces for the team overview (src/team-report.js)
+  newDoc, panelFrame, panelStat, SB, NAVY, RED, INK, GRAY, LINE, SOFT, n1, money, dstr };

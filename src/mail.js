@@ -57,7 +57,9 @@ function allowed(addr, domains = config().domains) {
 // ---------- who an email goes to ----------
 // audience: { markets: [ids], departments: [ids], branches: [ids], groups: ['committee'|'officers'|'roles'], opp: id }
 // Empty lists mean "everyone". Lists are combined with AND; values inside a list with OR.
-const GROUPS = { committee: 'e.culture_committee', officers: 'e.officer', roles: "cardinality(e.roles) > 0" };
+const GROUPS = { committee: 'e.culture_committee', officers: 'e.officer', roles: "cardinality(e.roles) > 0",
+  // People with at least one active report in the HR reporting lines (employees.manager_id).
+  supervisors: 'EXISTS (SELECT 1 FROM employees x WHERE x.manager_id=e.id AND x.active AND x.id<>e.id)' };
 function cleanAudience(a) {
   a = a && typeof a === 'object' ? a : {};
   const ids = v => (Array.isArray(v) ? v : []).map(Number).filter(n => Number.isInteger(n) && n > 0).slice(0, 200);
@@ -78,9 +80,11 @@ function audienceSql(a) {
   return { where: w.join(' AND '), params: p };
 }
 // Everyone in the audience, sorted into who the email can reach and why the rest can't be reached.
-async function resolveAudience(audience) {
+// opts.attachment 'team': only supervisors (a team overview goes to people who have someone reporting to them).
+async function resolveAudience(audience, opts = {}) {
   const a = cleanAudience(audience);
-  const { where, params } = audienceSql(a);
+  let { where, params } = audienceSql(a);
+  if (opts.attachment === 'team') where += ' AND ' + GROUPS.supervisors;
   const rows = await many(`SELECT e.id, e.first_name, e.work_email, e.email_optout_at FROM employees e WHERE ${where} ORDER BY e.id`, params);
   const c = config();
   const out = { total: rows.length, reach: [], noEmail: 0, otherDomain: 0, optedOut: 0 };
@@ -168,6 +172,7 @@ async function deliver(to, msg) {
     const r = await fetchImpl(`https://graph.microsoft.com/v1.0/users/${encodeURIComponent(c.from)}/sendMail`, {
       method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
       body: JSON.stringify({ message: { subject: msg.subject, body: { contentType: 'HTML', content: msg.html }, toRecipients: [{ emailAddress: { address: to } }],
+        ...(msg.attachments && msg.attachments.length ? { attachments: msg.attachments.map(a => ({ '@odata.type': '#microsoft.graph.fileAttachment', name: a.name, contentType: a.type, contentBytes: a.data.toString('base64') })) } : {}),
         internetMessageHeaders: [{ name: 'X-CNB-App', value: 'Community Connection' }] }, saveToSentItems: true })
     });
     if (r.status === 202) return { id: null };
@@ -181,6 +186,7 @@ async function deliver(to, msg) {
       method: 'POST', headers: { accept: 'application/json', 'content-type': 'application/json', 'X-Postmark-Server-Token': env('POSTMARK_SERVER_TOKEN') },
       body: JSON.stringify({ From: `${c.fromName} <${c.from}>`, To: to, Subject: msg.subject, HtmlBody: msg.html, TextBody: msg.text,
         MessageStream: env('POSTMARK_STREAM') || 'broadcast', TrackOpens: false, TrackLinks: 'None',
+        ...(msg.attachments && msg.attachments.length ? { Attachments: msg.attachments.map(a => ({ Name: a.name, Content: a.data.toString('base64'), ContentType: a.type })) } : {}),
         Headers: msg.unsubUrl ? [{ Name: 'List-Unsubscribe', Value: `<${msg.unsubUrl}>` }] : [] })
     });
     const d = await r.json().catch(() => ({}));
@@ -188,6 +194,31 @@ async function deliver(to, msg) {
     throw new Error(`Postmark refused the email (${d.ErrorCode != null ? d.ErrorCode : r.status}: ${String(d.Message || '').slice(0, 120)}).`);
   }
   throw new Error('Unknown sending service.');
+}
+
+// ---------- personal attachments ----------
+// An email can carry a PDF made for each person at the moment it is sent (never stored):
+//   resume   the person's own volunteer résumé
+//   team     a supervisor's team overview (their reports only, src/team-report.js), for attach_period {year, quarter}
+const ATTACHMENTS = {
+  resume: 'Each person\'s own volunteer résumé (PDF)',
+  team: 'Each supervisor\'s team volunteer overview (PDF): their own reports only'
+};
+async function attachmentFor(kind, per, employeeId) {
+  if (!kind) return [];
+  const clean = s => s.replace(/[^\w .-]/g, '');
+  if (kind === 'resume') {
+    const R = require('./resume');
+    const d = await R.resumeData(employeeId);
+    return [{ name: clean(`CNB Volunteer Resume - ${d.me.first_name} ${d.me.last_name}.pdf`), type: 'application/pdf', data: await R.resumePdf(d) }];
+  }
+  if (kind === 'team') {
+    const T = require('./team-report');
+    const t = await T.teamData(employeeId, per || {});
+    if (!t.people.length) throw new Error('No one reports to this person.');
+    return [{ name: clean(`CNB Team Volunteer Overview - ${t.period.label}.pdf`), type: 'application/pdf', data: await T.teamPdf(t) }];
+  }
+  throw new Error('Unknown attachment.');
 }
 
 // ---------- the send queue ----------
@@ -204,7 +235,7 @@ async function work() {
       // Emails go out 8 AM to 5 PM Central on business days only; the rest wait (src/sendwindow.js).
       await SW.loadExtra();
       if (!SW.isOpen()) break;
-      const row = await one(`SELECT r.id, r.message_id, r.employee_id, m.subject, m.body, m.button_label, m.button_url, e.first_name, e.work_email, e.email_optout_at
+      const row = await one(`SELECT r.id, r.message_id, r.employee_id, m.subject, m.body, m.button_label, m.button_url, m.attachment, m.attach_period, e.first_name, e.work_email, e.email_optout_at
           FROM email_recipients r JOIN email_messages m ON m.id=r.message_id JOIN employees e ON e.id=r.employee_id
          WHERE r.status='pending' AND m.status='sending' ORDER BY r.id LIMIT 1`);
       if (!row) {
@@ -221,7 +252,8 @@ async function work() {
           const token = await unsubToken(row.employee_id);
           const url = unsubUrl(token);
           const msg = render({ subject: row.subject, body: row.body, button: { label: row.button_label, url: row.button_url } }, { firstName: row.first_name, unsubUrl: url });
-          pid = (await deliver(addr, { ...msg, unsubUrl: url })).id;
+          const attachments = await attachmentFor(row.attachment, row.attach_period, row.employee_id);
+          pid = (await deliver(addr, { ...msg, unsubUrl: url, attachments })).id;
         } catch (e) { status = 'failed'; error = String(e.message || e).slice(0, 300); }
       }
       addr = null;
@@ -236,5 +268,5 @@ const kick = () => { setImmediate(() => work().catch(() => {})); };
 
 module.exports = {
   PROVIDERS, LIMITS, GROUPS, config, publicConfig, allowed, cleanAudience, resolveAudience, counts,
-  render, bodyHtml, unsubToken, unsubUrl, deliver, work, kick, _setFetch, _isRunning: () => running
+  render, bodyHtml, unsubToken, unsubUrl, deliver, work, kick, ATTACHMENTS, attachmentFor, _setFetch, _isRunning: () => running
 };

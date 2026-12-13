@@ -9,6 +9,7 @@ const { migrate } = require('../db/migrate');
 const { createApp } = require('../src/server');
 const { today } = require('../src/util');
 const { makeClient, addPerson } = require('./_client');
+const { allocateTax } = require('../src/modules/ccprizes');
 
 let base, server;
 const Client = makeClient(() => base, { one, q });
@@ -16,7 +17,7 @@ const C = {}; const ids = {};
 
 test.before(async () => {
   await migrate();
-  await q(`TRUNCATE cc_prizes, cc_lead_payouts, raffles, raffle_winners, opportunities, shifts, hours, sessions, audit_log, employees RESTART IDENTITY CASCADE`);
+  await q(`TRUNCATE cc_prizes, cc_lead_payouts, cc_expenses, raffles, raffle_winners, opportunities, shifts, hours, sessions, audit_log, employees RESTART IDENTITY CASCADE`);
   await q(`DELETE FROM settings WHERE key IN ('cc_lead_pay','cc_treasurer')`);
   const db = { one };
   ids.ada = await addPerson(db, 'P-0', 'ada.admin', { roles: ['admin'], culture_committee: true });
@@ -81,4 +82,67 @@ test('payouts: officers record, participants from kiosk check-ins, only finance 
   assert.equal(mine.data.payouts.length, 1); assert.equal(mine.data.rate, undefined); assert.equal(mine.data.roster, undefined);
   const jo = await new Client().login('jo.cc');
   assert.equal((await jo.get('/api/cc/payouts')).data.payouts.length, 0, 'members see only their own');
+});
+
+test('tax is shared by price and always adds up to the receipt', () => {
+  assert.deepEqual(allocateTax(108.25, [50, 25, 25]), [4.13, 2.06, 2.06]);
+  assert.deepEqual(allocateTax(32.47, [10, 10, 10]), [0.83, 0.82, 0.82]);
+  for (const [t, p] of [[19.99, [5, 5, 5, 3.33]], [1000, [333.33, 333.33, 300]], [10, [10]]]) {
+    const tax = allocateTax(t, p);
+    assert.equal(Math.round((p.reduce((a, b) => a + b, 0) + tax.reduce((a, b) => a + b, 0)) * 100), Math.round(t * 100));
+  }
+});
+
+test('prizes: employee picker, receipt split with tax, prizes by person, HR report', async () => {
+  // Picker: officers and finance search employees; members can't.
+  assert.equal((await C.mo.get('/api/cc/people?q=jo')).status, 403);
+  const pk = await C.pat.get('/api/cc/people?q=jo');
+  assert.equal(pk.status, 200); assert.ok(pk.data.people.some(p => p.id === ids.jo));
+  assert.equal((await C.pat.get('/api/cc/people?q=%25')).data.people.length, 0, 'wildcards are literal');
+  // A prize assigned to an employee, not a typed name.
+  const g = await C.pat.post('/api/cc/prizes', { raffle: 'Holiday party', prize: '$50 Visa gift card', type: 'Gift card', value: 50, winner_id: ids.mo });
+  assert.equal(g.status, 200);
+  // Receipt split: finance only, tax shared by price, prizes add up to the receipt.
+  const x = await one(`INSERT INTO cc_expenses (date, vendor, amount, category, by_id, status) VALUES ($1,'Target',108.25,'Raffle prizes',$2,'Approved') RETURNING id`, [today(), ids.pat]);
+  const items = [{ prize: 'AirPods', type: 'Amazon item', price: 50 }, { prize: '$25 Visa gift card', type: 'Gift card', price: 25, qty: 2 }];
+  assert.equal((await C.pat.post('/api/cc/prizes/from-receipt', { expense_id: x.id, items })).status, 403, 'officers do not see receipts');
+  const bad = await C.ada.post('/api/cc/prizes/from-receipt', { expense_id: x.id, items: [{ prize: 'TV', price: 200 }] });
+  assert.equal(bad.status, 400); assert.match(bad.data.error, /more than/);
+  const sp = await C.ada.post('/api/cc/prizes/from-receipt', { expense_id: x.id, raffle: 'Holiday party', items });
+  assert.equal(sp.status, 200); assert.equal(sp.data.ids.length, 3); assert.equal(sp.data.tax, 8.25);
+  assert.equal((await C.ada.post('/api/cc/prizes/from-receipt', { expense_id: x.id, items })).status, 400, 'split once');
+  let list = (await C.ada.get('/api/cc/prizes')).data;
+  const split = list.prizes.filter(p => p.expense_id === x.id);
+  assert.equal(Math.round(split.reduce((a, p) => a + p.value, 0) * 100), 10825);
+  const pods = split.find(p => p.prize === 'AirPods');
+  assert.equal(pods.price, 50); assert.equal(pods.tax, 4.13); assert.equal(pods.value, 54.13);
+  assert.equal(list.receipts.find(r => r.id === x.id).split, 3);
+  assert.equal((await C.pat.get('/api/cc/prizes')).data.receipts, undefined);
+  assert.equal((await C.ada.put('/api/cc/prizes/' + pods.id, { value: 10 })).status, 400, 'cost comes from the receipt');
+  assert.equal((await C.ada.del('/api/cc/prizes/' + pods.id)).status, 400, 'undo the whole split instead');
+  assert.equal((await C.pat.put('/api/cc/prizes/' + pods.id, { winner_id: ids.jo })).status, 200);
+  assert.equal((await C.pat.put('/api/cc/prizes/' + pods.id, { given: true })).status, 200);
+  assert.equal((await C.pat.put('/api/cc/prizes/' + pods.id, { winner_id: ids.mo })).status, 400, 'handed out: winner locked');
+  assert.equal((await C.ada.del('/api/cc/prizes/from-receipt/' + x.id)).status, 400, 'handed out: split stays');
+  // Prizes Won by Person.
+  list = (await C.pat.get('/api/cc/prizes')).data;
+  const jo = list.byPerson.find(p => p.name === 'jo Tester');
+  assert.equal(jo.employee, true); assert.equal(jo.value, 254.13); assert.equal(jo.count, 2);
+  assert.ok(list.byPerson.some(p => p.name === 'Kevin L.' && !p.employee));
+  assert.equal((await C.mo.get('/api/cc/prizes')).data.byPerson, undefined);
+  // HR report: Administrators only.
+  assert.equal((await C.pat.get('/api/cc/hr-report')).status, 403);
+  assert.equal((await C.eve.get('/api/cc/hr-report')).status, 403);
+  const hr = (await C.ada.get('/api/cc/hr-report')).data;
+  const mo = hr.people.find(p => p.id === ids.mo);
+  assert.equal(mo.gift, 50); assert.equal(mo.lead, 125); assert.equal(mo.total, 175);
+  const joR = hr.people.find(p => p.id === ids.jo);
+  assert.equal(joR.item, 254.13);
+  assert.equal(hr.totals.lead, 125);
+  assert.ok(hr.unmatched.some(u => u.name === 'Kevin L.'), 'typed names listed to fix');
+  assert.equal(hr.totals.missing, 0);
+  const csv = await C.ada.get('/api/cc/hr-report.csv');
+  assert.equal(csv.status, 200); assert.match(csv.data, /AirPods/); assert.match(csv.data, /4\.13/);
+  assert.ok((await C.ada.get('/api/mods')).data.perms.includes('ccprizes.hr'));
+  assert.ok(!(await C.pat.get('/api/mods')).data.perms.includes('ccprizes.hr'));
 });

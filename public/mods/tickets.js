@@ -3,8 +3,8 @@
 (function () {
   const C = () => window.CC;
   const TIERS = ['Executive officers', 'SVPs', 'Banking officers', 'Culture Committee', 'All employees'];
-  const KINDS = [['evening', 'Dinner or evening event (0.5 pt/hr, max 2 hrs)'], ['luncheon', 'Luncheon (0.25 pt/hr, max 2 hrs)'], ['none', 'Other (no points)']];
-  const KLABEL = { evening: 'Evening event · 0.5 pt/hr, max 2 hrs', luncheon: 'Luncheon · 0.25 pt/hr, max 2 hrs', none: 'No points' };
+  const KINDS = [['evening', 'Dinner or evening event (0.75 pt for showing up)'], ['luncheon', 'Luncheon (0.38 pt for showing up)'], ['none', 'Other (no points)']];
+  const KLABEL = { evening: 'Evening event · 0.75 pt for showing up', luncheon: 'Luncheon · 0.38 pt for showing up', none: 'No points' };
   const DRESS = ['Casual', 'Business casual', 'Business professional', 'Cocktail attire', 'Black tie', 'Western or ranch wear', 'Bank shirt or CNB gear', 'See notes'];
   const st = { claimFor: null, guests: [], releaseFor: null, relSel: new Set(), all: false, past: false };
 
@@ -255,7 +255,7 @@
       ${f('address', 'Street address', 'Street, city, state, ZIP', true, '', 'maxlength="240"')}
       ${f('date', 'Event date', '', false, 'date', `min="${S.meta.today}"`)}${f('start_time', 'Start time', '', false, 'time')}
       ${f('end_time', 'End time (optional)', '', false, 'time')}
-      ${sel('kind', 'Event type', KINDS, true, 'Sets the points employees earn when they check in. Without an end time, 2 hours are counted.')}
+      ${sel('kind', 'Event type', KINDS, true, 'Sets the points employees earn when they check in: a flat 90 minutes of credit, however long it runs (admin setting).')}
       ${sel('dress', 'Dress code', DRESS.map(x => [x, x]))}
       ${f('dress_note', 'Dress code notes (optional)', 'e.g. Jeans OK, boots encouraged', false, '', 'maxlength="200"')}
       <div class="field"><label for="tn-seats">Seats the bank has</label><input class="input" type="number" min="${d.claimed || 1}" max="500" id="tn-seats" data-tn="seats" value="${esc(d.seats)}"></div>

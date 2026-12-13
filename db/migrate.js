@@ -403,6 +403,9 @@ async function migrate() {
     sent_at timestamptz,
     UNIQUE (message_id, employee_id))`);
   await pool.query(`CREATE INDEX IF NOT EXISTS email_recipients_pending ON email_recipients(id) WHERE status='pending'`);
+  // Personal PDF attachments (Dec 13 2026): 'resume' = each person's own résumé; 'team' = a supervisor's team overview.
+  await pool.query(`ALTER TABLE email_messages ADD COLUMN IF NOT EXISTS attachment text CHECK (attachment IN ('resume','team'))`);
+  await pool.query(`ALTER TABLE email_messages ADD COLUMN IF NOT EXISTS attach_period jsonb`);
   // Culture Committee standing meeting (Eddie, Dec 12 2026): first Wednesday of every month, 10th floor conference room.
   // One series row, plus one change row per date that was moved, retimed, given notes or cancelled. See src/meetings.js.
   await pool.query(`CREATE TABLE IF NOT EXISTS committee_meeting_series (
@@ -557,6 +560,8 @@ async function migrate() {
     revoked_at timestamptz)`);
   // Names can't be hidden on "Who's going" (Eddie, Nov 15 2026): turn back on anyone who switched the old setting off.
   await pool.query(`UPDATE employees SET show_name=true WHERE NOT show_name`);
+  // Terms revision allowing employees to share event photos with family and friends (Dec 13 2026).
+  await require('../src/terms').migratePhotoSharing(pool);
   // Feature modules (tickets, raffles, rewards store...) create their own tables. See src/modules/index.js.
   await require('../src/modules').migrate(pool);
 }
