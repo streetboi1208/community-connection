@@ -815,26 +815,16 @@ r.delete('/board-seats/:id', async (req, res) => {
 
 // ---------- volunteer résumé ----------
 r.get('/resume', async (req, res) => {
-  const me = await one(
-    `SELECT e.first_name, e.last_name, e.title, e.hire_date, m.name AS market, b.name AS branch
-       FROM employees e JOIN markets m ON m.id=e.market_id LEFT JOIN branches b ON b.id=e.branch_id WHERE e.id=$1`, [req.user.id]);
-  const rate = Number(await setting('impact_rate', 34.99));
-  const years = await many(
-    `SELECT extract(year FROM date)::int AS year, round(sum(minutes)/60.0, 2)::float AS hours, count(*)::int AS entries,
-            round((sum(minutes) FILTER (WHERE otype='community'))/60.0, 2)::float AS community_hours
-       FROM hours WHERE employee_id=$1 AND status='approved' GROUP BY 1 ORDER BY 1 DESC`, [req.user.id]);
-  const activity = await many(
-    `SELECT h.date, round(h.minutes/60.0, 2)::float AS hours, COALESCE(o.title, h.org_name) AS what, COALESCE(n.name, h.org_name) AS org, h.otype
-       FROM hours h LEFT JOIN opportunities o ON o.id=h.opp_id LEFT JOIN nonprofits n ON n.id=o.nonprofit_id
-      WHERE h.employee_id=$1 AND h.status='approved' ORDER BY h.date DESC LIMIT 500`, [req.user.id]);
-  const orgs = await one(
-    `SELECT count(DISTINCT COALESCE(n.name, h.org_name))::int AS n FROM hours h LEFT JOIN opportunities o ON o.id=h.opp_id LEFT JOIN nonprofits n ON n.id=o.nonprofit_id
-      WHERE h.employee_id=$1 AND h.status='approved'`, [req.user.id]);
-  const seats = await many(
-    `SELECT org_name, title, is_current, start_date, end_date FROM board_seats WHERE employee_id=$1 AND status='approved' ORDER BY is_current DESC, start_date DESC`, [req.user.id]);
-  const total = years.reduce((a, y) => a + y.hours, 0);
-  const comm = years.reduce((a, y) => a + (y.community_hours || 0), 0);
-  res.json({ me, years, activity, seats, totals: { hours: Math.round(total * 100) / 100, events: activity.length, orgs: orgs.n, impact: Math.round(comm * rate), rate }, today: today() });
+  res.json(await require('../resume').resumeData(req.user.id));
+});
+// The polished one- to two-page PDF on CNB letterhead.
+r.get('/resume.pdf', async (req, res) => {
+  const R = require('../resume');
+  const d = await R.resumeData(req.user.id);
+  const pdf = await R.resumePdf(d);
+  const file = `CNB Volunteer Resume - ${d.me.first_name} ${d.me.last_name}.pdf`.replace(/[^\w .-]/g, '');
+  res.set('Cache-Control', 'no-store').type('application/pdf')
+    .set('Content-Disposition', `${req.query.download ? 'attachment' : 'inline'}; filename="${file}"`).send(pdf);
 });
 
 module.exports = r;
