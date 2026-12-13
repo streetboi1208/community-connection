@@ -68,6 +68,7 @@ function createApp() {
   app.use('/api/admin/601', require('./routes/the601'));
   const assistant = require('./routes/assistant');
   app.use('/api/admin/assistant', assistant.adm);
+  app.use('/api/admin/org', require('./routes/org'));
   app.use('/api/assistant', assistant.emp);
   const email = require('./routes/email');
   app.use('/api/admin/email', email.adm);

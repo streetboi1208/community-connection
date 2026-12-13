@@ -30,6 +30,13 @@ const DECLINED = [
 // Said after every DECLINED line, so people still know where to go.
 const DECLINED_NEXT = 'For customer or account questions, use your usual banking systems or ask your supervisor. For anything else, the Culture Committee can help.';
 
+// Questions about someone else's hours, rank or "who has the most" that this person may not see (Eddie, Dec 13 2026).
+const PRIVATE = [
+  "Nice try, but I keep everyone's hours as private as a vault after closing. I can tell you all about your own hours, points and rank, though.",
+  "My lips are sealed tighter than a signature card. Other people's hours stay with them. Want to hear how you're doing instead?",
+  "That's someone else's ledger, and I only open yours. Ask me about your own hours, points or rank anytime.",
+  "I don't kiss and tell, and I definitely don't volunteer and tell. I can share your own numbers and where you rank, without naming names."
+];
 // A different line each time where possible: pick from the list, skipping the last one used by this person.
 const last = new Map();
 function pick(list, key) {
@@ -39,6 +46,7 @@ function pick(list, key) {
   return list[i];
 }
 const notFound = who => pick(NOT_FOUND, 'n' + who);
+const privateLine = who => pick(PRIVATE, 'p' + who);
 const declined = who => pick(DECLINED, 'd' + who) + ' ' + DECLINED_NEXT;
 
-module.exports = { NOT_FOUND, DECLINED, DECLINED_NEXT, notFound, declined };
+module.exports = { PRIVATE, privateLine, NOT_FOUND, DECLINED, DECLINED_NEXT, notFound, declined };

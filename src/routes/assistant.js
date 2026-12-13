@@ -33,7 +33,7 @@ emp.post('/feedback/:id', async (req, res) => {
 const adm = express.Router();
 const review = A.requirePerm('assistant.review', 'settings.edit');
 const manage = A.requirePerm('settings.edit');
-const OUTCOMES = ['answered', 'not_found', 'declined', 'blocked', 'error', 'capped', 'busy'];
+const OUTCOMES = ['answered', 'not_found', 'declined', 'private', 'blocked', 'error', 'capped', 'busy'];
 
 adm.get('/', review, async (req, res) => {
   const c = await H.config();
@@ -50,7 +50,7 @@ adm.get('/', review, async (req, res) => {
      ORDER BY l.id DESC LIMIT 51 OFFSET $4`, [outcome, flagged, s, page * 50]);
   const counts = await one(`SELECT count(*)::int AS all,
       count(*) FILTER (WHERE outcome='not_found')::int AS not_found,
-      count(*) FILTER (WHERE outcome IN ('declined','blocked'))::int AS declined,
+      count(*) FILTER (WHERE outcome IN ('declined','blocked','private'))::int AS declined,
       count(*) FILTER (WHERE flagged)::int AS flagged,
       count(*) FILTER (WHERE helpful = false)::int AS unhelpful
     FROM assistant_log WHERE created_at > now() - interval '30 days'`);

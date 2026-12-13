@@ -51,6 +51,8 @@ const ALIASES = {
   hire_date: ['hire_date', 'start_date', 'date_of_hire', 'original_hire_date'],
   active: ['active', 'status', 'employment_status', 'is_active'],
   manager: ['manager', 'manager_name', 'supervisor', 'reports_to'],
+  manager_emp_no: ['manager_emp_no', 'manager_id', 'manager_employee_number', 'manager_number', 'supervisor_emp_no', 'supervisor_id', 'reports_to_id'],
+  parent_department: ['parent_department', 'division', 'department_group', 'parent_dept'],
   culture_committee: ['culture_committee', 'committee', 'culture_committee_member', 'culture'],
   previous_id: ['previous_id', 'old_id', 'galaxy_id', 'old_emp_no', 'previous_emp_no'],
   // history
@@ -156,7 +158,7 @@ const NOT_OFFICER = ['', 'none', 'n/a', 'na', 'no', 'non-officer', 'non officer'
 
 // ================= Roster =================
 const ROSTER_COLS = ['emp_no', 'first_name', 'last_name', 'name', 'work_email', 'market', 'branch', 'department', 'title', 'officer', 'officer_title', 'hire_date',
-  'active', 'manager', 'culture_committee', 'previous_id'];
+  'active', 'manager', 'manager_emp_no', 'parent_department', 'culture_committee', 'previous_id'];
 
 async function previewRoster(c, body) {
   const rows = readTable(body);
@@ -200,6 +202,8 @@ async function previewRoster(c, body) {
     const rec = {
       line, emp_no: empNo, first_name: first, last_name: last, work_email: email0,
       branch: branchName(g('branch')), department: g('department') || null, title: g('title') || null, manager: g('manager') || null,
+      manager_emp_no: at.manager_emp_no !== undefined ? (g('manager_emp_no').replace(/\.0$/, '') || null) : undefined,
+      parent_department: at.parent_department !== undefined ? (g('parent_department') || null) : undefined,
       officer: at.officer !== undefined ? yes(g('officer')) : at.officer_title !== undefined ? !!officerTitle : null,
       officer_title: at.officer_title !== undefined ? officerTitle : undefined,
       culture_committee: at.culture_committee !== undefined ? yes(g('culture_committee')) : null,
@@ -309,6 +313,26 @@ async function commitRoster(c, p, { deactivateMissing, actorId, fileName }) {
     await setOfficerTitle(id);
     counts[x.action === 'add' ? 'added' : x.action === 'link' ? 'linked' : 'updated']++;
     keep.push(id);
+  }
+  // Org chart: who reports to whom (manager employee number first, then the manager's name), and parent departments.
+  const orgTouched = p.recs.filter(x => x.manager || x.manager_emp_no);
+  if (orgTouched.length) {
+    const byNo = new Map((await c.query('SELECT id, emp_no FROM employees')).rows.map(e => [e.emp_no, e.id]));
+    for (const a of (await c.query('SELECT alias, employee_id FROM emp_aliases')).rows) if (!byNo.has(a.alias)) byNo.set(a.alias, a.employee_id);
+    for (const x of orgTouched) {
+      const me = byNo.get(x.emp_no);
+      const mid = x.manager_emp_no ? byNo.get(x.manager_emp_no) : null;
+      if (me) await c.query('UPDATE employees SET manager_id=$2 WHERE id=$1', [me, mid && mid !== me ? mid : null]);
+    }
+    await require('./routes/org').linkManagersByName(c);
+    counts.managersLinked = (await c.query('SELECT count(*)::int AS n FROM employees WHERE id = ANY($1::int[]) AND manager_id IS NOT NULL', [keep])).rows[0].n;
+  }
+  for (const x of p.recs.filter(r => r.department && r.parent_department && r.parent_department.toLowerCase() !== r.department.toLowerCase())) {
+    const par = (await c.query('INSERT INTO departments (name) VALUES ($1) ON CONFLICT (name) DO UPDATE SET name=EXCLUDED.name RETURNING id', [x.parent_department])).rows[0].id;
+    // Skip anything that would make a loop.
+    await c.query(`UPDATE departments d SET parent_id=$2 WHERE d.name=$1 AND d.id <> $2 AND NOT EXISTS (
+        WITH RECURSIVE up(id) AS (SELECT $2::int UNION SELECT p.parent_id FROM departments p JOIN up ON p.id=up.id WHERE p.parent_id IS NOT NULL)
+        SELECT 1 FROM up WHERE up.id = d.id)`, [x.department, par]);
   }
   if (deactivateMissing) {
     // Full roster: anyone active who isn't in the file is marked inactive (never deleted; their hours keep counting).
@@ -599,9 +623,9 @@ async function undoBatch(c, id, actorId) {
 const TEMPLATES = {
   roster: {
     file: 'employee-roster-template.csv',
-    head: ['emp_no', 'first_name', 'last_name', 'work_email', 'market', 'branch', 'department', 'title', 'officer', 'hire_date', 'active', 'manager', 'culture_committee', 'previous_id'],
-    rows: [['10234', 'Jane', 'Example', 'jane.example@cnbtx.com', 'Permian Basin', 'Midland HQ', 'Lending', 'AVP', 'yes', '2019-04-15', 'yes', 'Pat Manager', 'no', ''],
-      ['10567', 'Sam', 'Sample', '', 'Lubbock', 'Lubbock HQ', 'Branch Ops', 'Personal Banker', 'no', '6/1/2023', 'yes', '', 'yes', 'G-V052']]
+    head: ['emp_no', 'first_name', 'last_name', 'work_email', 'market', 'branch', 'department', 'title', 'officer', 'hire_date', 'active', 'manager', 'manager_emp_no', 'parent_department', 'culture_committee', 'previous_id'],
+    rows: [['10234', 'Jane', 'Example', 'jane.example@cnbtx.com', 'Permian Basin', 'Midland HQ', 'Lending', 'AVP', 'yes', '2019-04-15', 'yes', 'Pat Manager', '10001', 'Lending Division', 'no', ''],
+      ['10567', 'Sam', 'Sample', '', 'Lubbock', 'Lubbock HQ', 'Branch Ops', 'Personal Banker', 'no', '6/1/2023', 'yes', 'Jane Example', '10234', 'Retail Banking', 'yes', 'G-V052']]
   },
   history: {
     file: 'volunteer-history-template.csv',

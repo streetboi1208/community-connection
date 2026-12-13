@@ -342,6 +342,10 @@ async function migrate() {
   await pool.query(`INSERT INTO markets (name) VALUES ('Permian Basin'),('Lubbock'),('Dallas') ON CONFLICT DO NOTHING`);
   await pool.query(`INSERT INTO settings (key, value) VALUES ('impact_rate', '34.99') ON CONFLICT DO NOTHING`);
   await pool.query(`INSERT INTO settings (key, value) VALUES ('helpdesk_email', '"ticket@cnbtx.com"') ON CONFLICT DO NOTHING`);
+  // Who can see whose details (Eddie, Dec 13 2026): department hierarchy and manager links. See src/scope.js.
+  await pool.query(`ALTER TABLE departments ADD COLUMN IF NOT EXISTS parent_id int REFERENCES departments(id) ON DELETE SET NULL`);
+  await pool.query(`ALTER TABLE employees ADD COLUMN IF NOT EXISTS manager_id int REFERENCES employees(id) ON DELETE SET NULL`);
+  await pool.query(`CREATE INDEX IF NOT EXISTS employees_manager_idx ON employees(manager_id)`);
   // Chat helper (Eddie, Dec 12 2026): every question is logged for admin review. See src/assistant.js.
   await pool.query(`CREATE TABLE IF NOT EXISTS assistant_log (
     id serial PRIMARY KEY,
@@ -362,6 +366,8 @@ async function migrate() {
     reviewed_by int REFERENCES employees(id),
     reviewed_at timestamptz,
     created_at timestamptz NOT NULL DEFAULT now())`);
+  await pool.query(`ALTER TABLE assistant_log DROP CONSTRAINT IF EXISTS assistant_log_outcome_check`);
+  await pool.query(`ALTER TABLE assistant_log ADD CONSTRAINT assistant_log_outcome_check CHECK (outcome IN ('answered','not_found','declined','private','blocked','error','capped','busy'))`);
   await pool.query(`CREATE INDEX IF NOT EXISTS assistant_log_emp_idx ON assistant_log(employee_id, created_at)`);
   await pool.query(`CREATE INDEX IF NOT EXISTS assistant_log_created_idx ON assistant_log(created_at)`);
   await pool.query(`INSERT INTO settings (key, value) VALUES ('assistant_enabled', 'true'), ('assistant_name', '"Ledger"'), ('assistant_cap', '20'), ('assistant_model', '"claude-haiku-5-5"') ON CONFLICT DO NOTHING`);

@@ -291,7 +291,7 @@ r.get('/people/:id', A.requirePerm('people.view', 'accounts.reset'), async (req,
   }
   const e = await one(
     `SELECT e.id, e.emp_no, e.first_name, e.last_name, e.username, e.roles, e.active, e.officer, e.title, e.hire_date,
-            e.market_id, e.branch_id, e.department_id, e.manager_name, e.info_confirmed_at, e.shirt_size, e.must_change, e.locked_until,
+            e.market_id, e.branch_id, e.department_id, e.manager_name, e.manager_id, (SELECT mm.first_name || ' ' || mm.last_name FROM employees mm WHERE mm.id=e.manager_id) AS manager_link, e.info_confirmed_at, e.shirt_size, e.must_change, e.locked_until,
             (e.pass_hash IS NOT NULL) AS has_account, (e.totp_enabled_at IS NOT NULL) AS mfa_enrolled,
             CASE WHEN $2 THEN e.phone END AS phone, CASE WHEN $2 THEN e.personal_email END AS personal_email,
             CASE WHEN $2 THEN e.work_email END AS work_email, e.executive, e.officer_title
@@ -340,6 +340,15 @@ r.patch('/people/:id', A.requirePerm('people.edit'), async (req, res) => {
   if (b.title !== undefined) set.title = str(b.title, 'Title', { max: 80, required: false });
   if (b.manager_name !== undefined) set.manager_name = str(b.manager_name, 'Manager', { max: 120, required: false }) || null;
   if (b.officer !== undefined) set.officer = bool(b.officer);
+  if (b.manager_id !== undefined) {
+    const mid = b.manager_id ? int(b.manager_id, 'Manager', { min: 1 }) : null;
+    if (mid === e.id) throw new Bad('Someone can\'t be their own manager.');
+    if (mid) {
+      if (!(await one('SELECT 1 FROM employees WHERE id=$1', [mid]))) throw new Bad('Manager not found.');
+      if ((await require('../scope').reportsOf(e.id)).includes(mid)) throw new Bad('That person already reports to this employee.');
+    }
+    set.manager_id = mid;
+  }
   if (b.executive !== undefined) {
     if (!isAdmin) throw new Bad('Only Administrators can mark someone as an executive.', 403);
     set.executive = bool(b.executive);

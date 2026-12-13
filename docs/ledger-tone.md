@@ -27,6 +27,15 @@ Each is followed by: *For customer or account questions, use your usual banking 
 - I'm going to politely pass. Even my passwords have to be 14 characters; I'm not taking chances.
 - That's outside what I'm cleared for. My clearance level is roughly "knows where the volunteer sign-up is."
 
+## When someone asks about another employee (exact lines)
+
+Used when a person asks about someone they aren't allowed to see. Everyone can ask about their own hours, points and rank, and last year's top 10. Managers, officers, Culture Committee members (own department, not other members), administrators and executives see more, set on Departments and managers.
+
+- Nice try, but I keep everyone's hours as private as a vault after closing. I can tell you all about your own hours, points and rank, though.
+- My lips are sealed tighter than a signature card. Other people's hours stay with them. Want to hear how you're doing instead?
+- That's someone else's ledger, and I only open yours. Ask me about your own hours, points or rank anytime.
+- I don't kiss and tell, and I definitely don't volunteer and tell. I can share your own numbers and where you rank, without naming names.
+
 ## Not joked about
 - Questions that include phone numbers, emails or account numbers get the plain privacy message, no joke.
 - Interest rates get a plain "I can't share rates here" message.
