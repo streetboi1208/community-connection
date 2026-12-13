@@ -181,6 +181,19 @@
     av.href = '#/more';
   }
 
+  // Feature modules: routes, live links that replace preview links, and admin tools.
+  const MODS = () => window.CC_MODS || [];
+  const modRoutes = () => MODS().flatMap(m => m.routes || []);
+  // The live screen for a preview view key ('events', 'rewards'...), or null while it's still preview-only.
+  const live = v => { for (const m of MODS()) { const f = m.links && m.links[v]; const h = f && f(); if (h) return h; } return null; };
+  const modTools = () => MODS().flatMap(m => (m.tools ? m.tools() : []));
+  // Home cards from modules (live raffle, next ticketed event...), filled in after Home paints so Home never waits on them.
+  async function modHome() {
+    const slot = $('#modHome'); if (!slot) return;
+    const parts = await Promise.all(MODS().filter(m => m.home).map(m => m.home().catch(() => '')));
+    if (slot.isConnected) { slot.innerHTML = parts.join(''); MODS().forEach(m => m.wireHome && m.wireHome(slot)); }
+  }
+
   // ---------- router ----------
   const routes = [
     [/^#\/login$/, vLogin], [/^#\/password$/, vPassword], [/^#\/2step$/, vTwoStep],
@@ -203,6 +216,7 @@
         const r = await get('/me');
         if (!r.user) return go('#/login');
         S.me = r.user; S.perms = r.perms; S.dash = !!r.dash; S.checkin = r.checkin || null; S.hub = !!r.hub; S.asst = r.assistant || null; S.terms = r.terms || null;
+        if (!S.me.must_change && !S.terms) { const mm = await get('/mods').catch(() => ({ perms: [] })); S.perms = S.perms.concat(mm.perms || []); }
       }
       if (S.me && S.me.must_change && hash !== '#/password') return go('#/password');
       // Terms and disclosures come right after the password: nothing else opens until they're accepted.
@@ -215,7 +229,7 @@
       if (S.admin && !hasAdmin()) return go('#/');
       if (hash.startsWith('#/admin/approvals')) S.sum = null; // refresh the waiting count
       paintChrome(hash);
-      const m = routes.find(([re]) => re.test(hash));
+      const m = routes.concat(modRoutes()).find(([re]) => re.test(hash));
       if (!m) return go('#/');
       main.innerHTML = '<p class="muted">Loading…</p>';
       await m[1](...hash.match(m[0]).slice(1));
@@ -396,11 +410,13 @@
           <span class="xmeta">${I.clock}${fmtT(nx.start_time)}${nx.end_time ? ' to ' + fmtT(nx.end_time) : ''}</span><span class="xmeta">${I.pin}${esc(nx.location)}</span>
           <span class="xtags"><span class="xchip n">${I.check}You're signed up</span></span></div></a></section>` : ''}
       ${h.committeeMeeting ? `<section class="xsec"><div class="xsh"><h2>Next committee meeting</h2><a href="#/committee">All meetings</a></div>${meetingTicket(h.committeeMeeting, h.committeeMeeting.time_confirmed, '#/committee')}</section>` : ''}
+      <div id="modHome"></div>
       ${g ? `<section class="xsec"><div class="xsh"><h2>Game of the week</h2><a href="#/play">All games</a></div>${gameStrip(g)}${dailyLine(g)}</section>` : ''}
       <section class="xsec"><div class="xsh"><h2>Explore</h2><a href="#/more">See everything</a></div>
-        <div class="xgrid4">${EXPLORE.map(([v, l, icn]) => `<a href="${v === 'gallery' ? '#/gallery' : '/preview?view=' + v}">${I[icn]}<span>${l}</span></a>`).join('')}</div>
-        <p class="xnote">Photos are live. Events, Training and Rewards open the preview: sample data, nothing is saved.</p></section>`;
+        <div class="xgrid4">${EXPLORE.map(([v, l, icn]) => `<a href="${v === 'gallery' ? '#/gallery' : live(v) || '/preview?view=' + v}">${I[icn]}<span>${l}</span></a>`).join('')}</div>
+        ${exploreNote()}</section>`;
     wirePushCard();
+    modHome();
   }
   // Executives: all of CNB with each market broken out.
   function marketBreakdown(h) {
@@ -461,6 +477,12 @@
     const doneN = g.daily.filter(d => d.today != null).length;
     const next = g.daily.find(d => d.today == null);
     return `<a class="mrow xdaily" href="${next ? '#/play/' + next.key : '#/play'}">${gameArt(next ? next.key : g.daily[0].key)}<span class="grow"><b>Today's puzzles</b><small>${doneN === g.daily.length ? 'All done for today. New puzzles tomorrow.' : `${doneN} of ${g.daily.length} done${next ? `. Up next: ${esc(next.title)}` : ''}`}</small></span>${I.right}</a>`;
+  }
+  function exploreNote() {
+    const pv = EXPLORE.filter(([v]) => v !== 'gallery' && !live(v)).map(x => x[1]);
+    if (!pv.length) return '';
+    const list = pv.length === 1 ? pv[0] : pv.slice(0, -1).join(', ') + ' and ' + pv[pv.length - 1];
+    return `<p class="xnote">${list} ${pv.length === 1 ? 'opens' : 'open'} the preview: sample data, nothing is saved.</p>`;
   }
   const EXPLORE = [['events', 'Events', 'ticket'], ['training', 'Training', 'book'], ['rewards', 'Rewards', 'gift'], ['gallery', 'Photos', 'camera']];
   function gameStrip(g) {
@@ -838,7 +860,7 @@
       <section class="xsec"><div class="xsh"><h2>Points history</h2><span class="muted">${r.lines.length} entr${r.lines.length === 1 ? 'y' : 'ies'}</span></div>
         ${r.lines.length ? `<div class="xlist" id="plist">${r.lines.slice(0, LIMIT).map(ptsLine).join('')}</div>${r.lines.length > LIMIT ? `<button class="btn ghost" id="pall">Show all ${r.lines.length}</button>` : ''}`
         : `<div class="xlist"><a href="#/volunteer">${ic('heart')}<span class="xtx"><b>No points yet in ${r.year}</b><small>Volunteer or come to a CNB event to start earning</small></span>${chev()}</a></div>`}</section>
-      <p class="xnote">Spending points in the Rewards store is coming soon.</p>`;
+      ${live('rewards') ? `<div class="xlist"><a href="${live('rewards')}">${ic('gift')}<span class="xtx"><b>Rewards store</b><small>Spend your points on gift cards and employee-only CNB gear</small></span>${chev()}</a></div>` : '<p class="xnote">Spending points in the Rewards store is coming soon.</p>'}`;
     main.querySelectorAll('[data-y]').forEach(b => b.addEventListener('click', () => { sessionStorage.setItem('cc_pyear', b.dataset.y); vPoints(); }));
     if ($('#pall')) $('#pall').addEventListener('click', e => { $('#plist').innerHTML = r.lines.map(ptsLine).join(''); e.target.remove(); });
   }
@@ -911,7 +933,7 @@
           <p class="err" id="sErr" hidden style="grid-column:1/-1"></p>
           <div class="btnrow" style="grid-column:1/-1"><button class="btn red" type="submit">Save usual meeting</button>${s.time_confirmed ? '' : '<span class="muted">Saving confirms the time for everyone.</span>'}</div>
         </form>${s.updated_by ? `<p class="muted" style="margin:8px 0 0;font-size:.82rem">Last changed by ${esc(s.updated_by)}.</p>` : ''}</details></div></section>` : '')
-      + `<section class="xsec"><div class="xlist"><a href="/preview?view=cc">${ic('people')}<span class="xtx"><b>Culture Committee hub</b><small>Agenda, ideas, minutes, budgets and more</small></span><span class="xtag">Preview</span>${chev()}</a></div></section></div>`;
+      + `<section class="xsec"><div class="xlist"><a href="${live('cc') || '/preview?view=cc'}">${ic('people')}<span class="xtx"><b>Culture Committee hub</b><small>Agenda, ideas, minutes, budgets and more</small></span>${live('cc') ? '' : '<span class="xtag">Preview</span>'}${chev()}</a></div></section></div>`;
     if (!d.canManage) return;
     const byDate = Object.fromEntries(d.meetings.map(m => [m.series_date, m]));
     $('#cmP').addEventListener('click', async e => {
@@ -969,7 +991,7 @@
   function vMore() {
     const row = ([href, label, , icn, tag]) => `<a href="${href}">${ic(icn)}<span class="xtx"><b>${esc(label)}</b></span>${tag ? `<span class="xtag">${tag}</span>` : ''}${chev()}</a>`;
     const group = (title, rows) => rows.length ? `<section class="xsec"><div class="xgrp">${title}</div><div class="xlist">${rows.map(row).join('')}</div></section>` : '';
-    const pv = (v, l, sub, icn, admin) => [`/preview?view=${v}${admin ? '&admin=1' : ''}`, l, sub, icn, 'Preview'];
+    const pv = (v, l, sub, icn, admin) => (live(v) ? [live(v), l, sub, icn] : [`/preview?view=${v}${admin ? '&admin=1' : ''}`, l, sub, icn, 'Preview']);
     const av = S.me.has_photo ? `<img class="avimg" alt="" src="/api/people/${S.me.id}/photo">` : esc((S.me.first_name[0] + S.me.last_name[0]).toUpperCase());
     const tiles = [
       hasAdmin() ? `<a class="nv" href="#/admin">${I.grid}Your tools${waitingTotal() ? ` <span class="xbdg" style="position:static;margin-left:auto">${waitingTotal()}</span>` : ''}</a>` : '',
@@ -1415,7 +1437,7 @@
       ['settings.edit', '#/admin/terms', 'doc', 'Terms and disclosures'],
       ['settings.edit', '#/admin/settings', 'gear', 'Settings and audit log'],
       ['security.view', '#/admin/security', 'lock', 'Security and contact list']
-    ].filter(t => can(t[0]) && !seen.has(t[3]) && seen.add(t[3]));
+    ].concat(modTools()).filter(t => can(t[0]) && !seen.has(t[3]) && seen.add(t[3]));
   }
   const NEED = [['hours', 'Hours to approve'], ['profiles', 'Profile changes'], ['seats', 'Board seats'], ['terms', 'Declined terms'], ['content', 'Content to review', '#/admin/content']];
   const waitingTotal = () => (S.sum ? NEED.reduce((a, [k]) => a + (S.sum[k] || 0), 0) : 0);
@@ -1435,7 +1457,7 @@
     const t = myTools();
     const first = t[0] && t[0][0] === 'opps.create' ? t.shift() : null;
     const scope = roles().includes('mkta') && !roles().includes('admin') ? ` You manage ${esc(S.me.market)}.` : '';
-    const pv = (v, l, icn) => `<a href="/preview?view=${v}&admin=1">${ic(icn)}<span class="xtx"><b>${l}</b></span>${chev()}</a>`;
+    const pv = (v, l, icn) => (live(v) ? '' : `<a href="/preview?view=${v}&admin=1">${ic(icn)}<span class="xtx"><b>${l}</b></span>${chev()}</a>`);
     main.innerHTML = band(`<h1>Your tools</h1><p>${roles().map(r => ROLE[r]).join(', ')}.${scope}</p>
         ${sum.month ? `<div class="xstrip"><div><b>${n1(sum.month.hours)}</b><small>hours in ${new Date().toLocaleDateString('en-US', { month: 'long' })}</small></div><div><b>${sum.month.volunteers}</b><small>volunteers this month</small></div><div><b>${sum.participation}%</b><small>participation in ${S.meta.today.slice(0, 4)}</small></div></div>` : ''}`)
       + (NEED.some(([k]) => sum[k] != null) ? `<section class="xsec"><div class="xsh"><h2>Waiting on you</h2></div>${needTiles(sum)}</section>` : '')
@@ -2892,6 +2914,11 @@
     }));
   }
 
+  // ---------- feature modules ----------
+  // Live features that grew out of the preview (tickets, raffles, rewards store...) are in public/mods/*.js, served as /mods.js.
+  // They register routes, links and tools on window.CC_MODS and use these shared helpers.
+  window.CC = { S, I, $, main, esc, can, roles, hasAdmin, api, get, go, toast, ask, trapFocus, formData, showErr, download, band, ic, chev, stub,
+    fmtDate, fmtT, n1, n2, money, compact, d8, tbl, route };
   // ---------- start ----------
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
   route();
