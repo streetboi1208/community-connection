@@ -185,7 +185,7 @@
   const routes = [
     [/^#\/login$/, vLogin], [/^#\/password$/, vPassword], [/^#\/2step$/, vTwoStep],
     [/^#\/?$/, vHome], [/^#\/volunteer$/, vVolunteer], [/^#\/opp\/(\d+)$/, vOpp], [/^#\/activity$/, vActivity],
-    [/^#\/log$/, vLog], [/^#\/log\/board(?:\/(\d+))?$/, vLogBoard], [/^#\/terms$/, vTerms], [/^#\/gallery$/, vGallery], [/^#\/gallery\/([a-z0-9-]+)$/, vGalleryAlbum],
+    [/^#\/log$/, vLog], [/^#\/log\/board(?:\/(\d+))?$/, vLogBoard], [/^#\/terms$/, vTerms], [/^#\/gallery$/, vGallery], [/^#\/dashboard$/, vDashboard], [/^#\/gallery\/([a-z0-9-]+)$/, vGalleryAlbum],
     [/^#\/admin\/terms$/, vAdminTerms], [/^#\/admin\/push$/, vAdminPush], [/^#\/profile$/, vProfile], [/^#\/resume$/, vResume], [/^#\/points$/, vPoints],
     [/^#\/play$/, vPlay], [/^#\/play\/([a-z]+)$/, vGame], [/^#\/more$/, vMore], [/^#\/admin\/more$/, () => go('#/more')],
     [/^#\/admin$/, vAdminHome], [/^#\/admin\/opps$/, vAdminOpps], [/^#\/admin\/opp\/(new|\d+)$/, vAdminOppEdit],
@@ -202,7 +202,7 @@
       if (!S.me && hash !== '#/login') {
         const r = await get('/me');
         if (!r.user) return go('#/login');
-        S.me = r.user; S.perms = r.perms; S.checkin = r.checkin || null; S.hub = !!r.hub; S.asst = r.assistant || null; S.terms = r.terms || null;
+        S.me = r.user; S.perms = r.perms; S.dash = !!r.dash; S.checkin = r.checkin || null; S.hub = !!r.hub; S.asst = r.assistant || null; S.terms = r.terms || null;
       }
       if (S.me && S.me.must_change && hash !== '#/password') return go('#/password');
       // Terms and disclosures come right after the password: nothing else opens until they're accepted.
@@ -976,7 +976,8 @@
       S.hub ? `<a href="/hub/">${I.chart}Team Hub</a>` : ''  // Only people with Team Hub access see this; the server checks again.
     ].join('');
     const inst = canInstall() ? `<div class="xlist"><button data-install>${ic('download')}<span class="xtx"><b>Install the app</b><small>Add Community Connection to your home screen</small></span>${chev()}</button></div>` : '';
-    const body = group('Volunteer', [['#/volunteer', 'Find opportunities', '', 'heart'], ['#/log', 'Log outside volunteering', '', 'plus'], ['#/activity', 'My activity', '', 'cal'], ['#/resume', 'Volunteer résumé', '', 'doc']])
+    const body = (S.dash ? group('Reports', [['#/dashboard', 'Dashboard and TV mode', '', 'chart']]) : '')
+      + group('Volunteer', [['#/volunteer', 'Find opportunities', '', 'heart'], ['#/log', 'Log outside volunteering', '', 'plus'], ['#/activity', 'My activity', '', 'cal'], ['#/resume', 'Volunteer résumé', '', 'doc']])
       + group('Play and learn', [['#/play', 'Games', '', 'game'], ['#/points', 'My points', '', 'star'], pv('training', 'Training', '', 'book'), pv('rewards', 'Rewards store', '', 'gift'), pv('leaders', 'Leaderboard and badges', '', 'trophy')])
       + (S.asst ? group('Help', [['#/ask', `Ask ${S.asst.name}`, '', 'chat', 'AI assistant']]) : '')
       + group('Community', [pv('events', 'Events and tickets', '', 'ticket'), ['#/gallery', 'Photo gallery', '', 'camera'],
@@ -988,6 +989,11 @@
         <button class="xred" id="mOut">${ic('out')}<span class="xtx"><b>Sign out</b></span></button></div></section>
       <p class="xnote">"Preview" items open the full preview: sample data, nothing is saved.</p>`;
     $('#mOut').addEventListener('click', signOut);
+  }
+  // Dashboard and TV mode (public/dash.js). Administrators, Compliance, Market admins and executives.
+  function vDashboard() {
+    if (!S.dash) return go('#/');
+    window.CCDash.view(main, { get, api, esc, toast, fmtDate, fmtT, n1, can, ask });
   }
   async function signOut() { await api('POST', '/logout').catch(() => {}); S.me = null; S.meta = null; S.sum = null; S.checkinShown = false; S.asst = null; S.chat = null; go('#/login'); }
 
@@ -1396,6 +1402,7 @@
       ['content.manage', '#/admin/content', 'book', 'Content library'],
       ['content.review', '#/admin/content', 'book', 'Content library'],
       ['the601.view', '#/admin/601', 'org', 'The 601'],
+      ['reports.hours', '#/dashboard', 'chart', 'Dashboard and TV mode'],
       ['reports.hours', '#/admin/reports', 'chart', 'Reports'],
       ['reports.hours', '#/admin/reports/build', 'doc', 'Report builder'],
       ['texts.send', '#/admin/texting', 'bell', 'Text messages'],
@@ -1434,8 +1441,8 @@
       + (NEED.some(([k]) => sum[k] != null) ? `<section class="xsec"><div class="xsh"><h2>Waiting on you</h2></div>${needTiles(sum)}</section>` : '')
       + (first ? `<a class="btn red xwide" href="${first[1]}">${I.plus}${first[3]}</a>` : '')
       + `<div class="xtools">${t.map(x => `<a href="${x[1]}">${I[x[2]]}${x[3]}</a>`).join('')}</div>`
-      + (roles().includes('admin') ? `<section class="xsec"><div class="xlist"><details><summary><span class="xtx"><b>Coming next</b><small>Dashboard, tickets, raffles, store, training and more</small></span><span class="xtag">Preview</span>${chev()}</summary>
-          ${pv('dash', 'Dashboard and TV mode', 'chart')}${pv('tickets', 'Ticketed events', 'ticket')}${pv('raffle', 'Raffles and live drawing', 'gift')}${pv('storeadmin', 'Rewards store back office', 'gift')}
+      + (roles().includes('admin') ? `<section class="xsec"><div class="xlist"><details><summary><span class="xtx"><b>Coming next</b><small>Tickets, raffles, store, training and more</small></span><span class="xtag">Preview</span>${chev()}</summary>
+          ${pv('tickets', 'Ticketed events', 'ticket')}${pv('raffle', 'Raffles and live drawing', 'gift')}${pv('storeadmin', 'Rewards store back office', 'gift')}
           ${pv('tradmin', 'Training admin', 'book')}${pv('gadmin', 'Games admin', 'game')}${pv('galadmin', 'Photo approvals', 'camera')}${pv('swagadmin', 'Swag back office', 'shirt')}
           ${pv('donations', 'Donations', 'heart')}${pv('cc', 'Culture Committee hub', 'people')}${pv('notify', 'Notifications', 'bell')}${pv('roles', 'Roles and access', 'lock')}</details></div>
           <p class="xnote">Preview screens use sample data and save nothing.</p></section>` : '');
