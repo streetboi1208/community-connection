@@ -10,7 +10,7 @@ const SOLO = [
   { key: 'stack', title: 'Sky High', blurb: 'Drop each block right on top. Miss the edge and the tower shrinks.', minutes: 2, max: 100 },
   { key: 'wordhunt', title: 'Word Hunt', blurb: 'Find six hidden words. New theme every time you play.', minutes: 3, max: 100 },
   { key: 'quiz', title: 'Community Quiz', blurb: 'Five quick questions on money smarts and giving back.', minutes: 2, max: 100 },
-  { key: 'match', title: 'Memory Match', blurb: 'Flip cards and find all eight pairs in as few moves as you can.', minutes: 3, max: 100 },
+  { key: 'match', title: 'Photo Match', blurb: 'Flip cards to find eight matching pairs of photos from CNB events, in as few moves as you can.', minutes: 3, max: 100 },
   { key: 'scramble', title: 'Word Scramble', blurb: 'Unscramble five words from banking and volunteering.', minutes: 2, max: 100 }
 ];
 // In the full preview (sample data) until they're wired to the live app.
