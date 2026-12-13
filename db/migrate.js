@@ -555,6 +555,8 @@ async function migrate() {
     ip text,
     user_agent text,
     revoked_at timestamptz)`);
+  // Names can't be hidden on "Who's going" (Eddie, Nov 15 2026): turn back on anyone who switched the old setting off.
+  await pool.query(`UPDATE employees SET show_name=true WHERE NOT show_name`);
   // Feature modules (tickets, raffles, rewards store...) create their own tables. See src/modules/index.js.
   await require('../src/modules').migrate(pool);
 }

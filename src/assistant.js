@@ -158,7 +158,7 @@ async function rankAndLeaders(user, year) {
            WHERE h.status='approved' AND h.date BETWEEN $2::date AND $3::date AND e.active GROUP BY e.id HAVING sum(h.minutes) > 0)
          SELECT (SELECT count(*)::int FROM t) AS of, (SELECT count(*)::int + 1 FROM t WHERE m > (SELECT m FROM t WHERE id=$1)) AS pos,
                 EXISTS (SELECT 1 FROM t WHERE id=$1) AS has`, [user.id, `${year}-01-01`, `${year}-12-31`]),
-    many(`SELECT CASE WHEN e.show_name THEN e.first_name || ' ' || e.last_name ELSE 'A CNB teammate (name hidden)' END AS name,
+    many(`SELECT e.first_name || ' ' || e.last_name AS name,
             round(sum(h.minutes)/60.0, 2)::float AS hours
        FROM hours h JOIN employees e ON e.id=h.employee_id
       WHERE h.status='approved' AND h.date BETWEEN $1::date AND $2::date GROUP BY e.id ORDER BY sum(h.minutes) DESC LIMIT 10`, [`${ly}-01-01`, `${ly}-12-31`])

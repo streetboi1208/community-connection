@@ -28,7 +28,7 @@ r.get('/me', async (req, res) => {
   const p = await one(
     `SELECT e.id, e.first_name, e.last_name, e.username, e.roles, e.market_id, m.name AS market, b.name AS branch,
             d.name AS department, e.branch_id, e.department_id, e.emp_no, e.manager_name, e.info_confirmed_at,
-            e.title, e.officer, e.culture_committee, e.phone, e.personal_email, e.text_consent_at, e.shirt_size, e.show_name, e.must_change,
+            e.title, e.officer, e.culture_committee, e.phone, e.personal_email, e.text_consent_at, e.shirt_size, e.must_change,
             EXISTS (SELECT 1 FROM profile_photos pp WHERE pp.employee_id=e.id) AS has_photo
        FROM employees e JOIN markets m ON m.id=e.market_id
        LEFT JOIN branches b ON b.id=e.branch_id LEFT JOIN departments d ON d.id=e.department_id
@@ -269,7 +269,7 @@ r.patch('/me', async (req, res) => {
     set.personal_email = null;
   }
   if (b.shirt_size !== undefined) set.shirt_size = b.shirt_size ? oneOf(b.shirt_size, 'Shirt size', SIZES) : null;
-  if (b.show_name !== undefined) set.show_name = bool(b.show_name);
+  // Names always show on "Who's going" (Eddie, Nov 15 2026): there is no hide-my-name setting, so show_name is ignored.
   // Phone numbers are stored encrypted, so compare and validate the plain numbers.
   const curPhone = pii.decrypt(cur.phone);
   const finalPhone = b.phone !== undefined ? (str(b.phone, 'Phone', { max: 20, required: false })) : curPhone;
@@ -435,11 +435,11 @@ r.get('/opps/:id', async (req, res) => {
             (SELECT id FROM waitlist WHERE shift_id=s.id AND employee_id=$2) AS my_wait,
             (SELECT count(*)::int FROM waitlist w2 WHERE w2.shift_id=s.id AND w2.created_at <= (SELECT created_at FROM waitlist WHERE shift_id=s.id AND employee_id=$2)) AS my_place
        FROM shifts s WHERE s.opp_id=$1 AND s.date >= $3::date ORDER BY s.date, s.start_time`, [id, req.user.id, today()]);
-  // Who's going: only people who allow their name to show.
+  // Who's going: everyone signed up (names can't be hidden, Eddie Nov 15 2026).
   const going = await many(
     `SELECT DISTINCT e.first_name, left(e.last_name,1) AS li
        FROM signups su JOIN shifts s ON s.id=su.shift_id JOIN employees e ON e.id=su.employee_id
-      WHERE s.opp_id=$1 AND s.date >= $2::date AND e.show_name ORDER BY 1 LIMIT 40`, [id, today()]);
+      WHERE s.opp_id=$1 AND s.date >= $2::date ORDER BY 1 LIMIT 40`, [id, today()]);
   res.json({ opp: o, shifts, going });
 });
 
@@ -650,8 +650,8 @@ r.get('/games', async (req, res) => {
   const featured = G.featuredFor(week, await setting('featured_game', 'auto'));
   const [mine, board, todays, solved] = await Promise.all([
     many(`SELECT game, max(score)::int AS best, count(*)::int AS plays FROM game_plays WHERE employee_id=$1 AND week=$2 GROUP BY game`, [req.user.id, week]),
-    // Top 5 this week on the featured game. People who hid their name show as "A CNB teammate".
-    many(`SELECT CASE WHEN e.show_name THEN e.first_name || ' ' || left(e.last_name, 1) || '.' ELSE 'A CNB teammate' END AS name,
+    // Top 5 this week on the featured game.
+    many(`SELECT e.first_name || ' ' || left(e.last_name, 1) || '.' AS name,
                  e.id = $3 AS me, max(p.score)::int AS score
             FROM game_plays p JOIN employees e ON e.id=p.employee_id
            WHERE p.week=$1 AND p.game=$2 GROUP BY e.id ORDER BY score DESC, min(p.played_at) LIMIT 5`, [week, featured, req.user.id]),
