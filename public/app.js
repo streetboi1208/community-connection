@@ -1344,7 +1344,7 @@
     const r = await get('/resume');
     const m = r.me, t = r.totals;
     main.innerHTML = `<div class="noprint"><a class="back" href="#/activity">${I.left}My activity</a></div>
-      <article class="panel resume"><div class="btnrow noprint" style="justify-content:flex-end"><button class="btn red" id="rpr" type="button">Print or save as PDF</button></div>
+      <article class="panel resume"><div class="btnrow noprint" style="justify-content:flex-end;align-items:center;gap:10px"><small class="muted" style="flex:1;min-width:200px">Your résumé as a one- to two-page PDF on CNB letterhead, with your hours, where you serve, board seats and milestones.</small><a class="btn red" href="/api/resume.pdf" target="_blank" rel="noopener">${I.doc || ''}Open PDF résumé</a><a class="btn ghost" href="/api/resume.pdf?download=1">Download</a><button class="btn ghost" id="rpr" type="button">Print this page</button></div>
         <div class="eyebrow">Volunteer résumé · Community National Bank</div><h1>${esc(m.first_name + ' ' + m.last_name)}</h1>
         <p class="muted" style="margin:0">${[m.title, m.branch, m.market].filter(Boolean).map(esc).join(' · ')}</p>
         <div class="kpis"><div class="kpi"><b>${n1(t.hours)}</b><span>Volunteer hours</span></div><div class="kpi"><b>${t.events}</b><span>Activities</span></div>
