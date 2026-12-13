@@ -24,13 +24,20 @@
   const ttime = t => C().fmtT(t.start) + (t.end ? ' to ' + C().fmtT(t.end) : '');
 
   // ================= employees: Events =================
+  // Guest names: saved guests to tap (public/mods/guests.js), or typed names with "Did you mean ...?".
+  function guestRows(t) {
+    const { esc } = C(); const GS = window.CC_GUESTS; const g = st.guests;
+    const max = Math.min(t.max_guests, t.left - 1);
+    if (!GS) return g.map((x, i) => `<div class="field"><label for="guest-${i}">Guest ${i + 1} full name</label><input class="input" id="guest-${i}" data-guest="${i}" value="${esc(x.name)}" placeholder="First and last name" maxlength="80"></div>`).join('');
+    return GS.chips(g, g.some(x => !x.gid && !x.name.trim()) || g.length < max) + g.map((x, i) => `<div class="field"><span class="flabel">Guest ${i + 1}</span>${GS.nameHtml(x, i, `Guest ${i + 1} full name`)}</div>`).join('');
+  }
   function claimForm(t) {
     const { esc } = C();
-    const g = st.guests; const max = Math.min(t.max_guests, t.left - 1); const ok = g.every(x => x.trim());
+    const g = st.guests; const max = Math.min(t.max_guests, t.left - 1); const ok = g.every(x => x.gid || x.name.trim());
     return `<div class="panel" style="width:100%;background:var(--surface-2);gap:10px">
       <span class="flabel">${t.max_guests ? `Bringing anyone? Up to ${t.max_guests} guest${t.max_guests > 1 ? 's' : ''} for this event.` : 'This event is employees only.'}</span>
       <div class="notif" role="group" aria-label="Number of guests">${Array.from({ length: t.max_guests + 1 }, (_, n) => n).map(n => `<button class="chip" type="button" data-gcount="${n}" aria-pressed="${g.length === n}" ${n > max ? 'disabled' : ''}>${n ? '+' + n : 'Just me'}</button>`).join('')}</div>
-      ${g.map((x, i) => `<div class="field"><label for="guest-${i}">Guest ${i + 1} full name</label><input class="input" id="guest-${i}" data-guest="${i}" value="${esc(x)}" placeholder="First and last name" maxlength="80"></div>`).join('')}
+      <div id="tkGuests" style="display:flex;flex-direction:column;gap:10px">${guestRows(t)}</div>
       <small class="muted">${t.left} seat${t.left === 1 ? '' : 's'} left. Guests count toward the table; points go to employees only.</small>
       <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn sm red" type="button" id="claimGo" ${ok ? '' : 'disabled'}>Claim ${1 + g.length} seat${g.length ? 's' : ''}</button><button class="btn sm ghost" type="button" id="claimCancel">Cancel</button></div>
     </div>`;
@@ -59,6 +66,7 @@
   async function vEvents() {
     const { get, band, esc, I, fmtDate, d8, S } = C();
     evData = await get('/tickets');
+    if (window.CC_GUESTS && evData.events.some(t => t.max_guests)) await window.CC_GUESTS.load();
     const myM = evData.myMarketId;
     const mkName = id => (S.meta.markets.find(m => m.id === id) || {}).name || '';
     let list = evData.events; const allN = list.length;
@@ -90,12 +98,13 @@
       const b = e.target.closest('button'); if (!b || b.disabled) return;
       if (b.dataset.allm) { st.all = b.dataset.allm === '1'; return vEvents(); }
       if (b.dataset.claim) { st.claimFor = Number(b.dataset.claim); st.guests = []; st.releaseFor = null; return vEvents(); }
-      if (b.dataset.gcount != null) { const n = Number(b.dataset.gcount); st.guests = Array.from({ length: n }, (_, i) => st.guests[i] || ''); return vEvents(); }
+      if (b.dataset.gcount != null) { const n = Number(b.dataset.gcount); st.guests = Array.from({ length: n }, (_, i) => st.guests[i] || { name: '' }); return vEvents(); }
       if (b.id === 'claimCancel') { st.claimFor = null; st.guests = []; return vEvents(); }
       if (b.id === 'claimGo') {
         b.disabled = true;
-        try { const r = await api('POST', `/tickets/${st.claimFor}/claim`, { guests: st.guests }); toast(`You claimed ${r.seats} seat${r.seats > 1 ? 's' : ''}. See you there.`); st.claimFor = null; st.guests = []; vEvents(); }
-        catch (err) { toast(err.message); b.disabled = false; }
+        const GS = window.CC_GUESTS;
+        try { const r = await api('POST', `/tickets/${st.claimFor}/claim`, { guests: GS ? GS.clean(st.guests) : st.guests.map(x => x.name) }); if (GS && st.guests.length) await GS.load(true); toast(`You claimed ${r.seats} seat${r.seats > 1 ? 's' : ''}. See you there.`); st.claimFor = null; st.guests = []; vEvents(); }
+        catch (err) { if (GS) GS.showConflict(err, () => st.guests, redrawGuests); toast(err.message); b.disabled = false; }
         return;
       }
       if (b.dataset.release) { st.releaseFor = Number(b.dataset.release); st.relSel = new Set(); st.claimFor = null; return vEvents(); }
@@ -119,11 +128,19 @@
         catch (err) { showErr(null, err); b.disabled = false; }
       }
     });
+    const okNow = () => { const go = document.getElementById('claimGo'); if (go) go.disabled = !st.guests.every(x => x.gid || x.name.trim()); };
     P.addEventListener('input', e => {
       const g = e.target.closest('[data-guest]'); if (!g) return;
-      st.guests[Number(g.dataset.guest)] = g.value;
-      const go = document.getElementById('claimGo'); if (go) go.disabled = !st.guests.every(x => x.trim());
+      st.guests[Number(g.dataset.guest)].name = g.value;
+      okNow();
     });
+    const tg = document.getElementById('tkGuests'); const t0 = st.claimFor && ev(st.claimFor);
+    function redrawGuests() { const box = document.getElementById('tkGuests'); if (box && t0) box.innerHTML = guestRows(t0); okNow(); }
+    if (tg && t0 && window.CC_GUESTS) {
+      // Tapping a saved guest fills the first empty name, or adds a seat when there's room.
+      window.CC_GUESTS.wire(tg, { rows: () => st.guests, redraw: redrawGuests, opts: { onInput: okNow },
+        add: () => { const empty = st.guests.find(x => !x.gid && !x.name.trim()); if (empty) return empty; if (st.guests.length >= Math.min(t0.max_guests, t0.left - 1)) return null; st.guests.push({ name: '' }); setTimeout(() => vEvents(), 0); return st.guests[st.guests.length - 1]; } });
+    }
   }
 
   // ================= admin: Tickets =================
