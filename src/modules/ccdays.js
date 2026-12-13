@@ -109,7 +109,7 @@ async function slotsFor(ids) {
 
 r.get('/cc/days', member, async (req, res) => {
   const t = today();
-  const ev = await many(`SELECT e.id, e.name, e.kind, to_char(e.date,'YYYY-MM-DD') AS date, e.lead_id, e.opp_id, l.first_name || ' ' || l.last_name AS lead
+  const ev = await many(`SELECT e.id, e.name, e.kind, to_char(e.date,'YYYY-MM-DD') AS date, e.lead_id, e.opp_id, e.on_calendar, l.first_name || ' ' || l.last_name AS lead
     FROM cc_events e LEFT JOIN employees l ON l.id=e.lead_id WHERE e.date >= $1 ORDER BY e.date, e.id`, [t]);
   const ids = ev.map(e => e.id);
   const tasks = await tasksFor(ids); const slots = await slotsFor(ids);
@@ -286,4 +286,4 @@ async function tick(now = new Date()) {
   return sent;
 }
 
-module.exports = { name, migrate, router: r, perms, tick, TEMPLATE };
+module.exports = { name, migrate, router: r, perms, tick, TEMPLATE, who, canPlan };
