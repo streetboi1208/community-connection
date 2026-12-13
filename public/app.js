@@ -2794,7 +2794,7 @@
     main.innerHTML = band(`<h1>Photo gallery</h1><p>${list.length} events, ${list.reduce((x, a) => x + a.count, 0).toLocaleString('en-US')} photos</p>`)
       + `<div class="btnrow galshare"><a class="btn red" href="#/share-photos">${I.camera}Share your photos</a></div>
       ${markets.length > 1 || pick === 'mine' ? `<div class="xseg" role="tablist"><a role="tab" href="#" data-gm="mine" aria-selected="${pick === 'mine'}">${esc(market)}</a><a role="tab" href="#" data-gm="all" aria-selected="${pick !== 'mine'}">All of CNB</a></div>` : ''}
-      ${groups.length ? groups.map(g => `<section class="galmonth"><h2>${esc(g.m)}</h2><div class="galgrid">${g.items.map(a => `<a class="galbum" href="#/gallery/${esc(a.id)}"><img src="${esc(a.cover)}" alt="" loading="lazy"><span><b>${esc(a.title)}</b><small>${a.count} photo${a.count === 1 ? '' : 's'}</small></span></a>`).join('')}</div></section>`).join('')
+      ${groups.length ? groups.map(g => `<section class="galmonth"><h2>${esc(g.m)}</h2><div class="galgrid">${g.items.map(a => `<a class="galbum" href="#/gallery/${esc(a.id)}"><img src="${esc(a.cover)}" alt="" loading="lazy"><span><b>${a.date ? fmtDate(a.date, { month: 'short', day: 'numeric' }) : 'Photos'}</b><small>${a.count} photo${a.count === 1 ? '' : 's'}${pick === 'mine' ? '' : ' · ' + esc(a.market)}</small></span></a>`).join('')}</div></section>`).join('')
         : '<div class="panel empty">No albums yet.</div>'}`;
     main.querySelectorAll('[data-gm]').forEach(b => b.addEventListener('click', e => { e.preventDefault(); sessionStorage.setItem('cc_galm', b.dataset.gm); vGallery(); }));
   }
@@ -2802,12 +2802,23 @@
     const { album: a, canEdit } = await get('/gallery/' + encodeURIComponent(id));
     const paras = t => esc(t).split(/\n{2,}/).map(x => `<p>${x.replace(/\n/g, '<br>')}</p>`).join('');
     main.innerHTML = `<a class="back" href="#/gallery">${I.left}Photo gallery</a>
-      <header class="galhead"><h1>${esc(a.title)}</h1><p class="muted">${a.date ? fmtDate(a.date, { month: 'long', day: 'numeric', year: 'numeric' }) + ' · ' : ''}${esc(a.market)}</p></header>
+      <header class="galhead"><h1>${a.date ? fmtDate(a.date, { month: 'long', day: 'numeric', year: 'numeric' }) : 'Photos'}</h1><p class="muted">${esc(a.market)} · ${a.count} photo${a.count === 1 ? '' : 's'}</p>
+        ${canEdit ? `<p class="galname">Event name <b>${esc(a.title)}</b> <small class="muted">(not shown in the gallery; used when people share photos)</small> <button class="btn ghost sm" type="button" id="gnEdit">Rename</button></p>` : ''}</header>
       <div class="galdesc" id="gdesc">${a.description ? `<h2>What we did</h2>${paras(a.description)}` : ''}
         ${canEdit ? `<button class="btn ghost sm" type="button" id="gdEdit">${a.description ? 'Edit description' : `${I.plus}Add what we did`}</button>` : ''}</div>
       <div class="btnrow galshare"><a class="btn ghost sm" href="#/share-photos/${esc(a.id)}">${I.camera}Add your photos</a></div>
       ${canEdit ? '<p class="xnote" style="margin:0 0 8px">Tap a photo, then "Make cover" to pick the album cover.</p>' : ''}
       <div class="galthumbs">${a.photos.map((p, i) => `<button type="button" data-ph="${i}" aria-label="Open photo ${i + 1}" class="${i === a.cover && canEdit ? 'iscover' : ''}"><img src="${esc(p.th)}" alt="" loading="lazy">${i === a.cover && canEdit ? '<span class="covtag">Cover</span>' : ''}</button>`).join('')}</div>`;
+    if ($('#gnEdit')) $('#gnEdit').addEventListener('click', () => {
+      $('.galname').outerHTML = `<form id="gnf" class="galname"><label class="flabel" for="gnt">Event name</label><input class="input" id="gnt" name="title" maxlength="120" value="${esc(a.title)}">
+        <div class="btnrow"><button class="btn red sm" type="submit">Save</button><button class="btn ghost sm" type="button" id="gnX">Cancel</button></div></form>`;
+      $('#gnt').focus();
+      $('#gnX').addEventListener('click', () => vGalleryAlbum(id));
+      $('#gnf').addEventListener('submit', async e => {
+        e.preventDefault();
+        try { await api('PUT', '/gallery/' + encodeURIComponent(id), { title: e.target.title.value }); toast('Renamed.'); vGalleryAlbum(id); } catch (err) { toast(err.message); }
+      });
+    });
     if ($('#gdEdit')) $('#gdEdit').addEventListener('click', () => {
       $('#gdesc').innerHTML = `<form id="gdf" class="panel"><label class="flabel" for="gdt">What we did</label>
         <textarea class="input" id="gdt" name="description" rows="5" maxlength="2000" placeholder="We spent the morning sorting 4,000 pounds of food with the West Texas Food Bank. Thanks to everyone who came out!">${esc(a.description)}</textarea>
@@ -2822,10 +2833,10 @@
     const open = i => {
       const wrap = document.createElement('div');
       wrap.className = 'ccmodal gallight'; wrap.setAttribute('role', 'dialog'); wrap.setAttribute('aria-modal', 'true'); wrap.setAttribute('aria-label', 'Photo viewer');
-      const paint = () => { wrap.innerHTML = `<div class="glbox"><img src="${esc(a.photos[i].src)}" alt="Photo ${i + 1} of ${a.count}, ${esc(a.title)}">
+      const paint = () => { wrap.innerHTML = `<div class="glbox"><img src="${esc(a.photos[i].src)}" alt="Photo ${i + 1} of ${a.count}">
         <div class="glbar"><button type="button" class="btn ghost sm" data-g="-1" ${i === 0 ? 'disabled' : ''} aria-label="Previous">${I.left}</button><span>${i + 1} of ${a.count}</span>
         <button type="button" class="btn ghost sm" data-g="1" ${i === a.count - 1 ? 'disabled' : ''} aria-label="Next">${I.right}</button>
-        <a class="btn ghost sm" href="${esc(a.photos[i].src)}" download="${esc(a.title.replace(/[^a-z0-9]+/gi, '-'))}-${i + 1}.jpg">${I.download}Save</a>
+        <a class="btn ghost sm" href="${esc(a.photos[i].src)}" download="CNB-${esc(a.date || 'photo')}-${i + 1}.jpg">${I.download}Save</a>
         ${canEdit ? (i === a.cover ? '<span class="pill ok">Cover photo</span>' : '<button type="button" class="btn ghost sm" data-cover>Make cover</button>') : ''}
         <button type="button" class="iconbtn" data-x aria-label="Close">${I.x}</button></div></div>`; };
       paint();

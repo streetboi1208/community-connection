@@ -161,9 +161,10 @@ r.put('/gallery/:id', A.requirePerm('photos.manage'), async (req, res) => {
   const b = req.body || {};
   const description = b.description === undefined ? null : str(b.description, 'Description', { max: 2000, required: false });
   const cover = b.cover === undefined ? null : int(b.cover, 'Cover photo', { min: 0, max: 10000 });
-  const a = await require('../gallery').setMeta(req.params.id, { description, cover }, req.user.id);
+  const title = b.title === undefined ? null : (str(b.title, 'Event name', { max: 120, required: false }) || '');
+  const a = await require('../gallery').setMeta(req.params.id, { description, cover, title }, req.user.id);
   if (!a) throw new Bad('Album not found.', 404);
-  await audit(req.user.id, 'gallery.updated', `album:${req.params.id}`, { cover, description: description != null });
+  await audit(req.user.id, 'gallery.updated', `album:${req.params.id}`, { cover, description: description != null, title });
   res.json({ ok: true, album: a });
 });
 

@@ -250,6 +250,11 @@ test('gallery: cover + description by Marketing; employees share photos that wai
   assert.equal(r.data.album.cover, 2);
   const list = (await e.get('/api/gallery')).data.albums.find(x => x.id === a.id);
   assert.match(list.cover, /003t\.jpg$/);
+  r = await mkt.req('PUT', '/api/gallery/' + a.id, { title: 'Fixed name' });
+  assert.equal(r.data.album.title, 'Fixed name'); assert.equal(r.data.album.description, 'We sorted food.');
+  assert.equal((await e.get('/api/gallery')).data.albums.find(x => x.id === a.id).title, 'Fixed name');
+  r = await mkt.req('PUT', '/api/gallery/' + a.id, { title: '' });
+  assert.equal(r.data.album.title, a.title, 'blank name goes back to the original');
 
   // Share 2 photos to that album.
   const sub = (await e.post('/api/gallery-share', { album: a.id, caption: 'Great day' })).data.id;
