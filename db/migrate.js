@@ -557,6 +557,8 @@ async function migrate() {
     revoked_at timestamptz)`);
   // Names can't be hidden on "Who's going" (Eddie, Nov 15 2026): turn back on anyone who switched the old setting off.
   await pool.query(`UPDATE employees SET show_name=true WHERE NOT show_name`);
+  // Terms revision allowing employees to share event photos with family and friends (Dec 13 2026).
+  await require('../src/terms').migratePhotoSharing(pool);
   // Feature modules (tickets, raffles, rewards store...) create their own tables. See src/modules/index.js.
   await require('../src/modules').migrate(pool);
 }

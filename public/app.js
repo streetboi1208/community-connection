@@ -1433,41 +1433,60 @@
 
   // ================= your tools (role-based, no separate admin view) =================
   // Everyone uses the same app. People with a role see the tools their permissions allow, on Home and under Your tools.
+  // Your tools, in the groups admins think in. Each entry: [permission, link, icon, label, group, note].
+  // Two entries with the same link are one tile: the first one this person's role allows wins
+  // (so the help desk still sees "Reset a password" where an Administrator sees "People").
+  const TOOL_GROUPS = ['Events and volunteering', 'People', 'Rewards and recognition', 'Photos and games', 'Messages', 'Culture Committee', 'Reports', 'More tools', 'Settings and security'];
+  const TOOL_GROUP_OF = {
+    '#/admin/tickets': 0, '#/admin/nonprofits': 0, '#/admin/attendance': 0, '#/admin/giveaways': 0,
+    '#/admin/training': 2, '#/admin/store': 2, '#/admin/raffle': 2, '#/leaders': 2
+  };
+  const toolGroup = t => (t[4] != null ? t[4] : TOOL_GROUP_OF[t[1]] != null ? TOOL_GROUP_OF[t[1]] : String(t[1]).startsWith('#/cc') ? 5 : 7);
   function myTools() {
     const seen = new Set();
+    const ok = t => can(t[0]) && !seen.has(t[1]) && seen.add(t[1]);
     return [
-      ['opps.create', '#/admin/opp/new', 'plus', can('opps.createVolunteer') ? 'New opportunity or event' : 'New event'],
-      ['rosters.view', '#/admin/opps', 'list', 'Events and sign-ups'],
-      ['kiosk.run', '#/admin/opps', 'ipad', 'Open the kiosk'],
-      ['hours.approve', '#/admin/approvals', 'check', 'Approve hours'],
-      ['people.edit', '#/admin/approvals', 'people', 'Profile changes'],
-      ['people.view', '#/admin/people', 'user', 'People'],
-      ['accounts.reset', '#/admin/people', 'key', 'Reset a password'],
-      ['data.import', '#/admin/import', 'up', 'Data imports'],
-      ['photos.manage', '#/admin/photos', 'camera', 'Photos to approve'],
-      ['photos.manage', '#/admin/import/photos', 'camera', 'Event photos'],
-      ['content.manage', '#/admin/content', 'book', 'Content library'],
-      ['content.review', '#/admin/content', 'book', 'Content library'],
-      ['the601.view', '#/admin/601', 'org', 'The 601'],
-      ['reports.hours', '#/dashboard', 'chart', 'Dashboard and TV mode'],
-      ['reports.hours', '#/admin/reports', 'chart', 'Reports'],
-      ['reports.hours', '#/admin/reports/build', 'doc', 'Report builder'],
-      ['texts.send', '#/admin/texting', 'bell', 'Text messages'],
-      ['reports.hours', '#/admin/points', 'star', 'Points'],
-      ['assistant.review', '#/admin/assistant', 'chat', 'AI assistant'],
-      ['email.draft', '#/admin/email', 'mail', 'Email from the bank'],
-      ['email.send', '#/admin/email', 'mail', 'Email from the bank'],
-      ['meetings.manage', '#/committee', 'cal', 'Committee meetings'],
-      ['settings.edit', '#/admin/org', 'org', 'Departments and managers'],
-      ['settings.edit', '#/admin/push', 'bell', 'App notifications'],
-      ['settings.edit', '#/admin/terms', 'doc', 'Terms and disclosures'],
-      ['settings.edit', '#/admin/settings', 'gear', 'Settings and audit log'],
-      ['security.view', '#/admin/security', 'lock', 'Security and contact list']
-    ].concat(modTools()).filter(t => can(t[0]) && !seen.has(t[3]) && seen.add(t[3]));
+      ['opps.create', '#/admin/opp/new', 'plus', can('opps.createVolunteer') ? 'New opportunity or event' : 'New event', 0],
+      ['rosters.view', '#/admin/opps', 'list', 'Opportunities and sign-ups', 0, 'Rosters, attendance and the kiosk'],
+      ['kiosk.run', '#/admin/opps', 'ipad', 'Opportunities and sign-ups', 0, 'Open the kiosk from any event'],
+      ['hours.approve', '#/admin/approvals', 'check', 'Approvals', 1, 'Hours, profile changes, board seats, terms'],
+      ['people.edit', '#/admin/approvals', 'check', 'Approvals', 1, 'Profile changes, board seats, terms'],
+      ['people.view', '#/admin/people', 'user', 'People', 1, 'Reset a password or View as from a person'],
+      ['accounts.reset', '#/admin/people', 'key', 'Reset a password', 1],
+      ['settings.edit', '#/admin/org', 'org', 'Departments and managers', 1],
+      ['data.import', '#/admin/import', 'up', 'Data imports', 1],
+      ['reports.hours', '#/admin/points', 'star', 'Points', 2],
+      ['photos.manage', '#/admin/photos', 'camera', 'Photos', 3, 'Photos to approve and event albums'],
+      ['content.manage', '#/admin/content', 'book', 'Content library', 3, 'Questions, words and facts for games'],
+      ['content.review', '#/admin/content', 'book', 'Content library', 3, 'Items waiting on Compliance'],
+      ['the601.view', '#/admin/601', 'org', 'The 601', 3],
+      ['email.draft', '#/admin/email', 'mail', 'Email from the bank', 4],
+      ['email.send', '#/admin/email', 'mail', 'Email from the bank', 4],
+      ['texts.send', '#/admin/texting', 'bell', 'Text messages', 4],
+      ['settings.edit', '#/admin/push', 'bell', 'App notifications', 4],
+      ['assistant.review', '#/admin/assistant', 'chat', 'AI assistant', 4],
+      ['meetings.manage', '#/committee', 'cal', 'Committee meetings', 5],
+      ['reports.hours', '#/dashboard', 'chart', 'Dashboard and TV mode', 6],
+      ['reports.hours', '#/admin/reports', 'chart', 'Reports', 6, 'Custom report builder inside'],
+      ['settings.edit', '#/admin/settings', 'gear', 'Settings and audit log', 8],
+      ['settings.edit', '#/admin/terms', 'doc', 'Terms and disclosures', 8],
+      ['security.view', '#/admin/security', 'lock', 'Security and contact list', 8]
+    ].concat(modTools().filter(t => t[1] !== '#/admin/viewas')).filter(ok);  // View as lives on each person's page
+  }
+  // The four tools on Home: the everyday ones first, whatever group they sit in.
+  const HOME_TOOL_ORDER = ['#/admin/opp/new', '#/admin/approvals', '#/admin/opps', '#/admin/people', '#/admin/photos', '#/dashboard'];
+  const homeToolPick = t => t.slice().sort((a, b) => { const i = x => { const k = HOME_TOOL_ORDER.indexOf(x[1]); return k < 0 ? 99 : k; }; return i(a) - i(b); }).slice(0, 4);
+  function toolGroupsHtml(t) {
+    const row = x => `<a href="${x[1]}">${ic(x[2])}<span class="xtx"><b>${esc(x[3])}</b>${x[5] ? `<small>${esc(x[5])}</small>` : ''}</span>${chev()}</a>`;
+    return `<div class="xtgroups">${TOOL_GROUPS.map((g, gi) => {
+      const rows = t.filter(x => toolGroup(x) === gi); if (!rows.length) return '';
+      if (gi === 8) return `<section class="xsec"><div class="xlist"><details class="xtset"><summary>${ic('gear')}<span class="xtx"><b>${g}</b><small>${rows.map(x => esc(x[3])).join(', ')}</small></span>${chev()}</summary>${rows.map(row).join('')}</details></div></section>`;
+      return `<section class="xsec"><div class="xgrp">${g}</div><div class="xlist">${rows.map(row).join('')}</div></section>`;
+    }).join('')}</div>`;
   }
   const NEED = [['hours', 'Hours to approve'], ['profiles', 'Profile changes'], ['seats', 'Board seats'], ['terms', 'Declined terms'], ['photos', 'Photos to approve', '#/admin/photos'], ['content', 'Content to review', '#/admin/content']];
   const waitingTotal = () => (S.sum ? NEED.reduce((a, [k]) => a + (S.sum[k] || 0), 0) : 0);
-  const needTiles = sum => { const n = NEED.filter(([k]) => sum[k] != null); return n.length ? `<div class="xneed">${n.map(([k, l, href]) => `<a href="${href || '#/admin/approvals'}" class="${sum[k] ? '' : 'zero'}"><b>${sum[k]}</b><small>${l}</small></a>`).join('')}</div>` : ''; };
+  const needTiles = sum => { const n = NEED.filter(([k]) => sum[k]);/* only what is actually waiting */ return n.length ? `<div class="xneed">${n.map(([k, l, href]) => `<a href="${href || '#/admin/approvals'}" class="${sum[k] ? '' : 'zero'}"><b>${sum[k]}</b><small>${l}</small></a>`).join('')}</div>` : ''; };
   // Home section for people with a role: what's waiting, then their first few tools.
   function homeTools(sum) {
     if (!hasAdmin()) return '';
@@ -1475,7 +1494,7 @@
     const waiting = NEED.some(([k]) => sum[k]);
     return `<section class="xsec"><div class="xsh"><h2>Your tools</h2>${t.length > 4 ? `<a href="#/admin">All ${t.length} tools</a>` : ''}</div>
       ${waiting ? needTiles(sum) : ''}
-      <div class="xtools">${t.slice(0, 4).map(x => `<a href="${x[1]}">${I[x[2]]}${x[3]}</a>`).join('')}</div></section>`;
+      <div class="xtools">${homeToolPick(t).map(x => `<a href="${x[1]}">${I[x[2]]}${esc(x[3])}</a>`).join('')}</div></section>`;
   }
   async function vAdminHome() {
     const sum = await get('/admin/summary').catch(() => ({}));
@@ -1483,17 +1502,12 @@
     const t = myTools();
     const first = t[0] && t[0][0] === 'opps.create' ? t.shift() : null;
     const scope = roles().includes('mkta') && !roles().includes('admin') ? ` You manage ${esc(S.me.market)}.` : '';
-    const pv = (v, l, icn) => (live(v) ? '' : `<a href="/preview?view=${v}&admin=1">${ic(icn)}<span class="xtx"><b>${l}</b></span>${chev()}</a>`);
     main.innerHTML = band(`<h1>Your tools</h1><p>${roles().map(r => ROLE[r]).join(', ')}.${scope}</p>
         ${sum.month ? `<div class="xstrip"><div><b>${n1(sum.month.hours)}</b><small>hours in ${new Date().toLocaleDateString('en-US', { month: 'long' })}</small></div><div><b>${sum.month.volunteers}</b><small>volunteers this month</small></div><div><b>${sum.participation}%</b><small>participation in ${S.meta.today.slice(0, 4)}</small></div></div>` : ''}`)
-      + (NEED.some(([k]) => sum[k] != null) ? `<section class="xsec"><div class="xsh"><h2>Waiting on you</h2></div>${needTiles(sum)}</section>` : '')
-      + (first ? `<a class="btn red xwide" href="${first[1]}">${I.plus}${first[3]}</a>` : '')
-      + `<div class="xtools">${t.map(x => `<a href="${x[1]}">${I[x[2]]}${x[3]}</a>`).join('')}</div>`
-      + (roles().includes('admin') ? `<section class="xsec"><div class="xlist"><details><summary><span class="xtx"><b>Coming next</b><small>Tickets, raffles, store, training and more</small></span><span class="xtag">Preview</span>${chev()}</summary>
-          ${pv('tickets', 'Ticketed events', 'ticket')}${pv('raffle', 'Raffles and live drawing', 'gift')}${pv('storeadmin', 'Rewards store back office', 'gift')}
-          ${pv('tradmin', 'Training admin', 'book')}${pv('gadmin', 'Games admin', 'game')}${pv('swagadmin', 'Swag back office', 'shirt')}
-          ${pv('donations', 'Donations', 'heart')}${pv('cc', 'Culture Committee hub', 'people')}${pv('notify', 'Notifications', 'bell')}${pv('roles', 'Roles and access', 'lock')}</details></div>
-          <p class="xnote">Preview screens use sample data and save nothing.</p></section>` : '');
+      // Waiting on you: only what's above zero; otherwise one quiet line.
+      + (NEED.some(([k]) => sum[k] != null) ? `<section class="xsec"><div class="xsh"><h2>Waiting on you</h2></div>${needTiles(sum) || '<div class="xcaught"><b>All caught up.</b> Nothing needs you right now.</div>'}</section>` : '')
+      + (first ? `<a class="btn red xwide" href="${first[1]}">${I.plus}${esc(first[3])}</a>` : '')
+      + toolGroupsHtml(t);
   }
 
   async function vAdminOpps() {
@@ -1688,14 +1702,41 @@
   }
 
   async function vPeople() {
-    const qv = sessionStorage.getItem('cc_pq') || '';
-    const { rows } = await get('/admin/people?q=' + encodeURIComponent(qv));
-    main.innerHTML = `<div class="btnrow" style="justify-content:space-between"><h1>${can('people.view') ? 'People' : 'Password resets'}</h1>${can('data.import') ? '<a class="btn ghost" href="#/admin/import">Import roster</a>' : ''}</div>
-      <form id="pq" class="toolbar"><input class="input search" name="q" value="${esc(qv)}" placeholder="Search name, username or employee #"><button class="btn ghost">Search</button></form>
+    // Search + filters + paging, remembered for this browser tab.
+    const F = Object.assign({ q: '', market: '', branch: '', role: '', status: 'active', signin: '', page: 1 }, JSON.parse(sessionStorage.getItem('cc_pf') || '{}'));
+    const save = () => sessionStorage.setItem('cc_pf', JSON.stringify(F));
+    const qs = Object.entries(F).filter(([, v]) => v !== '' && v != null).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&');
+    const d = await get('/admin/people?' + qs);
+    const { rows, total, per } = d;
+    const page = d.page || 1, pages = Math.max(1, Math.ceil(total / per));
+    const full = can('people.view');
+    const brs = S.meta.branches.filter(b => !F.market || b.market_id === Number(F.market));
+    const opt = (v, l, cur) => `<option value="${esc(v)}" ${String(cur) === String(v) ? 'selected' : ''}>${esc(l)}</option>`;
+    const filtersOn = ['market', 'branch', 'role', 'signin'].some(k => F[k]) || F.status !== 'active' || F.q;
+    main.innerHTML = `<a class="back" href="#/admin">${I.left}Your tools</a>
+      <div class="btnrow" style="justify-content:space-between"><h1>${full ? 'People' : 'Password resets'}</h1>${can('data.import') ? '<a class="btn ghost" href="#/admin/import">Import roster</a>' : ''}</div>
+      ${full ? '<p class="muted" style="margin:0 0 8px">Open a person to edit their profile, reset their password or view the app as them.</p>' : ''}
+      <form id="pq" class="pfilters">
+        <input class="input search" name="q" value="${esc(F.q)}" placeholder="Search name, username or employee #" aria-label="Search">
+        ${d.marketLocked ? '' : `<select class="input" name="market" aria-label="Market">${opt('', 'All markets', F.market)}${S.meta.markets.map(m => opt(m.id, m.name, F.market)).join('')}</select>`}
+        <select class="input" name="branch" aria-label="Branch">${opt('', 'All branches', F.branch)}${brs.map(b => opt(b.id, b.name, F.branch)).join('')}</select>
+        ${full ? `<select class="input" name="role" aria-label="Role">${opt('', 'Any role', F.role)}${opt('none', 'No admin role', F.role)}${Object.entries(ROLE).map(([k, l]) => opt(k, l, F.role)).join('')}</select>` : ''}
+        <select class="input" name="status" aria-label="Status">${opt('active', 'Active', F.status)}${opt('inactive', 'Inactive', F.status)}${opt('all', 'Active and inactive', F.status)}</select>
+        <select class="input" name="signin" aria-label="Sign-in">${opt('', 'Any sign-in', F.signin)}${opt('yes', 'Has a sign-in', F.signin)}${opt('no', 'No sign-in yet', F.signin)}</select>
+        <button class="btn ghost">Search</button>${filtersOn ? '<button class="btn ghost" type="button" id="pclr">Clear</button>' : ''}
+      </form>
       <div class="tablewrap"><table class="stbl tight"><thead><tr><th>Name</th><th>Market / branch</th><th>Sign-in</th><th>Roles</th><th class="num">Hours this year</th></tr></thead><tbody>
-      ${rows.map(p => `<tr class="click" data-id="${p.id}"><td><a href="#/admin/person/${p.id}">${esc(p.first_name + ' ' + p.last_name)}</a>${p.active ? '' : ' <span class="pill">Inactive</span>'}<br><small class="muted">${esc(p.emp_no)}</small></td><td>${esc(p.market)}<br><small class="muted">${esc(p.branch || '')}</small></td><td>${p.username ? esc(p.username) : '<span class="muted">None yet</span>'}</td><td>${p.roles.map(r => ROLE[r]).join(', ')}</td><td class="num">${p.ytd_min == null ? '—' : hrs(p.ytd_min)}</td></tr>`).join('')}
-      </tbody></table></div><small class="muted">${rows.length} people${rows.length === 500 ? ' (first 500; search to narrow)' : ''}</small>`;
-    $('#pq').addEventListener('submit', e => { e.preventDefault(); sessionStorage.setItem('cc_pq', e.target.q.value); vPeople(); });
+      ${rows.length ? rows.map(p => `<tr class="click" data-id="${p.id}"><td><a href="#/admin/person/${p.id}">${esc(p.first_name + ' ' + p.last_name)}</a>${p.active ? '' : ' <span class="pill">Inactive</span>'}<br><small class="muted">${esc(p.emp_no)}</small></td><td>${esc(p.market)}<br><small class="muted">${esc(p.branch || '')}</small></td><td>${p.username ? esc(p.username) : '<span class="muted">None yet</span>'}</td><td>${p.roles.map(r => ROLE[r]).join(', ')}</td><td class="num">${p.ytd_min == null ? '—' : hrs(p.ytd_min)}</td></tr>`).join('') : '<tr><td colspan="5" class="muted">No one matches. Try clearing a filter.</td></tr>'}
+      </tbody></table></div>
+      <div class="btnrow pager" style="justify-content:space-between;align-items:center"><small class="muted">${total ? `${((page - 1) * per + 1).toLocaleString('en-US')} to ${Math.min(page * per, total).toLocaleString('en-US')} of ${total.toLocaleString('en-US')} people` : '0 people'}</small>
+        ${pages > 1 ? `<span class="btnrow"><button class="btn sm ghost" type="button" data-pg="${page - 1}" ${page <= 1 ? 'disabled' : ''}>Previous</button><span class="muted">Page ${page} of ${pages}</span><button class="btn sm ghost" type="button" data-pg="${page + 1}" ${page >= pages ? 'disabled' : ''}>Next</button></span>` : ''}</div>`;
+    const f = $('#pq');
+    const apply = () => { ['q', 'market', 'branch', 'role', 'status', 'signin'].forEach(k => { if (f[k]) F[k] = f[k].value; }); F.page = 1; save(); vPeople(); };
+    f.addEventListener('submit', e => { e.preventDefault(); apply(); });
+    f.querySelectorAll('select').forEach(x => x.addEventListener('change', () => { if (x.name === 'market') f.branch.value = ''; apply(); }));
+    if ($('#pclr')) $('#pclr').addEventListener('click', () => { sessionStorage.removeItem('cc_pf'); vPeople(); });
+    main.querySelectorAll('[data-pg]').forEach(b => b.addEventListener('click', () => { F.page = Number(b.dataset.pg); save(); vPeople(); }));
+    main.querySelectorAll('tr.click').forEach(tr => tr.addEventListener('click', e => { if (!e.target.closest('a')) go('#/admin/person/' + tr.dataset.id); }));
   }
 
   async function vPerson(id) {
@@ -1835,7 +1876,10 @@
     const tabs = IMPORT_TABS.filter(t => can(t[2]));
     if (!tabs.length) return go('#/admin');
     if (!tab || !tabs.some(t => t[0] === tab)) tab = tabs[0][0];
-    main.innerHTML = `<a class="back" href="#/admin">${I.left}Your tools</a><h1>Data imports</h1>
+    // Event albums share one Photos tool with Photos to approve.
+    if (tab === 'photos') main.innerHTML = `<a class="back" href="#/admin">${I.left}Your tools</a><h1>Photos</h1>
+      <div class="toolbar">${can('photos.manage') ? '<a class="chip" href="#/admin/photos">Photos to approve</a>' : ''}<span class="chip" aria-pressed="true">Event albums</span></div><div id="itab"></div>`;
+    else main.innerHTML = `<a class="back" href="#/admin">${I.left}Your tools</a><h1>Data imports</h1>
       <p class="muted" style="margin:0">Load CNB's real employees, past events, hours and photos. Every file is checked first and nothing is saved until you press Import. Importing the same file again won't create duplicates.</p>
       <div class="toolbar" role="tablist">${tabs.map(t => `<a class="chip" role="tab" href="#/admin/import/${t[0]}" aria-pressed="${t[0] === tab}">${esc(t[1])}</a>`).join('')}</div><div id="itab"></div>`;
     const el = $('#itab');
@@ -2410,12 +2454,12 @@
 
   async function vSettings() {
     const [s, a] = await Promise.all([get('/admin/settings'), get('/admin/audit')]);
-    main.innerHTML = `<h1>Settings</h1><form class="panel" id="stf" style="max-width:520px"><div class="field"><label for="ir">Impact rate ($ per community volunteer hour)</label><input class="input" id="ir" name="impact_rate" type="number" step="0.01" min="1" value="${s.impact_rate}"><small>Internal standard. Cite a source if the number is shared outside the bank.</small></div><div class="field"><label for="hde">IT help desk email</label><input class="input" id="hde" name="helpdesk_email" type="email" value="${esc(s.helpdesk_email || '')}"><small>Shown on the sign-in page as "Email the IT help desk" for forgotten passwords.</small></div><div class="field"><label for="pcm">Profile check-in</label><select class="input" id="pcm" name="profile_check_months">${[[12, 'Once a year'], [6, 'Twice a year'], [0, 'Off']].map(([v, l]) => `<option value="${v}" ${s.profile_check_months === v ? 'selected' : ''}>${l}</option>`).join('')}</select><small>Employees confirm their branch, department, title and manager. Corrections come to Approvals.</small></div><div class="field"><label for="fg">Game of the Week</label><select class="input" id="fg" name="featured_game"><option value="auto" ${s.featured_game === 'auto' ? 'selected' : ''}>Rotate automatically every Monday</option>${(s.games || []).map(g => `<option value="${g.key}" ${s.featured_game === g.key ? 'selected' : ''}>Always show ${esc(g.title)}</option>`).join('')}</select><small>Home shows one featured game, plus one quick play. Pin a game to promote it, for example during a campaign.</small></div><div class="field"><label for="psoc">Off-the-clock events earn</label><select class="input" id="psoc" name="points_social"><option value="event" ${s.points_social !== 'none' ? 'selected' : ''}>Event rate: 0.5 point an hour, up to 2 hours</option><option value="none" ${s.points_social === 'none' ? 'selected' : ''}>No points</option></select><small>Dinners and evening events always earn 0.5 an hour (up to 2 hours) and luncheons 0.25. Off-the-clock events are never volunteer hours.</small></div><div class="field"><label for="pbd">Board service earns</label><select class="input" id="pbd" name="points_board"><option value="volunteer" ${s.points_board !== 'none' ? 'selected' : ''}>0.5 point an hour, any time of day</option><option value="none" ${s.points_board === 'none' ? 'selected' : ''}>No points</option></select><small>Hands-on volunteering earns 1 an hour after work hours and 0.75 during. Board hours are always kept apart from volunteer hours.</small></div><button class="btn red">Save</button></form>
+    main.innerHTML = `<h1>Settings</h1><form class="panel" id="stf" style="max-width:520px"><div class="field"><label for="ir">Impact rate ($ per community volunteer hour)</label><input class="input" id="ir" name="impact_rate" type="number" step="0.01" min="1" value="${s.impact_rate}"><small>Internal standard. Cite a source if the number is shared outside the bank.</small></div><div class="field"><label for="hde">IT help desk email</label><input class="input" id="hde" name="helpdesk_email" type="email" value="${esc(s.helpdesk_email || '')}"><small>Shown on the sign-in page as "Email the IT help desk" for forgotten passwords.</small></div><div class="field"><label for="pcm">Profile check-in</label><select class="input" id="pcm" name="profile_check_months">${[[12, 'Once a year'], [6, 'Twice a year'], [0, 'Off']].map(([v, l]) => `<option value="${v}" ${s.profile_check_months === v ? 'selected' : ''}>${l}</option>`).join('')}</select><small>Employees confirm their branch, department, title and manager. Corrections come to Approvals.</small></div><div class="field"><label for="fg">Game of the Week</label><select class="input" id="fg" name="featured_game"><option value="auto" ${s.featured_game === 'auto' ? 'selected' : ''}>Rotate automatically every Monday</option>${(s.games || []).map(g => `<option value="${g.key}" ${s.featured_game === g.key ? 'selected' : ''}>Always show ${esc(g.title)}</option>`).join('')}</select><small>Home shows one featured game, plus one quick play. Pin a game to promote it, for example during a campaign.</small></div><div class="field"><label for="pem">Event credit (dinners, luncheons, off-the-clock)</label><select class="input" id="pem" name="points_event_minutes">${[30, 45, 60, 75, 90, 105, 120, 150, 180].map(m => `<option value="${m}" ${(s.points_event_minutes || 90) === m ? 'selected' : ''}>${m} minutes${m === 90 ? ' (standard)' : ''}</option>`).join('')}</select><small>Each confirmed attendance (ticket check-in or marked by an admin) counts this many minutes, however long the event runs. Nobody logs hours for these. At 90 minutes a dinner earns 0.75 point and a luncheon 0.38.</small></div><div class="field"><label for="psoc">Off-the-clock events earn</label><select class="input" id="psoc" name="points_social"><option value="event" ${s.points_social !== 'none' ? 'selected' : ''}>Event rate: 0.5 point an hour of credit</option><option value="none" ${s.points_social === 'none' ? 'selected' : ''}>No points</option></select><small>Dinners and evening events earn 0.5 an hour of credit and luncheons 0.25. Off-the-clock events are never volunteer hours.</small></div><div class="field"><label for="pbd">Board service earns</label><select class="input" id="pbd" name="points_board"><option value="volunteer" ${s.points_board !== 'none' ? 'selected' : ''}>0.5 point an hour, any time of day</option><option value="none" ${s.points_board === 'none' ? 'selected' : ''}>No points</option></select><small>Hands-on volunteering earns 1 an hour after work hours and 0.75 during. Board hours are always kept apart from volunteer hours.</small></div><button class="btn red">Save</button></form>
       <div class="panel"><h2>Audit log (latest 300)</h2><div class="tablewrap"><table class="stbl tight"><thead><tr><th>When</th><th>Who</th><th>What</th><th>Target</th></tr></thead><tbody>
       ${a.rows.map(x => `<tr><td>${new Date(x.at).toLocaleString('en-US', { dateStyle: 'short', timeStyle: 'short' })}</td><td>${esc(x.actor || 'Kiosk / system')}</td><td>${esc(x.action)}</td><td>${esc(x.target || '')}</td></tr>`).join('')}</tbody></table></div></div>`;
     $('#stf').addEventListener('submit', async e => {
       e.preventDefault();
-      try { await api('PUT', '/admin/settings', { impact_rate: Number(e.target.impact_rate.value), helpdesk_email: e.target.helpdesk_email.value, profile_check_months: Number(e.target.profile_check_months.value), featured_game: e.target.featured_game.value, points_social: e.target.points_social.value, points_board: e.target.points_board.value }); S.meta = await get('/meta'); toast('Saved.'); } catch (err) { toast(err.message); }
+      try { await api('PUT', '/admin/settings', { impact_rate: Number(e.target.impact_rate.value), helpdesk_email: e.target.helpdesk_email.value, profile_check_months: Number(e.target.profile_check_months.value), featured_game: e.target.featured_game.value, points_social: e.target.points_social.value, points_board: e.target.points_board.value, points_event_minutes: Number(e.target.points_event_minutes.value) }); S.meta = await get('/meta'); toast('Saved.'); } catch (err) { toast(err.message); }
     });
   }
 
@@ -3024,8 +3068,9 @@
   // ================= admin: shared photos to approve =================
   async function vAdminPhotos() {
     const { rows, albums } = await get('/admin/gallery-submissions');
-    main.innerHTML = `<a class="back" href="#/">${I.left}Home</a>
-      <header class="galhead"><h1>Photos to approve</h1><p class="muted">Photos employees shared. Nothing shows in the gallery until you approve it.</p></header>
+    main.innerHTML = `<a class="back" href="#/admin">${I.left}Your tools</a>
+      <header class="galhead"><h1>Photos</h1><p class="muted">Photos employees shared. Nothing shows in the gallery until you approve it.</p></header>
+      <div class="toolbar"><span class="chip" aria-pressed="true">Photos to approve</span><a class="chip" href="#/admin/import/photos">Event albums</a></div>
       ${rows.length ? rows.map(x => `<section class="panel spq" data-sid="${x.id}">
         <h2>${esc(x.first_name)} ${esc(x.last_name)} <small class="muted">${esc(x.branch || x.market || '')}</small></h2>
         <p class="muted">${x.album_title ? esc(x.album_title) : `New event: <b>${esc(x.event_title || '')}</b>${x.event_date ? ' · ' + fmtDate(x.event_date, { month: 'long', day: 'numeric', year: 'numeric' }) : ''}`} · ${x.photos.length} photo${x.photos.length === 1 ? '' : 's'}</p>

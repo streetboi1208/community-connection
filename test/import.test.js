@@ -164,7 +164,7 @@ test('history: volunteer rule, friends and family, duplicates, events, undo', as
   assert.equal(s.errorCount, 2, JSON.stringify(s.errors)); // Gone Person not on roster; 30 hours
   assert.equal(s.notVolunteer, 1); // sponsorship
   assert.equal(s.eventRecords, 1); // Off the Clock: Bowling earns event points, never volunteer hours
-  assert.equal(s.points.social.rows, 1); assert.equal(s.points.social.points, 1);
+  assert.equal(s.points.social.rows, 1); assert.equal(s.points.social.points, 0.75, 'off the clock: flat 90 minutes at 0.5');
   assert.equal(s.duplicates, 1);
   assert.equal(s.employeeRecords, 2); assert.equal(s.guestRecords, 1);
   assert.equal(s.inApp['2025'], 2);
@@ -302,7 +302,7 @@ test('roster: two Galaxy records for one person are merged into the linked one',
   assert.equal((await one(`SELECT active FROM employees WHERE id=$1`, [old.id])).active, false);
 });
 
-test('points: work vs after hours, event caps, and the off-the-clock setting', async () => {
+test('points: work vs after hours, flat 90-minute event credit, and the off-the-clock setting', async () => {
   const P = require('../src/points');
   // Thursday 2025-03-13. 4-6 PM: 1 hr work (0.75) + 1 hr after (1).
   assert.deepEqual(P.volunteer({ date: '2025-03-13', minutes: 120, start: '16:00', end: '18:00' }), { work: 60, after: 60, points: 1.75, when: '1 hr work, 1 hr after' });
@@ -312,8 +312,10 @@ test('points: work vs after hours, event caps, and the off-the-clock setting', a
   assert.equal(P.volunteer({ date: '2025-03-15', minutes: 180 }).points, 3, 'weekend without times');
   const nt = P.volunteer({ date: '2025-03-13', minutes: 120 });
   assert.equal(nt.points, 1.5); assert.equal(nt.when, 'Weekday, time not recorded');
-  assert.equal(P.event({ minutes: 210, kind: 'evening' }, 0.5).points, 1, 'evening: 0.5/hr, 2 hrs max');
+  assert.equal(P.event({ minutes: 210, kind: 'evening' }, 0.5).points, 0.75, 'evening: 0.5/hr x flat 90 min, however long');
+  assert.equal(P.event({ minutes: 45, kind: 'evening' }, 0.5).points, 0.75, 'short events get the same 90 min');
   assert.equal(P.event({ minutes: 90, kind: 'luncheon' }, 0.5).points, 0.38);
+  assert.equal(P.event({ minutes: 240, kind: 'evening' }, 0.5, 60).points, 0.5, 'admin can change the credit');
   assert.equal(P.event({ minutes: 180, kind: 'social' }, 0).points, 0);
 
   const a = await new Client().login('ana.admin');
@@ -328,7 +330,7 @@ test('points: work vs after hours, event caps, and the off-the-clock setting', a
   assert.equal(pre.data.ok, true, JSON.stringify(pre.data.summary.errors));
   const pts = pre.data.summary.points;
   assert.equal(pts.volunteer.points, 4.75); assert.equal(pts.volunteer.noTime, 1);
-  assert.equal(pts.luncheon.points, 0.38); assert.equal(pts.evening.rows, 2); assert.equal(pts.evening.points, 2);
+  assert.equal(pts.luncheon.points, 0.38); assert.equal(pts.evening.rows, 2); assert.equal(pts.evening.points, 1.5);
   const done = await a.post('/api/admin/import/history', { file, commit: true });
   assert.equal(done.data.result.hoursAdded, 2); assert.equal(done.data.result.eventHoursAdded, 3);
   // Events are never volunteer hours.
@@ -338,13 +340,13 @@ test('points: work vs after hours, event caps, and the off-the-clock setting', a
   const e = await new Client().login('eli.emp');
   const mine = await e.get('/api/points?year=2026');
   assert.equal(mine.status, 200);
-  assert.equal(mine.data.points, 7.13); assert.equal(mine.data.volunteerPoints, 4.75); assert.equal(mine.data.eventPoints, 2.38);
+  assert.equal(mine.data.points, 6.63); assert.equal(mine.data.volunteerPoints, 4.75); assert.equal(mine.data.eventPoints, 1.88);
   assert.equal(mine.data.lines.length, 5); assert.equal(mine.data.lines[0].date, '2026-03-21');
-  assert.equal((await e.get('/api/home')).data.myPoints, (new Date().getFullYear() === 2026 ? 7.13 : 0));
+  assert.equal((await e.get('/api/home')).data.myPoints, (new Date().getFullYear() === 2026 ? 6.63 : 0));
   assert.equal((await e.get('/api/admin/points')).status, 403);
   const all = await a.get('/api/admin/points?year=2026');
   const row = all.data.rows.find(x => x.id === eli.id);
-  assert.equal(row.points, 7.13); assert.equal(all.data.byKind.evening.points, 2);
+  assert.equal(row.points, 6.63); assert.equal(all.data.byKind.evening.points, 1.5);
   assert.ok((await a.get(`/api/admin/points/${eli.id}?year=2026`)).data.lines.length === 5);
   const csvOut = await a.get('/api/admin/points?year=2026&format=csv');
   assert.equal(csvOut.status, 200, JSON.stringify(csvOut.data)); assert.match(String(csvOut.data), /eli Tester/i);
