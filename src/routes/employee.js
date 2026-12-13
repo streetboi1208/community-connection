@@ -278,7 +278,8 @@ r.patch('/me', async (req, res) => {
   const finalE164 = finalPhone ? sms.toE164(finalPhone) : null;
   const phoneChanged = b.phone !== undefined && pii.normPhone(finalPhone || '') !== pii.normPhone(curPhone || '');
   let textsOn = null; // null = no change asked
-  if (b.text_consent !== undefined) textsOn = bool(b.text_consent);
+  // No in-app opt-out (Eddie, Dec 13 2026): texts stop only by replying STOP. The app can only turn them back on.
+  if (b.text_consent !== undefined && bool(b.text_consent)) textsOn = true;
   if (textsOn && !finalPhone) throw new Bad('Add a mobile number to get texts.');
   if (textsOn && !finalE164) throw new Bad('Texts need a 10-digit US mobile number.');
   if (finalE164 && textsOn !== false) {
