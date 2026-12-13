@@ -56,6 +56,8 @@ function createApp() {
   // Twilio webhooks (inbound STOP/START/HELP and delivery receipts). Signed by Twilio, so no session or CSRF header.
   require('./sms').mountWebhooks(app, express);
   app.use('/api/kiosk', require('./routes/kiosk'));
+  // Office TV slideshow: a paired TV has its own device cookie, no employee session (src/routes/tv.js).
+  app.use('/api/tv', require('./routes/tv').tv);
   app.use('/api', loadUser);
   // Terms and disclosures must be accepted before anything else works (src/terms.js).
   app.use('/api', require('./terms').gate);
@@ -71,6 +73,7 @@ function createApp() {
   app.use('/api/admin/email', email.adm);
   app.use('/api/email-prefs', email.emp);
   app.use('/api/committee', require('./routes/committee'));
+  app.use('/api/dashboard', require('./routes/tv').dash);
   // Feature modules (tickets, raffles, rewards store...): one file each in src/modules.
   require('./modules').mount(app);
   app.use('/api/admin', require('./routes/admin'));

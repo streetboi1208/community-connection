@@ -505,6 +505,15 @@ async function migrate() {
     devices int NOT NULL DEFAULT 0,
     delivered int NOT NULL DEFAULT 0,
     at timestamptz NOT NULL DEFAULT now())`);
+  // Dashboard TV mode (Dec 13 2026): office TVs pair once with a 6-digit code, then hold a device token (no employee sign-in).
+  await pool.query(`CREATE TABLE IF NOT EXISTS tv_devices (
+    token_hash text PRIMARY KEY,
+    label text,
+    paired_at timestamptz NOT NULL DEFAULT now(),
+    last_seen timestamptz NOT NULL DEFAULT now(),
+    ip text,
+    user_agent text,
+    revoked_at timestamptz)`);
   // Feature modules (tickets, raffles, rewards store...) create their own tables. See src/modules/index.js.
   await require('../src/modules').migrate(pool);
 }
