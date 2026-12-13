@@ -206,7 +206,7 @@
     [/^#\/admin\/person\/(\d+)$/, vPerson], [/^#\/admin\/import(?:\/([a-z]+))?$/, vImport], [/^#\/admin\/album\/(\d+)$/, vAlbum], [/^#\/admin\/reports$/, vReports], [/^#\/admin\/reports\/build$/, vBuilder], [/^#\/admin\/points$/, vAdminPoints], [/^#\/admin\/points\/(\d+)$/, vAdminPointsPerson],
     [/^#\/admin\/settings$/, vSettings], [/^#\/admin\/security$/, vSecurity], [/^#\/admin\/content$/, vContent], [/^#\/admin\/content\/import$/, vContentImport], [/^#\/admin\/content\/guide$/, vContentGuide],
     [/^#\/admin\/content\/(new-[a-z_]+|\d+)$/, vContentEdit], [/^#\/admin\/601$/, v601], [/^#\/admin\/601\/(new|\d+)$/, v601Edit],
-    [/^#\/ask$/, vAsk], [/^#\/committee$/, vCommittee], [/^#\/admin\/assistant$/, vAdminAssistant],
+    [/^#\/ask$/, vAsk], [/^#\/committee$/, vCommittee], [/^#\/admin\/assistant$/, vAdminAssistant], [/^#\/admin\/org$/, vAdminOrg],
     [/^#\/admin\/email$/, vAdminEmail], [/^#\/admin\/email\/(new|\d+)$/, vAdminEmailEdit], [/^#\/admin\/texting$/, vTexting], [/^#\/admin\/texting\/opp\/(\d+)$/, vTexting]
   ];
   async function route() {
@@ -1434,6 +1434,7 @@
       ['email.draft', '#/admin/email', 'mail', 'Email from the bank'],
       ['email.send', '#/admin/email', 'mail', 'Email from the bank'],
       ['meetings.manage', '#/committee', 'cal', 'Committee meetings'],
+      ['settings.edit', '#/admin/org', 'org', 'Departments and managers'],
       ['settings.edit', '#/admin/push', 'bell', 'App notifications'],
       ['settings.edit', '#/admin/terms', 'doc', 'Terms and disclosures'],
       ['settings.edit', '#/admin/settings', 'gear', 'Settings and audit log'],
@@ -1675,6 +1676,8 @@
     if (limited) return vPersonReset(id, p);
     const isAdmin = roles().includes('admin');
     const brs = S.meta.branches.filter(b => b.market_id === p.market_id);
+    // Linked manager (the org chart behind Ledger's "managers see their own team" rule).
+    const org = can('people.edit') ? await get('/admin/org').catch(() => null) : null;
     main.innerHTML = `<a class="back" href="#/admin/people">${I.left}People</a><h1>${esc(p.first_name + ' ' + p.last_name)}</h1>
       <div class="detail even"><form class="panel" id="ef"><h2>Profile</h2>
         <div class="formgrid">
@@ -1684,7 +1687,8 @@
           <div class="field"><label>Branch</label><select class="input" name="branch_id"><option value="">—</option>${brs.map(b => `<option value="${b.id}" ${b.id === p.branch_id ? 'selected' : ''}>${esc(b.name)}</option>`).join('')}</select></div>
           <div class="field"><label>Department</label><select class="input" name="department_id"><option value="">—</option>${S.meta.departments.map(dd => `<option value="${dd.id}" ${dd.id === p.department_id ? 'selected' : ''}>${esc(dd.name)}</option>`).join('')}</select></div>
           <div class="field"><label>Title</label><input class="input" name="title" value="${esc(p.title || '')}"></div>
-          <div class="field"><label>Manager</label><input class="input" name="manager_name" maxlength="120" value="${esc(p.manager_name || '')}"></div>
+          <div class="field"><label>Manager (as HR wrote it)</label><input class="input" name="manager_name" maxlength="120" value="${esc(p.manager_name || '')}"></div>
+          ${org ? `<div class="field span"><label for="pmgr">Reports to</label><select class="input" id="pmgr" name="manager_id"><option value="">Nobody linked</option>${org.people.filter(x => x.id !== p.id).map(x => `<option value="${x.id}" ${x.id === p.manager_id ? 'selected' : ''}>${esc(x.name)}${x.dept ? ` (${esc(x.dept)})` : ''}</option>`).join('')}</select><small>Managers can ask ${esc(S.asst ? S.asst.name : 'the AI assistant')} about the people who report to them, and only them.</small></div>` : ''}
         </div>
         <small class="muted">Info last confirmed by employee: ${p.info_confirmed_at ? new Date(p.info_confirmed_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : 'never'}</small>
         <label class="toggle"><input type="checkbox" name="officer" ${p.officer ? 'checked' : ''}><span class="sw"></span><small>Bank officer</small></label>
@@ -1717,7 +1721,8 @@
       const f = e.target;
       const body = { first_name: f.first_name.value, last_name: f.last_name.value, title: f.title.value, manager_name: f.manager_name.value, officer: f.officer.checked, active: f.active.checked,
         ...(f.executive && !f.executive.disabled ? { executive: f.executive.checked } : {}),
-        branch_id: f.branch_id.value || null, department_id: f.department_id.value || null };
+        branch_id: f.branch_id.value || null, department_id: f.department_id.value || null,
+        ...(f.manager_id ? { manager_id: f.manager_id.value ? Number(f.manager_id.value) : null } : {}) };
       if (isAdmin) { body.market_id = Number(f.market_id.value); body.roles = [...f.querySelectorAll('[name=role]:checked')].map(x => x.value); }
       if (isAdmin && body.market_id !== p.market_id) body.branch_id = null;
       try { await api('PATCH', '/admin/people/' + id, body); toast('Saved.'); vPerson(id); } catch (err) { showErr($('#ee'), err); }
@@ -2464,7 +2469,7 @@
     });
   }
 
-  const OUTCOME = { answered: ['Answered', 'ok'], not_found: ["Didn't know", 'warn'], declined: ['Declined', ''], blocked: ['Stopped: personal details', 'warn'], error: ['Error', ''], capped: ['Over the cap', ''], busy: ['Too many questions', ''] };
+  const OUTCOME = { answered: ['Answered', 'ok'], not_found: ["Didn't know", 'warn'], declined: ['Declined', ''], private: ['Privacy: someone else', 'warn'], blocked: ['Stopped: personal details', 'warn'], error: ['Error', ''], capped: ['Over the cap', ''], busy: ['Too many questions', ''] };
   async function vAdminAssistant() {
     const f = S.alogF || (S.alogF = { outcome: '', flagged: false, q: '', page: 0 });
     const qs = new URLSearchParams({ ...(f.outcome ? { outcome: f.outcome } : {}), ...(f.flagged ? { flagged: '1' } : {}), ...(f.q ? { q: f.q } : {}), page: f.page });
@@ -2487,7 +2492,7 @@
         <div class="btnrow"><button class="btn red">Save</button>${st.keySet ? '<button class="btn ghost" type="button" id="astest">Test connection</button>' : ''}</div><p class="muted" id="astres" hidden></p></form>` : ''}
       </div>
       <div class="panel"><h2>Questions</h2>
-        <div class="toolbar">${chip('', 'All')}${chip('not_found', "Didn't know", d.counts.not_found)}${chip('declined', 'Declined')}${chip('blocked', 'Stopped')}<button class="chip" data-flag aria-pressed="${f.flagged}">Flagged (${d.counts.flagged})</button>
+        <div class="toolbar">${chip('', 'All')}${chip('not_found', "Didn't know", d.counts.not_found)}${chip('declined', 'Declined')}${chip('blocked', 'Stopped')}${chip('private', 'Privacy')}<button class="chip" data-flag aria-pressed="${f.flagged}">Flagged (${d.counts.flagged})</button>
           <input class="input" id="alq" placeholder="Search questions and answers" value="${esc(f.q)}" style="max-width:260px"></div>
         <p class="muted" style="margin:4px 0 10px">"Didn't know" questions show what to add to The 601 or the app guide. Flag one to follow up.</p>
         <div class="tablewrap"><table class="stbl tight alog"><thead><tr><th>When</th><th>Who</th><th>Question and answer</th><th>Result</th><th></th></tr></thead><tbody>
@@ -2518,6 +2523,46 @@
       try {
         await api('PUT', '/admin/assistant/settings', { enabled: t.enabled.checked, name: t.name.value, cap: Number(t.cap.value), model: t.model.value });
         const r = await get('/assistant'); S.asst = r.assistant; toast('Saved.'); vAdminAssistant();
+      } catch (err) { toast(err.message); }
+    });
+  }
+
+  // ================= departments and managers (who can see whose details) =================
+  async function vAdminOrg() {
+    const d = await get('/admin/org');
+    const st = d.stats; const byId = new Map(d.depts.map(x => [x.id, x]));
+    const path = x => { const out = []; let c = x, n = 0; while (c && n++ < 20) { out.unshift(c.name); c = byId.get(c.parent_id); } return out.join(' › '); };
+    const sorted = d.depts.slice().sort((a, b) => path(a).localeCompare(path(b)));
+    main.innerHTML = `<a class="back" href="#/admin">${I.left}Your tools</a><h1>Departments and managers</h1>
+      <p class="muted" style="max-width:70ch">This decides whose volunteer details each person can ask ${esc(S.asst ? S.asst.name : 'the AI assistant')} about. Everyone: only themselves and their own rank. Managers: the people who report to them. Bank officers: everyone in their department and the departments under it. Culture Committee: their department, but not other committee members. Administrators and executives: the whole bank.</p>
+      <div class="xneed"><a><b>${st.active}</b><small>Active people</small></a><a><b>${st.linked}</b><small>Linked to a manager</small></a><a class="${st.unlinked ? '' : 'zero'}"><b>${st.unlinked}</b><small>Manager name not matched</small></a><a class="${st.no_dept ? '' : 'zero'}"><b>${st.no_dept}</b><small>No department</small></a></div>
+      <div class="formgrid">
+      <div class="panel"><h2>Managers</h2>
+        <p class="muted" style="margin:0 0 8px">Best: import the HR roster with a <code>manager_emp_no</code> column (Data imports). You can also set "Reports to" on anyone's People page, or match the manager names already on file.</p>
+        ${d.canManage ? '<button class="btn ghost" id="olink" type="button">Match manager names now</button><p class="muted" id="olinkOut" hidden></p>' : ''}
+        ${d.unlinked.length ? `<h3 style="margin:12px 0 4px">Names that don't match anyone</h3><div class="list">${d.unlinked.map(u => `<div class="row"><div class="grow">${esc(u.name)}</div><small class="muted">${u.n} ${u.n === 1 ? 'person' : 'people'}</small></div>`).join('')}</div>` : ''}</div>
+      ${d.canManage ? `<form class="panel" id="oscope"><h2>Check someone</h2><div class="field"><label for="osp">Person</label><select class="input" id="osp">${d.people.map(x => `<option value="${x.id}">${esc(x.name)}${x.dept ? ` (${esc(x.dept)})` : ''}</option>`).join('')}</select></div>
+        <button class="btn ghost">Who can they ask about?</button><div id="oscOut"></div></form>` : ''}
+      </div>
+      <div class="panel"><h2>Departments</h2><p class="muted" style="margin:0 0 8px">Put a department under a larger one (for example, a division). Officers in the larger one can then see the departments under it. Roster imports can fill this from a <code>parent_department</code> column.</p>
+        <div class="tablewrap"><table class="stbl tight"><thead><tr><th>Department</th><th class="num">People</th><th class="num">Officers</th><th>Sits under</th></tr></thead><tbody>
+        ${sorted.map(x => `<tr><td>${esc(path(x))}</td><td class="num">${x.people}</td><td class="num">${x.officers}</td><td>${d.canManage ? `<select class="input" data-dpar="${x.id}" aria-label="Parent of ${esc(x.name)}"><option value="">Top level</option>${d.depts.filter(o => o.id !== x.id).map(o => `<option value="${o.id}" ${o.id === x.parent_id ? 'selected' : ''}>${esc(o.name)}</option>`).join('')}</select>` : esc(x.parent_id ? byId.get(x.parent_id).name : 'Top level')}</td></tr>`).join('') || '<tr><td colspan="4" class="muted">No departments yet. They come from the roster import.</td></tr>'}
+        </tbody></table></div></div>`;
+    main.querySelectorAll('[data-dpar]').forEach(sel => sel.addEventListener('change', async () => {
+      try { await api('PUT', '/admin/org/departments/' + sel.dataset.dpar, { parent_id: sel.value ? Number(sel.value) : null }); toast('Saved.'); vAdminOrg(); } catch (err) { toast(err.message); vAdminOrg(); }
+    }));
+    const lb = $('#olink');
+    if (lb) lb.addEventListener('click', async () => {
+      lb.disabled = true;
+      try { const r = await api('POST', '/admin/org/link-managers'); toast(`Linked ${r.linked}.`); vAdminOrg(); } catch (err) { toast(err.message); lb.disabled = false; }
+    });
+    const sf = $('#oscope');
+    if (sf) sf.addEventListener('submit', async e => {
+      e.preventDefault();
+      try {
+        const r = await get('/admin/org/scope/' + $('#osp').value);
+        const label = { bank: 'The whole bank', team: `${r.count} ${r.count === 1 ? 'person' : 'people'}`, self: 'Only themselves' }[r.kind];
+        $('#oscOut').innerHTML = `<p style="margin:8px 0 4px"><b>${label}</b>${r.why.length ? ` <small class="muted">(${r.why.map(esc).join(', ')})</small>` : ''}</p>${r.sample.length ? `<small class="muted">${r.sample.map(esc).join(', ')}${r.count > r.sample.length ? '…' : ''}</small>` : ''}`;
       } catch (err) { toast(err.message); }
     });
   }
