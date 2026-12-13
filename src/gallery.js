@@ -32,7 +32,7 @@ async function extraCounts() {
 
 // Cover photo (index into the album's photos) and description, set by Marketing or admins.
 async function metaMap() {
-  try { return Object.fromEntries((await many('SELECT album_key, cover, description FROM gallery_meta')).map(m => [m.album_key, m])); } catch (e) { return {}; }
+  try { return Object.fromEntries((await many('SELECT album_key, cover, description, title FROM gallery_meta')).map(m => [m.album_key, m])); } catch (e) { return {}; }
 }
 async function albums() {
   const [meta, xc] = await Promise.all([metaMap(), extraCounts()]);
@@ -49,8 +49,9 @@ async function albums() {
     if (!count) continue;
     out.push({ id, title: a.title, date: a.date || '', market: a.market, count, cover: a.cover ? `/api/photos/${a.cover}?size=t` : null });
   }
-  // A chosen cover (or an album made only of shared photos): look up that photo.
+  // A chosen cover (or an album made only of shared photos): look up that photo. A renamed album uses its new name.
   for (const a of out) {
+    if (meta[a.id] && meta[a.id].title) a.title = meta[a.id].title;
     const i = meta[a.id] && meta[a.id].cover;
     if ((i && i < a.count) || !a.cover) { const full = await albumBase(a.id); const p = full && (full.photos[i] || full.photos[0]); if (p) a.cover = p.th; }
   }
@@ -61,16 +62,17 @@ async function album(id) {
   const a0 = await albumBase(id);
   if (!a0) return null;
   let meta = null;
-  try { meta = await one('SELECT cover, description FROM gallery_meta WHERE album_key=$1', [id]); } catch (e) { meta = null; }
-  return { ...a0, cover: meta && meta.cover != null && meta.cover < a0.count ? meta.cover : 0, description: (meta && meta.description) || '' };
+  try { meta = await one('SELECT cover, description, title FROM gallery_meta WHERE album_key=$1', [id]); } catch (e) { meta = null; }
+  return { ...a0, title: (meta && meta.title) || a0.title, cover: meta && meta.cover != null && meta.cover < a0.count ? meta.cover : 0, description: (meta && meta.description) || '' };
 }
-async function setMeta(id, { description, cover }, userId) {
+async function setMeta(id, { description, cover, title }, userId) {
   const a = await albumBase(id);
   if (!a) return null;
   const c = cover == null ? null : Math.max(0, Math.min(a.count - 1, Number(cover) || 0));
-  await one(`INSERT INTO gallery_meta (album_key, cover, description, updated_by) VALUES ($1,$2,$3,$4)
-    ON CONFLICT (album_key) DO UPDATE SET cover=COALESCE($2, gallery_meta.cover), description=COALESCE($5, gallery_meta.description), updated_by=$4, updated_at=now() RETURNING album_key`,
-  [id, c, description == null ? '' : description, userId, description == null ? null : description]);
+  await one(`INSERT INTO gallery_meta (album_key, cover, description, title, updated_by) VALUES ($1,$2,$3,NULLIF($6,''),$4)
+    ON CONFLICT (album_key) DO UPDATE SET cover=COALESCE($2, gallery_meta.cover), description=COALESCE($5, gallery_meta.description),
+      title=CASE WHEN $6::text IS NULL THEN gallery_meta.title ELSE NULLIF($6,'') END, updated_by=$4, updated_at=now() RETURNING album_key`,
+  [id, c, description == null ? '' : description, userId, description == null ? null : description, title == null ? null : title]);
   return album(id);
 }
 async function albumBase(id) {
