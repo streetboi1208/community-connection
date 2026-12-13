@@ -12,11 +12,14 @@
   const md = iso => C().fmtDate(iso, { month: 'short', day: 'numeric' });
   // Same release schedule as the server (src/modules/tickets.js).
   function schedule(t) {
+    if (t.mode === 'all') return { opens: [0, 1, 2, 3, 4].map(() => t.offer_start), cap: null, late: false };
     const opens = [0, 1, 2, 3, 4].map(i => addD(t.offer_start, i * t.days_per_tier));
     const cap = t.all_by ? addD(t.date, -t.all_by) : null;
     return { opens, cap, late: !!(cap && opens[4] > cap) };
   }
   const windowsFor = t => { const o = schedule(t).opens; return o.map((a, i) => { if (i === 4) return md(a) + ' on'; const b = addD(a, t.days_per_tier - 1); return md(a) + '–' + (a.slice(0, 7) === b.slice(0, 7) ? new Date(b + 'T12:00:00').getDate() : md(b)); }); };
+  const MODES = { tiers: 'Tiers: executives first, then each group', all: 'Everyone at once' };
+  const nextNote = t => (t.next ? `Unclaimed seats go to ${TIERS[t.next.stage]} on ${md(t.next.date)}. Anyone who can claim and hasn't gets a "last call" notice the business day before.` : '');
   const lateNote = t => { const sc = schedule(t); return sc.late ? `This schedule opens to everyone ${md(sc.opens[4])}, after your ${md(sc.cap)} deadline. Shorten the days per group or start the offer sooner.` : ''; };
   const ttime = t => C().fmtT(t.start) + (t.end ? ' to ' + C().fmtT(t.end) : '');
 
@@ -140,6 +143,9 @@
     C().main.innerHTML = `<div id="tkA"><a class="back" href="#/admin">${I.left}Your tools</a>
       <div style="display:flex;flex-wrap:wrap;gap:12px;align-items:center"><h1 style="flex:1">Tickets</h1><a class="btn red" href="#/admin/tickets/new">${I.plus.replace('<svg', '<svg width="18" height="18"')}New ticketed event</a></div>
       <p class="muted" style="margin:-8px 0 0">Each event builds its own release schedule from its start date and the days you give each group. Release early anytime if seats aren't moving.</p>
+      ${st.past ? '' : `<details class="panel" style="gap:8px"><summary><b>Release rules by market</b> <small class="muted">${esc(adData.rules.map(x => x.market + ': ' + (x.mode === 'all' ? 'everyone at once' : 'tiers')).join(' · '))}</small></summary>
+        <small class="muted">Smaller markets can open every event to everyone at once. Each event follows its market's rule unless you pick one on the event.</small>
+        <div class="formgrid" style="grid-template-columns:repeat(auto-fit,minmax(220px,1fr))">${adData.rules.filter(x => !adData.myScope || x.market_id === adData.myScope).map(x => `<div class="field"><label for="tr-${x.market_id}">${esc(x.market)}</label><select class="input" id="tr-${x.market_id}" data-trule="${x.market_id}">${Object.entries(MODES).map(([k, l]) => `<option value="${k}" ${x.mode === k ? 'selected' : ''}>${l}</option>`).join('')}</select></div>`).join('')}</div></details>`}
       <div class="toolbar"><button class="chip" type="button" data-past="0" aria-pressed="${!st.past}">Coming up</button><button class="chip" type="button" data-past="1" aria-pressed="${st.past}">Past events</button></div>
       <div class="list">${adData.events.map(t => {
         const used = t.used; const past = t.date < today; const cancelled = t.status === 'cancelled';
@@ -149,7 +155,7 @@
           ${cancelled ? '<span class="pill bad">Cancelled</span>' : `<span class="pill ${used >= t.seats ? 'warn' : ''}">${used} of ${t.seats} seats claimed</span>${t.date <= today ? `<span class="pill ${t.seatsIn < used ? 'warn' : 'ok'}">${t.seatsIn} of ${used} checked in</span>` : ''}`}</div>
         ${!cancelled && t.date === today ? `<div class="panel" style="background:var(--navy);color:#fff;flex-direction:row;flex-wrap:wrap;gap:14px;align-items:center;padding:14px"><div style="flex:1;min-width:200px"><div class="eyebrow" style="color:#ffd27a">${Number(t.start.slice(0, 2)) >= 17 ? 'Tonight' : 'Today'} · check-in code</div><b style="font-size:2rem;letter-spacing:.25em">${esc(t.code)}</b><br><small style="opacity:.85">Post this at the table. Employees type it in the app to check in.</small></div>${notIn ? `<button class="btn sm" type="button" style="background:#fff;color:var(--navy)" data-tkremind="${t.id}">Remind ${notIn} who haven't checked in</button>` : ''}</div>` : ''}
         ${!cancelled && !past && t.date !== today ? `<small class="muted">Check-in code for the CNB table: <b>${esc(t.code)}</b> (shown big here on event day)</small>` : ''}
-        ${past || cancelled ? '' : `<div class="tiers">${TIERS.map((n, i) => `<div class="tier ${i < t.stage ? 'done' : i === t.stage ? 'now' : ''}">${n}<small>${windowsFor(t)[i]}</small></div>`).join('')}</div>
+        ${past || cancelled ? '' : `${t.mode === 'all' ? `<div class="tiers"><div class="tier ${t.stage >= 4 ? 'now' : ''}">All employees at once<small>${md(t.offer_start)} on${t.release_mode === 'market' ? " · market's rule" : ''}</small></div></div>` : `<div class="tiers">${TIERS.map((n, i) => `<div class="tier ${i < t.stage ? 'done' : i === t.stage ? 'now' : ''}">${n}<small>${windowsFor(t)[i]}</small></div>`).join('')}</div>`}
         <div style="display:flex;flex-wrap:wrap;gap:12px;align-items:center">
           ${t.stage < 4 ? `<button class="btn sm red" type="button" data-nexttier="${t.id}">Release to ${TIERS[t.stage + 1]} now</button>` : '<span class="pill ok">Open to all employees</span>'}
           ${t.stage < 0 ? `<small class="muted">Not open to anyone yet. Offer starts ${md(t.offer_start)}.</small>` : ''}
@@ -157,10 +163,10 @@
         </div>
         <div class="formgrid" style="grid-template-columns:repeat(auto-fit,minmax(170px,1fr));background:var(--surface-2);padding:12px;border-radius:8px">
           <div class="field"><label for="ts-${t.id}">Offer starts</label><input class="input" type="date" id="ts-${t.id}" data-tset="${t.id}" data-k="offer_start" value="${t.offer_start}"></div>
-          <div class="field"><label for="td-${t.id}">Days for each group</label><select class="input" id="td-${t.id}" data-tset="${t.id}" data-k="days_per_tier">${dayOpts(t.days_per_tier, [1, 2, 3, 4, 5, 7], n => n + ' day' + (n > 1 ? 's' : ''))}</select></div>
+          ${t.mode === 'all' ? '' : `<div class="field"><label for="td-${t.id}">Days for each group</label><select class="input" id="td-${t.id}" data-tset="${t.id}" data-k="days_per_tier">${dayOpts(t.days_per_tier, [1, 2, 3, 4, 5, 7], n => n + ' day' + (n > 1 ? 's' : ''))}</select></div>`}
           <div class="field"><label for="tg-${t.id}">Guests per employee</label><select class="input" id="tg-${t.id}" data-tset="${t.id}" data-k="max_guests">${dayOpts(t.max_guests, [0, 1, 2, 3, 4, 5, 6], n => (n ? 'Up to +' + n : 'No guests'))}</select></div>
-          <div class="field"><label for="ta-${t.id}">Open to everyone by</label><select class="input" id="ta-${t.id}" data-tset="${t.id}" data-k="all_by">${dayOpts(t.all_by, [...new Set([0, 3, 7, 14, t.all_by])].sort((a, b) => a - b), n => (n ? n + ' days before event' : 'No deadline'))}</select></div>
-          <div style="grid-column:1/-1;font-size:.82rem" class="${t.late ? 'note' : 'muted'}">${t.late ? lateNote(t) : 'Releases happen automatically on these dates, and each group gets a push and text notice.'}</div>
+          ${t.mode === 'all' ? '' : `<div class="field"><label for="ta-${t.id}">Open to everyone by</label><select class="input" id="ta-${t.id}" data-tset="${t.id}" data-k="all_by">${dayOpts(t.all_by, [...new Set([0, 3, 7, 14, t.all_by])].sort((a, b) => a - b), n => (n ? n + ' days before event' : 'No deadline'))}</select></div>`}
+          <div style="grid-column:1/-1;font-size:.82rem" class="${t.late ? 'note' : 'muted'}">${t.late ? lateNote(t) : (t.mode === 'all' ? 'Everyone ' : 'Each group ') + `${t.notify_scope === 'all' ? 'in every market' : 'in ' + esc(t.market)} gets a push, text and email notice when it opens to them, with a reminder to name their guests. ${nextNote(t)}`}</div>
         </div>`}
         <div class="tablewrap"><table style="min-width:420px"><thead><tr><th>Employee</th><th>Guests</th><th class="num">Seats</th>${t.date <= today && !cancelled ? '<th>Check-in</th>' : ''}</tr></thead><tbody>${t.claims.map(c => {
           const [k, l] = tkStatus(t, c, today); const act = `${t.id}|${c.id}`;
@@ -176,7 +182,7 @@
     const P = document.getElementById('tkA'); if (!P) return;
     P.addEventListener('click', async e => {
       const b = e.target.closest('button'); if (!b || b.disabled) return;
-      if (b.dataset.past) { st.past = b.dataset.past === '1'; return vTickets(); }
+      if (b.dataset.past !== undefined && b.dataset.past !== '') { st.past = b.dataset.past === '1'; return vTickets(); }
       if (b.dataset.nexttier) {
         const t = adData.events.find(x => x.id === Number(b.dataset.nexttier));
         if (!(await ask(`Release ${t.title} to ${TIERS[t.stage + 1]} now? They'll get a notice.`, { yes: 'Release now', danger: false }))) return;
@@ -194,6 +200,8 @@
       }
     });
     P.addEventListener('change', async e => {
+      const rl = e.target.closest('[data-trule]');
+      if (rl) { try { await api('PUT', '/admin/tickets/rules', { market_id: Number(rl.dataset.trule), mode: rl.value }); toast('Saved. Events in this market follow the new rule.'); vTickets(); } catch (err) { toast(err.message); vTickets(); } return; }
       const el = e.target.closest('[data-tset]'); if (!el) return;
       const k = el.dataset.k; const v = k === 'offer_start' ? el.value : Number(el.value);
       try { await api('PUT', `/admin/tickets/${el.dataset.tset}`, { [k]: v }); toast('Saved.'); vTickets(); } catch (err) { toast(err.message); vTickets(); }
@@ -205,17 +213,18 @@
   async function vTNew(id) {
     const { get, esc, I, S, fmtDate, fmtT, roles } = C();
     const isNew = id === 'new';
-    const [cs, vs, cur] = await Promise.all([get('/admin/tickets/contacts'), get('/admin/tickets/venues'), isNew ? null : get('/admin/tickets').then(async r => r.events.find(x => x.id === Number(id)) || (await get('/admin/tickets?past=1')).events.find(x => x.id === Number(id)))]);
+    const [cs, vs, rl, cur] = await Promise.all([get('/admin/tickets/contacts'), get('/admin/tickets/venues'), get('/admin/tickets/rules'), isNew ? null : get('/admin/tickets').then(async r => r.events.find(x => x.id === Number(id)) || (await get('/admin/tickets?past=1')).events.find(x => x.id === Number(id)))]);
     if (!isNew && !cur) return C().go('#/admin/tickets');
     const mktLocked = roles().includes('mkta') && !roles().includes('admin');
     if (!draft || draft._id !== id) {
-      draft = cur ? { _id: id, title: cur.title, host: cur.host || '', market_id: cur.market_id, venue: cur.venue, address: cur.address, date: cur.date, start_time: cur.start, end_time: cur.end || '', kind: cur.kind, dress: cur.dress, dress_note: cur.dress_note, seats: cur.seats, max_guests: cur.max_guests, details: cur.details, poc_id: cur.poc_id || S.me.id, poc_mode: cur.poc_mode, offer_start: cur.offer_start, days_per_tier: cur.days_per_tier, all_by: cur.all_by, status: cur.status, claimed: cur.used }
-        : { _id: id, title: '', host: '', market_id: S.me.market_id, venue: '', address: '', date: '', start_time: '18:30', end_time: '', kind: 'evening', dress: 'Business casual', dress_note: '', seats: 8, max_guests: 1, details: '', poc_id: S.me.id, poc_mode: 'each', offer_start: S.meta.today, days_per_tier: 3, all_by: 7 };
+      draft = cur ? { _id: id, title: cur.title, host: cur.host || '', market_id: cur.market_id, venue: cur.venue, address: cur.address, date: cur.date, start_time: cur.start, end_time: cur.end || '', kind: cur.kind, dress: cur.dress, dress_note: cur.dress_note, seats: cur.seats, max_guests: cur.max_guests, details: cur.details, poc_id: cur.poc_id || S.me.id, poc_mode: cur.poc_mode, offer_start: cur.offer_start, days_per_tier: cur.days_per_tier, all_by: cur.all_by, release_mode: cur.release_mode || 'market', notify_scope: cur.notify_scope || 'market', status: cur.status, claimed: cur.used }
+        : { _id: id, title: '', host: '', market_id: S.me.market_id, venue: '', address: '', date: '', start_time: '18:30', end_time: '', kind: 'evening', dress: 'Business casual', dress_note: '', seats: 8, max_guests: 1, details: '', poc_id: S.me.id, poc_mode: 'each', offer_start: S.meta.today, days_per_tier: 3, all_by: 7, release_mode: 'market', notify_scope: 'market' };
     }
     const d = draft;
     const f = (k, l, ph, span, type, extra) => `<div class="field${span ? ' span' : ''}"><label for="tn-${k}">${l}</label><input class="input" ${type ? `type="${type}"` : ''} id="tn-${k}" data-tn="${k}" value="${esc(d[k])}" placeholder="${ph || ''}" ${extra || ''}></div>`;
     const sel = (k, l, opts, span, note) => `<div class="field${span ? ' span' : ''}"><label for="tn-${k}">${l}</label><select class="input" id="tn-${k}" data-tn="${k}" ${k === 'market_id' && mktLocked ? 'disabled' : ''}>${opts.map(([v, t]) => `<option value="${esc(v)}" ${String(d[k]) === String(v) ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>${note ? `<small class="muted">${note}</small>` : ''}</div>`;
-    const t = { ...d, date: d.date || S.meta.today, offer_start: d.offer_start || S.meta.today, days_per_tier: Number(d.days_per_tier), all_by: Number(d.all_by) };
+    const mktRule = (rl.rules.find(x => x.market_id === Number(d.market_id)) || {}).mode || 'tiers';
+    const t = { ...d, mode: d.release_mode === 'market' ? mktRule : d.release_mode, date: d.date || S.meta.today, offer_start: d.offer_start || S.meta.today, days_per_tier: Number(d.days_per_tier), all_by: Number(d.all_by) };
     const valid = d.title.trim() && d.venue.trim() && d.address.trim() && d.date && d.start_time && Number(d.seats) > 0;
     const curV = vs.venues.find(v => v.venue === d.venue && v.address === d.address);
     const mk = id2 => (S.meta.markets.find(m => m.id === Number(id2)) || {}).name || '';
@@ -242,12 +251,14 @@
       <small class="muted">Defaults to whoever creates it. Employees see this person as the contact for questions. Notices go to the app.</small></div>
     <h2>Release schedule</h2>
     <div class="formgrid">
+      ${sel('release_mode', 'Release', [['market', `${mk(d.market_id)} rule (${mktRule === 'all' ? 'everyone at once' : 'tiers'})`], ['tiers', MODES.tiers], ['all', MODES.all]], true)}
       ${f('offer_start', 'Offer starts', '', false, 'date')}
-      ${sel('days_per_tier', 'Days for each group', [1, 2, 3, 4, 5, 7].map(n => [n, n + ' day' + (n > 1 ? 's' : '')]))}
-      ${sel('all_by', 'Open to everyone by', [...new Set([0, 3, 5, 7, 10, 14, Number(d.all_by)])].sort((a, b) => a - b).map(n => [n, n ? n + ' days before event' : 'No deadline']))}
+      ${t.mode === 'all' ? '' : sel('days_per_tier', 'Days for each group', [1, 2, 3, 4, 5, 7].map(n => [n, n + ' day' + (n > 1 ? 's' : '')]))}
+      ${t.mode === 'all' ? '' : sel('all_by', 'Open to everyone by', [...new Set([0, 3, 5, 7, 10, 14, Number(d.all_by)])].sort((a, b) => a - b).map(n => [n, n ? n + ' days before event' : 'No deadline']))}
+      ${sel('notify_scope', 'Who gets the notices', [['market', `${mk(d.market_id)} employees`], ['all', 'Employees in every market']])}
     </div>
-    <div class="tiers">${TIERS.map((n, i) => `<div class="tier ${i === 0 ? 'now' : ''}">${n}<small>${windowsFor(t)[i]}</small></div>`).join('')}</div>
-    ${d.date && lateNote(t) ? `<div class="note">${lateNote(t)}</div>` : '<small class="muted">Each group gets a push and text notice when it opens to them. You can release to the next group early from the Tickets page.</small>'}
+    ${t.mode === 'all' ? `<div class="tiers"><div class="tier now">All employees at once<small>${md(t.offer_start)} on</small></div></div>` : `<div class="tiers">${TIERS.map((n, i) => `<div class="tier ${i === 0 ? 'now' : ''}">${n}<small>${windowsFor(t)[i]}</small></div>`).join('')}</div>`}
+    ${d.date && lateNote(t) ? `<div class="note">${lateNote(t)}</div>` : `<small class="muted">${t.mode === 'all' ? 'Everyone gets' : 'Each group gets'} a push, text and email notice when it opens to them, with a reminder to name their guests${t.mode === 'all' ? '' : ' and the date unclaimed seats move to the next group. The business day before each release, anyone who can claim and hasn\'t gets a "last call" notice. You can release early from the Tickets page'}. Notices go out 8 to 5 on business days.</small>`}
     <p class="err" id="tnErr" hidden></p>
     <div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn red" type="button" id="tnGo" ${valid ? '' : 'disabled'}>${isNew ? 'Create event' : 'Save changes'}</button><a class="btn ghost" href="#/admin/tickets">Cancel</a>
       ${!isNew && d.status !== 'cancelled' ? (d.claimed ? '<button class="btn ghost" type="button" id="tnCancel">Cancel this event</button>' : '<button class="btn ghost" type="button" id="tnDel">Delete event</button>') : ''}</div>

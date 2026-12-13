@@ -9,11 +9,19 @@
 //   - Admin sets max guests per employee; every guest is named and takes a seat. Seats can be given back one at a time.
 //   - Event-day check-in: a 4-digit code posted at the CNB table, typed in the app; the employee confirms which guests came.
 //     Reminder before the event, "Did you make it?" the morning after; admins mark attended / no-show / excused.
+//   - Release rules by market (Eddie, Dec 13 2026): each market is either "tiers" (the order above) or "all"
+//     (everyone at once, e.g. the smaller Dallas and Lubbock markets). Setting ticket_market_rules {marketId: mode};
+//     a market with no rule uses tiers. Each event follows its market's rule unless it picks one itself.
+//   - Notices (Eddie, Dec 13 2026): when an event opens to a group, that group hears about it (push, text, and
+//     work email once email is live) with a reminder to name any guests and the date unclaimed seats open to more
+//     people. The business day before the next release (about 24 hours ahead), anyone who can claim and hasn't
+//     gets a "claim now" notice. All of it follows the 8-to-5 weekday window (src/sendwindow.js). By default only
+//     the event's market gets notices; an event can choose all markets.
 //   - Points: checking in (or being marked attended) records event attendance, which earns the event rate
 //     (dinner or evening 0.5/hr, luncheon 0.25/hr, up to 2 hours; src/points.js). Guests earn nothing.
 const express = require('express');
 const crypto = require('crypto');
-const { q, one, many, tx, audit } = require('../db');
+const { q, one, many, tx, audit, setting } = require('../db');
 const A = require('../auth');
 const { Bad, str, int, isoDate, hhmm, oneOf, today } = require('../util');
 const SW = require('../sendwindow');
@@ -55,6 +63,8 @@ async function migrate(pool) {
     created_at timestamptz NOT NULL DEFAULT now(),
     updated_by int REFERENCES employees(id),
     updated_at timestamptz NOT NULL DEFAULT now())`);
+  await pool.query(`ALTER TABLE ticket_events ADD COLUMN IF NOT EXISTS release_mode text NOT NULL DEFAULT 'market'`);
+  await pool.query(`ALTER TABLE ticket_events ADD COLUMN IF NOT EXISTS notify_scope text NOT NULL DEFAULT 'market'`);
   await pool.query(`CREATE INDEX IF NOT EXISTS ticket_events_date_idx ON ticket_events(date)`);
   await pool.query(`CREATE TABLE IF NOT EXISTS ticket_claims (
     id serial PRIMARY KEY,
@@ -88,11 +98,23 @@ function tierOf(e) {
   if (e.culture_committee) return 3;
   return 4;
 }
+// ---------- release rules by market ----------
+const MODES = ['tiers', 'all'];
+let RULES = { at: 0, v: {} };
+async function loadRules(force) {
+  if (!force && Date.now() - RULES.at < 30000) return RULES.v;
+  const v = await setting('ticket_market_rules', {});
+  RULES = { at: Date.now(), v: v && typeof v === 'object' ? v : {} };
+  return RULES.v;
+}
+const marketMode = id => (RULES.v[String(id)] === 'all' ? 'all' : 'tiers');
+const modeOf = t => (t.release_mode === 'tiers' || t.release_mode === 'all' ? t.release_mode : marketMode(t.market_id));
 const addDays = (iso, n) => { const d = new Date(String(iso).slice(0, 10) + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 const ymd = d => (typeof d === 'string' ? d.slice(0, 10) : d);
 // Opening date for each of the five groups, and the "open to everyone by" date.
 function schedule(t) {
   const start = ymd(t.offer_start), days = t.days_per_tier;
+  if (modeOf(t) === 'all') return { opens: [start, start, start, start, start], cap: null, late: false };
   const opens = [0, 1, 2, 3, 4].map(i => addDays(start, i * days));
   const cap = t.all_by ? addDays(ymd(t.date), -t.all_by) : null;
   return { opens, cap, late: !!(cap && opens[4] > cap) };
@@ -104,6 +126,14 @@ function stageOf(t, on = today()) {
   opens.forEach((d, i) => { if (on >= d) s = i; });
   if (cap && on >= cap && on >= opens[0]) s = 4;
   return Math.max(s, t.manual_stage, t.reached_stage == null ? -1 : t.reached_stage);
+}
+// The next automatic release after `on`: { date, stage }, or null when it's open to everyone or nothing is scheduled.
+function nextRelease(t, on = today()) {
+  const s = stageOf(t, on);
+  if (s >= 4) return null;
+  const end = ymd(t.date);
+  for (let d = addDays(on, 1); d <= end; d = addDays(d, 1)) { const n = stageOf(t, d); if (n > s) return { date: d, stage: n }; }
+  return null;
 }
 
 // ---------- shaping ----------
@@ -159,6 +189,7 @@ async function tellContact(t, who, what) {
 }
 
 const r = express.Router();
+r.use(async (req, res, next) => { if (/^\/(admin\/)?tickets/.test(req.path)) await loadRules(); next(); });
 const signedIn = (req, res, next) => {
   if (!req.user) return res.status(401).json({ error: 'Please sign in.' });
   if (req.user.must_change) return res.status(403).json({ error: 'Please set a new password first.', mustChange: true });
@@ -282,11 +313,34 @@ r.get('/admin/tickets', manage, async (req, res) => {
     const sc = schedule(t);
     const cs = claims.filter(c => c.event_id === t.id);
     events.push({ ...shapeEvent(t), stage, opens: sc.opens, cap: sc.cap, late: sc.late, offer_start: ymd(t.offer_start), days_per_tier: t.days_per_tier, all_by: t.all_by,
+      release_mode: t.release_mode, mode: modeOf(t), notify_scope: t.notify_scope, next: nextRelease(t, on),
       code: t.code, poc_id: t.poc_id, poc_mode: t.poc_mode, contact: t.poc_id ? `${t.poc_first} ${t.poc_last}` : null,
       used: cs.reduce((a, c) => a + seatsOf(c), 0), seatsIn: cs.filter(c => c.checked_in_at || c.attendance === 'attended').reduce((a, c) => a + 1 + (c.checked_in_at ? c.checked_guests.length : c.guests.length), 0),
       claims: cs.map(c => ({ id: c.id, name: fullName(c), active: c.active, guests: c.guests, checked_in_at: c.checked_in_at, checked_guests: c.checked_guests, attendance: c.attendance })) });
   }
-  res.json({ events, tiers: TIERS, today: on, dress: DRESS, kinds: KINDS });
+  res.json({ events, tiers: TIERS, today: on, dress: DRESS, kinds: KINDS, rules: await marketRules(), myScope: m || null });
+});
+
+// Release rules by market: every market with its mode ('tiers' or 'all').
+async function marketRules() {
+  await loadRules(true);
+  return (await many('SELECT id, name FROM markets ORDER BY id')).map(x => ({ market_id: x.id, market: x.name, mode: marketMode(x.id) }));
+}
+r.get('/admin/tickets/rules', manage, async (req, res) => res.json({ rules: await marketRules() }));
+r.put('/admin/tickets/rules', manage, async (req, res) => {
+  const b = req.body || {};
+  const mid = int(b.market_id, 'Market', { min: 1 });
+  const mode = oneOf(b.mode, 'Release rule', MODES);
+  inScope(req.user, mid);
+  if (!(await one('SELECT 1 FROM markets WHERE id=$1', [mid]))) throw new Bad('Market not found.', 404);
+  const cur = { ...(await loadRules(true)) };
+  const before = marketMode(mid);
+  cur[String(mid)] = mode;
+  await q(`INSERT INTO settings (key, value) VALUES ('ticket_market_rules', $1) ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value`, [JSON.stringify(cur)]);
+  await loadRules(true);
+  await audit(req.user.id, 'ticket.market_rule', `market:${mid}`, { from: before, to: mode });
+  await sendReleaseNotices();
+  res.json({ ok: true, rules: await marketRules() });
 });
 
 // People who can be the CNB contact: anyone with an admin role, the Culture Committee and officers.
@@ -322,13 +376,15 @@ function readEvent(b, { partial = false, cur = {} } = {}) {
     poc_mode: v('poc_mode', x => oneOf(x || 'each', 'Notify them', ['each', 'daily', 'off'])),
     offer_start: v('offer_start', x => isoDate(x, 'Offer starts')),
     days_per_tier: v('days_per_tier', x => int(x == null ? 3 : x, 'Days for each group', { min: 1, max: 14 })),
-    all_by: v('all_by', x => int(x == null ? 7 : x, 'Open to everyone by', { min: 0, max: 60 }))
+    all_by: v('all_by', x => int(x == null ? 7 : x, 'Open to everyone by', { min: 0, max: 60 })),
+    release_mode: v('release_mode', x => oneOf(x || 'market', 'Release', ['market', ...MODES])),
+    notify_scope: v('notify_scope', x => oneOf(x || 'market', 'Who hears about it', ['market', 'all']))
   };
   if (out.end_time && toMin(out.end_time) <= toMin(hm(out.start_time))) throw new Bad('End time must be after the start time.');
   if (ymd(out.offer_start) > ymd(out.date)) throw new Bad('The offer has to start before the event.');
   return out;
 }
-const COLS = ['title', 'host', 'market_id', 'venue', 'address', 'date', 'start_time', 'end_time', 'kind', 'dress', 'dress_note', 'details', 'seats', 'max_guests', 'poc_id', 'poc_mode', 'offer_start', 'days_per_tier', 'all_by'];
+const COLS = ['title', 'host', 'market_id', 'venue', 'address', 'date', 'start_time', 'end_time', 'kind', 'dress', 'dress_note', 'details', 'seats', 'max_guests', 'poc_id', 'poc_mode', 'offer_start', 'days_per_tier', 'all_by', 'release_mode', 'notify_scope'];
 const newCode = () => String(crypto.randomInt(0, 10000)).padStart(4, '0');
 
 r.post('/admin/tickets', manage, async (req, res) => {
@@ -339,6 +395,7 @@ r.post('/admin/tickets', manage, async (req, res) => {
   const row = await one(`INSERT INTO ticket_events (${COLS.join(',')}, code, created_by, updated_by) VALUES (${COLS.map((c, i) => '$' + (i + 1)).join(',')}, $${COLS.length + 1}, $${COLS.length + 2}, $${COLS.length + 2}) RETURNING id`,
     [...COLS.map(c => d[c]), newCode(), req.user.id]);
   await audit(req.user.id, 'ticket.create', `ticket_event:${row.id}`, { title: d.title, seats: d.seats });
+  await sendReleaseNotices();
   res.json({ id: row.id });
 });
 
@@ -360,6 +417,7 @@ r.put('/admin/tickets/:id', manage, async (req, res) => {
   await q(`UPDATE ticket_events SET ${COLS.map((c, i) => `${c}=$${i + 2}`).join(', ')}, updated_by=$${COLS.length + 2}, updated_at=now() WHERE id=$1`,
     [t.id, ...COLS.map(c => d[c]), req.user.id]);
   await audit(req.user.id, 'ticket.edit', `ticket_event:${t.id}`, Object.fromEntries(COLS.filter(c => String(d[c] ?? '') !== String(cur[c] ?? '')).map(c => [c, d[c]])));
+  await sendReleaseNotices();
   res.json({ ok: true });
 });
 
@@ -425,10 +483,42 @@ r.delete('/admin/tickets/:id', manage, async (req, res) => {
 });
 
 // ================= background notices =================
+const dayLabel = iso => new Date(ymd(iso) + 'T12:00:00Z').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' });
+const longDay = iso => new Date(ymd(iso) + 'T12:00:00Z').toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', timeZone: 'UTC' });
+// Everyone who should hear about an event: active people with a sign-in, in its market unless it notifies all markets.
+async function audienceOf(t) {
+  const rows = await many(`SELECT id, market_id, officer, officer_title, title, executive, culture_committee FROM employees
+    WHERE active AND username IS NOT NULL AND ($1::int IS NULL OR market_id=$1)`, [t.notify_scope === 'all' ? null : t.market_id]);
+  return rows;
+}
+// Work email for ticket notices. Only once email is live (MAIL_LIVE); until then push and text carry them.
+// It goes through the same queue as other emails, so the send window, opt-outs and CNB-only addresses all apply.
+async function emailPeople(ids, subject, body) {
+  if (!ids.length) return 0;
+  let M; try { M = require('../mail'); } catch { return 0; }
+  if (!M.config().live) return 0;
+  const base = (process.env.PUBLIC_BASE_URL || '').replace(/\/+$/, '');
+  const m = await one(`INSERT INTO email_messages (subject, body, button_label, button_url, audience, status, sent_at, recipient_count, provider)
+    VALUES ($1,$2,'Reserve your seat',$3,$4,'sending',now(),$5,$6) RETURNING id`,
+  [subject, body, base ? base + '/#/events' : null, JSON.stringify({ tickets: true }), ids.length, M.config().provider]);
+  await q(`INSERT INTO email_recipients (message_id, employee_id) SELECT $1, unnest($2::int[]) ON CONFLICT DO NOTHING`, [m.id, ids]);
+  M.kick();
+  return ids.length;
+}
+function openText(t, next) {
+  const guests = t.max_guests ? ` Bringing someone? Add their name when you claim (up to ${t.max_guests} guest${t.max_guests > 1 ? 's' : ''}).` : '';
+  const rel = next ? ` Unclaimed seats open to more employees ${longDay(next.date)}.` : '';
+  return {
+    title: 'Tickets available: ' + t.title,
+    body: `${dayLabel(t.date)} at ${t.venue}. Reserve your seat in the app.${guests}${rel}`,
+    email: `Hi {first_name},\n\nTickets are available for **${t.title}** on ${longDay(t.date)} at ${t.venue}${t.host ? ` (hosted by ${t.host})` : ''}.\n\nReserve your spot in Community Connection under Events.${t.max_guests ? ` If you want to bring someone, include their name when you claim (up to ${t.max_guests} guest${t.max_guests > 1 ? 's' : ''}).` : ''}${next ? `\n\nUnclaimed seats will be released to more employees on **${longDay(next.date)}**.` : ''}\n\nSeats are first come, first served.`
+  };
+}
 // Each group gets a notice when an event opens to them (business hours only; texts wait for the window anyway).
 async function sendReleaseNotices(on = today()) {
   await SW.loadExtra();
   if (!SW.isOpen()) return 0;
+  await loadRules();
   const rows = await many(EVENT_SQL + ` WHERE t.status='open' AND t.date >= $1`, [on]);
   let n = 0;
   for (const t of rows) {
@@ -436,10 +526,41 @@ async function sendReleaseNotices(on = today()) {
     if (s <= t.notified_stage) continue;
     const claimed = await one(`UPDATE ticket_events SET notified_stage=$2 WHERE id=$1 AND notified_stage=$3 RETURNING id`, [t.id, s, t.notified_stage]);
     if (!claimed) continue;
-    const people = await many(`SELECT id, officer, officer_title, title, executive, culture_committee FROM employees WHERE active AND username IS NOT NULL`);
+    const people = await audienceOf(t);
     const ids = people.filter(p => { const k = tierOf(p); return k <= s && k > t.notified_stage; }).map(p => p.id);
-    const day = new Date(ymd(t.date) + 'T12:00:00Z').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' });
-    await notify(ids, { title: 'Tickets open: ' + t.title, body: `${day} at ${t.venue}. Claim a seat in the app while they last.`, key: `tkopen:${t.id}:${s}` });
+    const msg = openText(t, nextRelease(t, on));
+    await notify(ids, { title: msg.title, body: msg.body, key: `tkopen:${t.id}:${s}` });
+    await emailPeople(ids, msg.title, msg.email);
+    n += ids.length;
+  }
+  return n;
+}
+// About 24 hours before unclaimed seats move to the next group: "claim now" to everyone who can claim and hasn't.
+// It goes at 8 AM the business day before; if that day is closed, 3 PM the last business day before (sendwindow.reminderAt).
+async function sendLastCall(now = new Date()) {
+  await SW.loadExtra();
+  if (!SW.isOpen(now)) return 0;
+  await loadRules();
+  const on = today();
+  const rows = await many(EVENT_SQL + ` WHERE t.status='open' AND t.date > $1`, [on]);
+  let n = 0;
+  for (const t of rows) {
+    const s = await syncStage(t, on);
+    if (s < 0) continue;
+    const nx = nextRelease(t, on);
+    if (!nx) continue;
+    if (now < SW.reminderAt(SW.at(nx.date, SW.OPEN_HM), 24)) continue;
+    const used = (await one(`SELECT COALESCE(sum(1 + jsonb_array_length(guests)),0)::int AS n FROM ticket_claims WHERE event_id=$1`, [t.id])).n;
+    const key = `tkwarn:${t.id}:${nx.stage}`;
+    if (used >= t.seats) continue;
+    const ins = await one(`INSERT INTO push_log (dedupe_key, kind, title) VALUES ($1,'tickets',$2) ON CONFLICT (dedupe_key) DO NOTHING RETURNING id`, [key, t.title]);
+    if (!ins) continue;
+    const have = new Set((await many('SELECT employee_id FROM ticket_claims WHERE event_id=$1', [t.id])).map(x => x.employee_id));
+    const ids = (await audienceOf(t)).filter(p => tierOf(p) <= s && !have.has(p.id)).map(p => p.id);
+    const left = t.seats - used;
+    const when = nx.date === SW.addDays(on, 1) ? 'tomorrow' : 'on ' + longDay(nx.date);
+    await notify(ids, { title: 'Last call: ' + t.title, body: `${left} seat${left === 1 ? '' : 's'} left. Unclaimed seats open to more employees ${when}. Want one? Claim it in the app now.`, key });
+    await emailPeople(ids, 'Last call: ' + t.title, `Hi {first_name},\n\nWe're about to release the remaining seats for **${t.title}** (${longDay(t.date)}, ${t.venue}) to more employees ${when}.\n\nIf you'd like tickets, claim them in Community Connection under Events now. ${left} seat${left === 1 ? ' is' : 's are'} left. Remember to include the names of anyone you're bringing.`);
     n += ids.length;
   }
   return n;
@@ -486,8 +607,9 @@ async function sendContactSummaries() {
 }
 async function tick() {
   await sendReleaseNotices();
+  await sendLastCall();
   await sendEventReminders();
   await sendContactSummaries();
 }
 
-module.exports = { name, migrate, router: r, perms, tick, tierOf, schedule, stageOf, TIERS, sendReleaseNotices, sendEventReminders };
+module.exports = { name, migrate, router: r, perms, tick, tierOf, schedule, stageOf, nextRelease, TIERS, sendReleaseNotices, sendLastCall, sendEventReminders, _setRules: v => { RULES = { at: Date.now(), v }; } };
