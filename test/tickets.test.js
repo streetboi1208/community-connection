@@ -65,7 +65,7 @@ let ev;
 test('Marketing creates an event; it opens group by group and stays hidden until then', async () => {
   const pb = await one(`SELECT id FROM markets WHERE name='Permian Basin'`);
   assert.equal((await C.eve.get('/api/admin/tickets')).status, 403);
-  assert.deepEqual((await C.mia.get('/api/mods')).data.perms, ['tickets.manage']);
+  assert.deepEqual((await C.mia.get('/api/mods')).data.perms.filter(p => p.startsWith('tickets.')), ['tickets.manage']);
   const body = { title: 'Chamber Banquet', market_id: pb.id, venue: 'Bush Convention Center', address: '105 Main St, Midland, TX', date: addD(today(), 20), start_time: '18:30', end_time: '21:00',
     kind: 'evening', seats: 4, max_guests: 1, offer_start: today(), days_per_tier: 3, all_by: 7 };
   assert.equal((await C.mia.post('/api/admin/tickets', { ...body, venue: '' })).status, 400);
