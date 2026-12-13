@@ -92,11 +92,11 @@ async function ledger({ employeeIds = null, from = '1900-01-01', to = '2999-12-3
 function totals(lines) {
   const out = {};
   for (const l of lines) {
-    const t = out[l.employee_id] || (out[l.employee_id] = { points: 0, volunteerPoints: 0, eventPoints: 0, boardPoints: 0, trainingPoints: 0, volunteerHours: 0, eventHours: 0, boardHours: 0, lines: 0 });
+    const t = out[l.employee_id] || (out[l.employee_id] = { points: 0, volunteerPoints: 0, eventPoints: 0, boardPoints: 0, trainingPoints: 0, noshowPoints: 0, volunteerHours: 0, eventHours: 0, boardHours: 0, lines: 0 });
     t.points += l.points; t.lines++;
-    if (l.kind === 'volunteer' || l.kind === 'bank') { t.volunteerPoints += l.points; t.volunteerHours += l.hours; } else if (l.kind === 'board') { t.boardPoints += l.points; t.boardHours += l.hours; } else if (l.kind === 'training') { t.trainingPoints += l.points; } else { t.eventPoints += l.points; t.eventHours += l.hours; }
+    if (l.kind === 'volunteer' || l.kind === 'bank') { t.volunteerPoints += l.points; t.volunteerHours += l.hours; } else if (l.kind === 'board') { t.boardPoints += l.points; t.boardHours += l.hours; } else if (l.kind === 'training') { t.trainingPoints += l.points; } else if (l.kind === 'noshow') { t.noshowPoints += l.points; } else { t.eventPoints += l.points; t.eventHours += l.hours; }
   }
-  for (const t of Object.values(out)) for (const k of ['points', 'volunteerPoints', 'eventPoints', 'boardPoints', 'trainingPoints', 'volunteerHours', 'eventHours', 'boardHours']) t[k] = round2(t[k]);
+  for (const t of Object.values(out)) for (const k of ['points', 'volunteerPoints', 'eventPoints', 'boardPoints', 'trainingPoints', 'noshowPoints', 'volunteerHours', 'eventHours', 'boardHours']) t[k] = round2(t[k]);
   return out;
 }
 

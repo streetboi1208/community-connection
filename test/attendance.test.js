@@ -1,5 +1,6 @@
 'use strict';
-// No-shows and cancellations: every cancellation recorded (late = within 24 hours), reasons, roster marks, report.
+// No-shows and cancellations: every cancellation recorded (late = within 24 hours), reasons, roster marks, report,
+// no-show points (Administrator setting, fixed when marked) and "We missed you" reasons.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 if (!process.env.TEST_DATABASE_URL) { test('attendance tests', { skip: 'TEST_DATABASE_URL not set' }, () => {}); return; }
@@ -16,6 +17,7 @@ const C = {};
 test.before(async () => {
   await migrate();
   await q('TRUNCATE sessions, audit_log, employees, opportunities RESTART IDENTITY CASCADE');
+  await q(`DELETE FROM settings WHERE key='noshow_points'`);
   pb = (await one(`SELECT id FROM markets WHERE name='Permian Basin'`)).id;
   ids.ada = await addPerson({ one }, 'A-1', 'ada.admin', { roles: ['admin'] });
   ids.cal = await addPerson({ one }, 'A-2', 'cal.ccm', { roles: ['ccm'] });
@@ -78,4 +80,49 @@ test('the report adds up show rate, no-shows and late cancellations by employee'
   const csv = await fetch(`${base}/api/admin/attendance?format=csv&from=2000-01-01&to=2999-12-31`, { headers: { cookie: C.ada.cookie } });
   assert.match(await csv.text(), /Show rate/);
   assert.equal((await C.eve.get('/api/admin/attendance')).status, 403);
+});
+
+const P = require('../src/points');
+const noshowLines = async id => (await P.ledger({ employeeIds: [id] })).filter(l => l.kind === 'noshow');
+
+test('a no-show takes the default 1 point off; excused takes nothing', async () => {
+  const eve = await noshowLines(ids.eve);
+  assert.equal(eve.length, 1); assert.equal(eve[0].points, -1); assert.match(eve[0].what, /No-show: Pantry/);
+  assert.equal((await noshowLines(ids.bo)).length, 0, 'excused');
+  assert.equal(P.totals(eve)[ids.eve].noshowPoints, -1);
+  const inbox = await one(`SELECT title, url FROM inbox WHERE employee_id=$1 AND title='We missed you'`, [ids.eve]);
+  assert.ok(inbox, 'asked why'); assert.match(inbox.url, /#\/missed\/\d+/);
+});
+
+test('only Administrators change the amount; old no-shows keep theirs', async () => {
+  assert.equal((await C.cal.put('/api/admin/attendance/settings', { noshowPoints: 2 })).status, 403);
+  assert.equal((await C.ada.put('/api/admin/attendance/settings', { noshowPoints: 3.3 })).status, 400);
+  assert.equal((await C.ada.put('/api/admin/attendance/settings', { noshowPoints: 2 })).status, 200);
+  assert.equal((await C.cal.get('/api/admin/attendance/settings')).data.noshowPoints, 2);
+  assert.equal((await noshowLines(ids.eve))[0].points, -1, 'history not rewritten');
+  const past2 = (await one(`INSERT INTO shifts (opp_id, date, start_time, end_time, capacity) VALUES ($1, current_date - 2, '09:00', '11:00', 10) RETURNING id`, [opp])).id;
+  await q('INSERT INTO signups (shift_id, employee_id) VALUES ($1,$2)', [past2, ids.eve]);
+  const r = await C.cal.put(`/api/admin/opps/${opp}/attendance`, { shift_id: past2, employee_id: ids.eve, status: 'no_show' });
+  assert.equal(r.data.points, 2);
+  assert.deepEqual((await noshowLines(ids.eve)).map(l => l.points).sort(), [-1, -2]);
+  const rep = (await C.ada.get('/api/admin/attendance?from=2000-01-01&to=2999-12-31')).data;
+  assert.equal(rep.totals.repeat, 1); assert.equal(rep.people.find(p => p.id === ids.eve).repeat, true);
+  // Excusing it gives the points back.
+  await C.cal.put(`/api/admin/opps/${opp}/attendance`, { shift_id: past2, employee_id: ids.eve, status: 'excused' });
+  assert.deepEqual((await noshowLines(ids.eve)).map(l => l.points), [-1]);
+  await C.ada.put('/api/admin/attendance/settings', { noshowPoints: 1 });
+});
+
+test('the employee says why; the coordinator and report see it', async () => {
+  const m = (await C.eve.get('/api/missed')).data;
+  assert.equal(m.missed.length, 1); assert.ok(m.reasons.includes('Forgot'));
+  const sid = m.missed[0].shift_id;
+  assert.equal((await C.bo.post(`/api/missed/${sid}`, { reason: 'Forgot' })).status, 404, "not bo's no-show");
+  assert.equal((await C.eve.post(`/api/missed/${sid}`, { reason: 'Made up' })).status, 400);
+  assert.equal((await C.eve.post(`/api/missed/${sid}`, { reason: 'Sick or family emergency', note: 'Flu' })).status, 200);
+  const row = (await C.cal.get(`/api/admin/opps/${opp}/attendance`)).data.people.find(p => p.shift_id === sid && p.employee_id === ids.eve);
+  assert.equal(row.reason, 'Sick or family emergency'); assert.equal(row.reason_note, 'Flu'); assert.equal(row.points, 1);
+  assert.ok(await one(`SELECT 1 FROM inbox WHERE employee_id=$1 AND title='No-show reason'`, [ids.cal]), 'marker notified');
+  const rep = (await C.ada.get('/api/admin/attendance?from=2000-01-01&to=2999-12-31')).data;
+  assert.equal(rep.noShows[0].reason, 'Sick or family emergency');
 });
