@@ -34,12 +34,17 @@ async function resumeData(employeeId) {
   const seats = await many(
     `SELECT org_name, title, is_current, start_date, end_date FROM board_seats WHERE employee_id=$1 AND status='approved' ORDER BY is_current DESC, start_date DESC`, [employeeId]);
   const board = await one(`SELECT COALESCE(round(sum(minutes)/60.0, 2), 0)::float AS hours FROM board_hours WHERE employee_id=$1 AND status='approved'`, [employeeId]).catch(() => ({ hours: 0 }));
+  // Friends and family brought to volunteer events (kiosk check-ins and imported history). Shown only when there are some.
+  const guests = await one(`SELECT count(DISTINCT guest_code)::int AS people, count(*)::int AS visits,
+      COALESCE(round(sum(minutes) FILTER (WHERE otype <> 'other')/60.0, 2), 0)::float AS hours
+      FROM guest_hours WHERE $1 = ANY(host_ids)`, [employeeId]).catch(() => ({ people: 0, visits: 0, hours: 0 }));
   const total = years.reduce((a, y) => a + y.hours, 0);
   const comm = years.reduce((a, y) => a + (y.community_hours || 0), 0);
   const hours = Math.round(total * 100) / 100;
   return {
     me, years, activity, seats, orgs: orgs.slice(0, 8),
     totals: { hours, events: activity.length, orgs: orgs.length, impact: Math.round(comm * rate), rate, board: board.hours },
+    guests: guests && guests.people ? guests : null,
     milestones: MILESTONES.filter(m => hours >= m), next: MILESTONES.find(m => hours < m) || null,
     today: today()
   };
@@ -121,6 +126,7 @@ function drawResume(doc, r) {
       doc.fillColor('#c9cff0').font('Helvetica-Oblique').fontSize(7).text(`Community hours x $${r.totals.rate}/hr, the Independent Sector value of volunteer time for Texas.`, 24, y - 6, { width: SB - 48 });
       y = doc.y + 14;
       if (r.totals.board) stat(n1(r.totals.board), 'Board service hours');
+      if (r.guests) { stat(String(r.guests.people), r.guests.people === 1 ? 'Guest brought to volunteer' : 'Guests brought to volunteer'); if (r.guests.hours) stat(n1(r.guests.hours), 'Hours given by their guests'); }
       if (r.milestones.length) {
         doc.fillColor('#fff').font('Helvetica-Bold').fontSize(9).text('MILESTONES', 24, y, { width: SB - 48, characterSpacing: 0.8 });
         y = doc.y + 6;

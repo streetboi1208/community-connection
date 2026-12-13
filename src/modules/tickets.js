@@ -23,6 +23,7 @@ const express = require('express');
 const crypto = require('crypto');
 const { q, one, many, tx, audit, setting } = require('../db');
 const A = require('../auth');
+const G = require('./guests');
 const { Bad, str, int, isoDate, hhmm, oneOf, today } = require('../util');
 const SW = require('../sendwindow');
 
@@ -225,10 +226,11 @@ r.get('/tickets', signedIn, async (req, res) => {
   res.json({ events, myMarketId: me.market_id });
 });
 
+// Guests come as names, or as { name, gid, new_ok } when picked from (or checked against) the employee's saved guests.
 function cleanGuests(list, max) {
-  const g = (Array.isArray(list) ? list : []).map(x => String(x || '').trim().replace(/\s+/g, ' '));
+  const g = (Array.isArray(list) ? list : []).map(x => (x && typeof x === 'object' ? { ...x, name: String(x.name || '').trim().replace(/\s+/g, ' ') } : { name: String(x || '').trim().replace(/\s+/g, ' ') }));
   if (g.length > max) throw new Bad(max ? `Up to ${max} guest${max > 1 ? 's' : ''} for this event.` : 'This event is employees only.');
-  g.forEach((x, i) => { if (!x) throw new Bad(`Add guest ${i + 1}'s full name.`); if (x.length > 80) throw new Bad('Guest name is too long.'); });
+  g.forEach((x, i) => { if (!x.name && !x.gid) throw new Bad(`Add guest ${i + 1}'s full name.`); if (x.name.length > 80) throw new Bad('Guest name is too long.'); });
   return g;
 }
 
@@ -238,12 +240,16 @@ r.post('/tickets/:id/claim', signedIn, async (req, res) => {
   const out = await tx(async c => {
     const t = (await c.query(EVENT_SQL + ' WHERE t.id=$1 FOR UPDATE OF t', [id])).rows[0];
     if (!t || t.status !== 'open' || ymd(t.date) < today() || tierOf(me) > stageOf(t)) throw new Bad('That event is not open to you.', 404);
-    const guests = cleanGuests(req.body && req.body.guests, t.max_guests);
+    const typed = cleanGuests(req.body && req.body.guests, t.max_guests);
     const used = (await c.query(`SELECT COALESCE(sum(1 + jsonb_array_length(guests)),0)::int AS n FROM ticket_claims WHERE event_id=$1`, [id])).rows[0].n;
     if (await (await c.query('SELECT 1 FROM ticket_claims WHERE event_id=$1 AND employee_id=$2', [id, req.user.id])).rows[0]) throw new Bad('You already have a seat. Give seats back first to change your guests.');
     const left = t.seats - used;
-    if (left < 1 + guests.length) throw new Bad(left > 0 ? `Only ${left} seat${left === 1 ? '' : 's'} left.` : 'All seats are claimed.', 409);
+    if (left < 1 + typed.length) throw new Bad(left > 0 ? `Only ${left} seat${left === 1 ? '' : 's'} left.` : 'All seats are claimed.', 409);
+    // Each guest is remembered on the employee's saved guest list (src/modules/guests.js), spelled the same every time.
+    const saved = await G.resolve(req.user.id, typed, c);
+    const guests = saved.map(x => x.name);
     await c.query('INSERT INTO ticket_claims (event_id, employee_id, guests) VALUES ($1,$2,$3)', [id, req.user.id, JSON.stringify(guests)]);
+    await G.used(req.user.id, saved, c);
     return { t, seats: 1 + guests.length };
   });
   await logChange(id, req.user.id, 'claim', out.seats);

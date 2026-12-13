@@ -92,6 +92,8 @@ test('guest age groups: under the minimum refused, straddling group needs a conf
   const ok = await go([{ name: 'Teen Tester', age: '13 to 17', age_ok: true, birthday: '2010-01-01' }, { name: 'Mom Tester', age: 'Adult (18+)' }]);
   assert.equal(ok.status, 200, JSON.stringify(ok.data));
   const g = (await one('SELECT guests FROM signups WHERE employee_id=$1', [ids.eve])).guests;
+  assert.ok(Number.isInteger(g[0].gid), 'remembered on the saved guest list');
+  delete g[0].gid;
   assert.deepEqual(g[0], { name: 'Teen Tester', age: '13 to 17', age_from: 13, age_to: 17 });
   assert.ok(!JSON.stringify(g).includes('2010'), 'only the group is stored');
 });
