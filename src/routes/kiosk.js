@@ -1,5 +1,4 @@
 'use strict';
-const crypto = require('crypto');
 // Kiosk check-in on a shared iPad. No employee signs in: the device holds a kiosk token
 // that only allows check-in/out for one opportunity, and expires after 18 hours.
 const express = require('express');
