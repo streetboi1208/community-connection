@@ -442,7 +442,10 @@ r.get('/opps/:id', async (req, res) => {
     `SELECT DISTINCT e.first_name, left(e.last_name,1) AS li
        FROM signups su JOIN shifts s ON s.id=su.shift_id JOIN employees e ON e.id=su.employee_id
       WHERE s.opp_id=$1 AND s.date >= $2::date ORDER BY 1 LIMIT 40`, [id, today()]);
-  res.json({ opp: o, shifts, going });
+  // Feature modules add their parts (requirements, teams...).
+  const extra = {};
+  for (const m of require('../modules').mods) if (m.oppExtras) Object.assign(extra, await m.oppExtras(id, req.user));
+  res.json({ opp: o, shifts, going, ...extra });
 });
 
 r.post('/opps/:id/signup', async (req, res) => {
@@ -466,6 +469,9 @@ r.post('/opps/:id/signup', async (req, res) => {
     if (o.collect_shirts && !gs) throw new Bad(`Pick a shirt size for ${name}.`);
     return gs ? { name, size: gs } : { name };
   });
+  // Feature modules check their parts of the sign-up (guest age groups, team picks...) before anything is saved.
+  const mods = require('../modules').mods;
+  for (const m of mods) if (m.checkSignup) await m.checkSignup({ oppId, body: req.body || {}, rawGuests, guests, user: req.user });
   const party = 1 + guests.length;
   const waited = [];
   const added = await tx(async c => {
@@ -491,6 +497,7 @@ r.post('/opps/:id/signup', async (req, res) => {
   });
   if (size) await q('UPDATE employees SET shirt_size=COALESCE(shirt_size,$2) WHERE id=$1', [req.user.id, size]);
   await audit(req.user.id, 'signup.add', `opp:${oppId}`, { shifts: added, waitlisted: waited, guests: guests.length });
+  for (const m of mods) if (m.afterSignup) await m.afterSignup({ oppId, body: req.body || {}, guests, user: req.user, added, waited });
   res.json({ ok: true, added, waitlisted: waited });
 });
 
