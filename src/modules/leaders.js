@@ -2,7 +2,7 @@
 // Leaderboard and badges, live from the preview's Leaderboard screen (mockup v89). Rules (Eddie, Nov 15 2026):
 //   - Categories: volunteer hours, events attended, training completed, Perfect 100s. Volunteer year = Jan 1 to Dec 31.
 //   - Volunteer hours ranking only: employees never see hours, and the top 10 are "Secret volunteer" (names are not
-//     even sent to the browser) until a main admin's reveal date and time (2026: Christmas party, Dec 8, 7:30 PM CT).
+//     even sent to the browser) until a main admin's reveal date and time (2026: Christmas party, Dec 8, 7:30 PM CT, so all of 2026 is open now; 2027: placeholder Dec 15, 2027).
 //     Each person sees their own rank. After the reveal, and for past years, everyone sees names and totals.
 //     Why: CNB gives a year-end award to the top volunteers by hours, and one "rock star" shouldn't discourage everyone.
 //   - Events, training and Perfect 100s keep their numbers. Names always show (no hiding names).
@@ -22,6 +22,9 @@ const MILESTONE = [10, 20]; // volunteer hours for Rising star / On fire
 async function migrate(pool) {
   // Eddie's 2026 reveal: the Christmas party, Dec 8 at 7:30 PM Central.
   await pool.query(`INSERT INTO settings (key, value) VALUES ('lb_reveal', '{"2026":{"at":"2026-12-08T19:30","label":"Christmas party"}}') ON CONFLICT DO NOTHING`);
+  // 2027 (Eddie, Dec 13 2026): no party date yet, so a placeholder of Dec 15, 2027. Admins change it on the leaderboard.
+  await pool.query(`UPDATE settings SET value = value || '{"2027":{"at":"2027-12-15T00:00","label":"Placeholder until the Christmas party date is set"}}'::jsonb
+    WHERE key='lb_reveal' AND NOT (value ? '2027')`);
 }
 
 const nowCentral = () => {
