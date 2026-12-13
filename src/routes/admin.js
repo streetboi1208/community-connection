@@ -121,6 +121,8 @@ async function saveOpp(req, id) {
           [oppId, s.date, s.start, s.end, s.capacity, s.label]);
       }
     }
+    // Feature modules save their own parts of the form (repeats...) in the same transaction.
+    for (const m of require('../modules').mods) if (m.afterOppSave) await m.afterOppSave(c, oppId, b, req.user, { isNew: !id });
     await audit(req.user.id, id ? 'opp.update' : 'opp.create', `opp:${oppId}`, { title, status }, c);
     return oppId;
   });
