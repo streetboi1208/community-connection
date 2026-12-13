@@ -45,7 +45,7 @@ async function stateFor(userId) {
 const OPEN = [/^\/me$/, /^\/me\/password$/, /^\/logout$/, /^\/login$/, /^\/public-config$/, /^\/terms$/, /^\/terms\/(accept|decline)$/, /^\/mfa(\/|$)/];
 async function gate(req, res, next) {
   try {
-    if (process.env.TERMS_GATE === 'off' || !req.user || req.user.must_change) return next();
+    if (process.env.TERMS_GATE === 'off' || !req.user || req.user.must_change || req.viewAs) return next();
     if (OPEN.some(re => re.test(req.path))) return next();
     if (req._termsOk === undefined) req._termsOk = !(await stateFor(req.user.id));
     if (req._termsOk) return next();

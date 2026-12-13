@@ -86,7 +86,8 @@ async function loadUser(req, res, next) {
     if (token) {
       const u = await one(
         `SELECT e.id, e.first_name, e.last_name, e.username, e.roles, e.market_id, m.name AS market,
-                e.must_change, e.active, e.emp_no, s.token_hash, s.mfa_ok, (e.totp_enabled_at IS NOT NULL) AS mfa_enrolled
+                e.must_change, e.active, e.emp_no, s.token_hash, s.mfa_ok, (e.totp_enabled_at IS NOT NULL) AS mfa_enrolled,
+                s.view_as, (s.view_as_at > now() - interval '60 minutes') AS view_as_live
            FROM sessions s JOIN employees e ON e.id = s.employee_id JOIN markets m ON m.id = e.market_id
           WHERE s.token_hash = $1 AND s.expires_at > now()`,
         [sha(token)]
@@ -99,6 +100,19 @@ async function loadUser(req, res, next) {
         if (u.roles.length && !u.mfa_ok) { u.mfaPending = u.mfa_enrolled ? 'verify' : 'setup'; u.roles = []; }
         req.user = u;
         q('UPDATE sessions SET last_seen = now() WHERE token_hash=$1', [u.token_hash]).catch(() => {});
+        // "View as" (src/viewas.js): only a signed-in Administrator who passed two-step, within the hour.
+        if (u.view_as && u.view_as_live && u.roles.includes('admin')) {
+          const t = await one(
+            `SELECT e.id, e.first_name, e.last_name, e.username, e.roles, e.market_id, m.name AS market,
+                    e.must_change, e.active, e.emp_no FROM employees e JOIN markets m ON m.id = e.market_id WHERE e.id=$1`, [u.view_as]);
+          if (t && t.active && t.id !== u.id) {
+            req.viewAs = { adminId: u.id, adminName: `${u.first_name} ${u.last_name}`, targetId: t.id, targetName: `${t.first_name} ${t.last_name}` };
+            Object.assign(t, { token_hash: u.token_hash, mfa_ok: true, heldRoles: t.roles, mfaPending: null, must_change: false, viewAs: req.viewAs });
+            req.realUser = u;
+            req.user = t;
+            return require('./viewas').store.run(req.viewAs, next);
+          }
+        }
       }
     }
     next();

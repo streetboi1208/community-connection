@@ -59,6 +59,7 @@ function createApp() {
   // Office TV slideshow: a paired TV has its own device cookie, no employee session (src/routes/tv.js).
   app.use('/api/tv', require('./routes/tv').tv);
   app.use('/api', loadUser);
+  app.use('/api', require('./viewas').guard);
   // Terms and disclosures must be accepted before anything else works (src/terms.js).
   app.use('/api', require('./terms').gate);
   app.use('/api/mfa', require('./routes/mfa'));

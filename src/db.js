@@ -30,6 +30,9 @@ async function tx(fn) {
 }
 
 async function audit(actorId, action, target, detail, client) {
+  // While an admin is using "View as", the admin is the actor and the employee is named: "Eddie for Maria".
+  const va = require('./viewas').current();
+  if (va) { actorId = va.adminId; detail = { ...(detail || {}), viewing_as: { id: va.targetId, name: va.targetName }, by: va.adminName }; }
   await (client || pool).query(
     'INSERT INTO audit_log (actor_id, action, target, detail) VALUES ($1,$2,$3,$4)',
     [actorId || null, action, target || null, detail ? JSON.stringify(detail) : null]

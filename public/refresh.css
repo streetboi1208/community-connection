@@ -361,3 +361,6 @@
 .spqph span{position:absolute;left:30px;top:6px;font-size:.72rem;font-weight:700;color:#fff;text-shadow:0 1px 2px rgba(0,0,0,.6)}
 .spqph:has(input:not(:checked)) img{opacity:.35;filter:grayscale(1)}
 .spqph:has(input:not(:checked)) span{display:none}
+/* "View as" bar (Administrators seeing the app as someone else) */
+#viewasBar{position:sticky;top:0;z-index:1000;display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;justify-content:center;padding:8px 14px;background:#ffd84d;color:#1f2933;font-size:.92rem;border-bottom:2px solid #c9a300}
+#viewasBar .btn{background:#1f2933;color:#fff;border-color:#1f2933}

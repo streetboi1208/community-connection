@@ -154,7 +154,21 @@
     if (hasAdmin()) items.splice(items.length - 1, 0, ['#/admin', 'Your tools', I.grid]);
     return items;
   }
+  // "View as": a yellow bar on every page while an Administrator sees the app as someone else.
+  function paintViewAs() {
+    let bar = document.getElementById('viewasBar');
+    if (!S.viewAs) { if (bar) bar.remove(); document.body.classList.remove('viewing-as'); return; }
+    if (!bar) { bar = document.createElement('div'); bar.id = 'viewasBar'; bar.setAttribute('role', 'status'); document.body.prepend(bar); }
+    document.body.classList.add('viewing-as');
+    bar.innerHTML = `<span>👁 Viewing as <b>${esc(S.viewAs.name)}</b>. Anything you do is logged as ${esc(S.viewAs.by)} for ${esc(S.viewAs.name)}.</span><button class="btn sm" type="button" id="viewasStop">Stop viewing</button>`;
+    bar.querySelector('#viewasStop').onclick = async () => {
+      const back = S.viewAs.id;
+      try { await api('POST', '/view-as/stop'); } catch (e) { /* signed out already */ }
+      S.me = null; S.meta = null; S.sum = null; S.viewAs = null; S.checkinShown = false; paintViewAs(); go('#/admin/person/' + back);
+    };
+  }
   function paintChrome(hash) {
+    paintViewAs();
     const signedIn = !!S.me && !S.me.must_change && !S.terms;
     $('#top').hidden = !signedIn;
     const tb = $('#tabbar');
@@ -215,7 +229,7 @@
       if (!S.me && hash !== '#/login') {
         const r = await get('/me');
         if (!r.user) return go('#/login');
-        S.me = r.user; S.perms = r.perms; S.dash = !!r.dash; S.checkin = r.checkin || null; S.hub = !!r.hub; S.asst = r.assistant || null; S.terms = r.terms || null;
+        S.me = r.user; S.perms = r.perms; S.dash = !!r.dash; S.checkin = r.checkin || null; S.hub = !!r.hub; S.asst = r.assistant || null; S.terms = r.terms || null; S.viewAs = r.viewAs || null;
         if (!S.me.must_change && !S.terms) { const mm = await get('/mods').catch(() => ({ perms: [] })); S.perms = S.perms.concat(mm.perms || []); }
       }
       if (S.me && S.me.must_change && hash !== '#/password') return go('#/password');
@@ -1705,6 +1719,7 @@
         <div class="panel"><h2>Sign-in</h2>
           ${p.has_account ? `<p style="margin:0">Username <b>${esc(p.username)}</b>${p.must_change ? ' · <span class="pill warn">Temporary password</span>' : ''}${p.locked_until && new Date(p.locked_until) > new Date() ? ' · <span class="pill">Locked</span>' : ''}</p>` : '<p class="muted" style="margin:0">No sign-in yet.</p>'}
           ${can('people.edit') ? `<button class="btn ghost" id="acct">${p.has_account ? 'Reset password' : 'Create sign-in'}</button>` : ''}<div id="acctOut"></div>
+          ${can('viewas.use') && p.active && p.id !== S.me.id ? `<button class="btn ghost" type="button" id="viewAs">👁 View as ${esc(p.first_name)}</button><small class="muted">See the app exactly as ${esc(p.first_name)} does. Logged; passwords and sign-in can't be changed.</small>` : ''}
           ${p.roles.length && p.has_account ? `<p style="margin:8px 0 0">Two-step sign-in: ${p.mfa_enrolled ? '<span class="pill ok">On</span>' : '<span class="pill warn">Not set up yet</span>'}</p>${isAdmin && p.mfa_enrolled && p.id !== S.me.id ? '<button class="btn ghost sm" id="mfaReset" type="button">Reset two-step (lost phone)</button>' : ''}` : ''}</div>
         ${can('hours.approve') ? `<form class="panel" id="ahf"><h2>Add hours</h2><div class="formgrid">
           <div class="field"><label>Date</label><input class="input" type="date" name="date" max="${S.meta.today}" required></div>
@@ -1745,6 +1760,11 @@
         const c = await api('POST', `/admin/people/${id}/contact`);
         $('#ctc').innerHTML = `<small>Work email: ${esc(c.work_email || '—')} · Mobile: ${esc(c.phone || '—')}${c.personal_email ? ` · Personal email: ${esc(c.personal_email)}` : ''}</small>`;
       } catch (err) { toast(err.message); }
+    });
+    const va = $('#viewAs');
+    if (va) va.addEventListener('click', async () => {
+      if (!await ask(`View the app as ${p.first_name} ${p.last_name}? You'll see exactly what they see for up to an hour. Everything you do is logged as you, for them.`, { yes: 'View as', danger: false })) return;
+      try { await api('POST', '/admin/view-as', { employee_id: id }); S.me = null; S.meta = null; S.sum = null; S.checkinShown = true; go('#/'); } catch (err) { toast(err.message); }
     });
     const mr = $('#mfaReset');
     if (mr) mr.addEventListener('click', async () => {
