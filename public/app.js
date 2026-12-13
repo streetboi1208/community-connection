@@ -198,7 +198,7 @@
   const routes = [
     [/^#\/login$/, vLogin], [/^#\/password$/, vPassword], [/^#\/2step$/, vTwoStep],
     [/^#\/?$/, vHome], [/^#\/volunteer$/, vVolunteer], [/^#\/opp\/(\d+)$/, vOpp], [/^#\/activity$/, vActivity],
-    [/^#\/log$/, vLog], [/^#\/log\/board(?:\/(\d+))?$/, vLogBoard], [/^#\/terms$/, vTerms], [/^#\/gallery$/, vGallery], [/^#\/dashboard$/, vDashboard], [/^#\/gallery\/([a-z0-9-]+)$/, vGalleryAlbum],
+    [/^#\/log$/, vLog], [/^#\/log\/board(?:\/(\d+))?$/, vLogBoard], [/^#\/terms$/, vTerms], [/^#\/gallery$/, vGallery], [/^#\/share-photos(?:\/([a-z0-9-]+))?$/, vSharePhotos], [/^#\/admin\/photos$/, vAdminPhotos], [/^#\/dashboard$/, vDashboard], [/^#\/gallery\/([a-z0-9-]+)$/, vGalleryAlbum],
     [/^#\/admin\/terms$/, vAdminTerms], [/^#\/admin\/push$/, vAdminPush], [/^#\/profile$/, vProfile], [/^#\/resume$/, vResume], [/^#\/points$/, vPoints],
     [/^#\/play$/, vPlay], [/^#\/play\/([a-z]+)$/, vGame], [/^#\/more$/, vMore], [/^#\/admin\/more$/, () => go('#/more')],
     [/^#\/admin$/, vAdminHome], [/^#\/admin\/opps$/, vAdminOpps], [/^#\/admin\/opp\/(new|\d+)$/, vAdminOppEdit],
@@ -1420,6 +1420,7 @@
       ['people.view', '#/admin/people', 'user', 'People'],
       ['accounts.reset', '#/admin/people', 'key', 'Reset a password'],
       ['data.import', '#/admin/import', 'up', 'Data imports'],
+      ['photos.manage', '#/admin/photos', 'camera', 'Photos to approve'],
       ['photos.manage', '#/admin/import/photos', 'camera', 'Event photos'],
       ['content.manage', '#/admin/content', 'book', 'Content library'],
       ['content.review', '#/admin/content', 'book', 'Content library'],
@@ -1439,7 +1440,7 @@
       ['security.view', '#/admin/security', 'lock', 'Security and contact list']
     ].concat(modTools()).filter(t => can(t[0]) && !seen.has(t[3]) && seen.add(t[3]));
   }
-  const NEED = [['hours', 'Hours to approve'], ['profiles', 'Profile changes'], ['seats', 'Board seats'], ['terms', 'Declined terms'], ['content', 'Content to review', '#/admin/content']];
+  const NEED = [['hours', 'Hours to approve'], ['profiles', 'Profile changes'], ['seats', 'Board seats'], ['terms', 'Declined terms'], ['photos', 'Photos to approve', '#/admin/photos'], ['content', 'Content to review', '#/admin/content']];
   const waitingTotal = () => (S.sum ? NEED.reduce((a, [k]) => a + (S.sum[k] || 0), 0) : 0);
   const needTiles = sum => { const n = NEED.filter(([k]) => sum[k] != null); return n.length ? `<div class="xneed">${n.map(([k, l, href]) => `<a href="${href || '#/admin/approvals'}" class="${sum[k] ? '' : 'zero'}"><b>${sum[k]}</b><small>${l}</small></a>`).join('')}</div>` : ''; };
   // Home section for people with a role: what's waiting, then their first few tools.
@@ -1465,7 +1466,7 @@
       + `<div class="xtools">${t.map(x => `<a href="${x[1]}">${I[x[2]]}${x[3]}</a>`).join('')}</div>`
       + (roles().includes('admin') ? `<section class="xsec"><div class="xlist"><details><summary><span class="xtx"><b>Coming next</b><small>Tickets, raffles, store, training and more</small></span><span class="xtag">Preview</span>${chev()}</summary>
           ${pv('tickets', 'Ticketed events', 'ticket')}${pv('raffle', 'Raffles and live drawing', 'gift')}${pv('storeadmin', 'Rewards store back office', 'gift')}
-          ${pv('tradmin', 'Training admin', 'book')}${pv('gadmin', 'Games admin', 'game')}${pv('galadmin', 'Photo approvals', 'camera')}${pv('swagadmin', 'Swag back office', 'shirt')}
+          ${pv('tradmin', 'Training admin', 'book')}${pv('gadmin', 'Games admin', 'game')}${pv('swagadmin', 'Swag back office', 'shirt')}
           ${pv('donations', 'Donations', 'heart')}${pv('cc', 'Culture Committee hub', 'people')}${pv('notify', 'Notifications', 'bell')}${pv('roles', 'Roles and access', 'lock')}</details></div>
           <p class="xnote">Preview screens use sample data and save nothing.</p></section>` : '');
   }
@@ -2803,43 +2804,171 @@
   }
 
   // ================= photo gallery (live) =================
+  // Kept simple (Eddie, Dec 13 2026): albums grouped by month, each card just a cover, a name and a photo count.
+  const monthName = iso => iso ? d8(iso.slice(0, 7) + '-15').toLocaleDateString('en-US', { month: 'long', year: 'numeric' }) : 'Other';
   async function vGallery() {
     const { albums, market } = await get('/gallery');
     const pick = sessionStorage.getItem('cc_galm') || 'all';
     const markets = [...new Set(albums.map(a => a.market))];
     const list = pick === 'mine' ? albums.filter(a => a.market === market) : albums;
-    const total = list.reduce((a, x) => a + x.count, 0);
-    main.innerHTML = band(`<h1>Photo gallery</h1><p>${total.toLocaleString('en-US')} photos from ${list.length} CNB events${pick === 'mine' ? ' in ' + esc(market) : ''}.</p>`)
-      + `${markets.length > 1 || pick === 'mine' ? `<div class="xseg" role="tablist"><a role="tab" href="#" data-gm="mine" aria-selected="${pick === 'mine'}">${esc(market)}</a><a role="tab" href="#" data-gm="all" aria-selected="${pick !== 'mine'}">All of CNB</a></div>` : ''}
-      ${list.length ? `<div class="galgrid">${list.map(a => `<a class="galbum" href="#/gallery/${esc(a.id)}"><img src="${esc(a.cover)}" alt="" loading="lazy"><span><b>${esc(a.title)}</b><small>${a.date ? fmtDate(a.date, { month: 'short', day: 'numeric', year: 'numeric' }) + ' · ' : ''}${a.count} photo${a.count === 1 ? '' : 's'}</small></span></a>`).join('')}</div>`
+    const groups = [];
+    for (const a of list) { const m = monthName(a.date); const g = groups[groups.length - 1]; if (g && g.m === m) g.items.push(a); else groups.push({ m, items: [a] }); }
+    main.innerHTML = band(`<h1>Photo gallery</h1><p>${list.length} events, ${list.reduce((x, a) => x + a.count, 0).toLocaleString('en-US')} photos</p>`)
+      + `<div class="btnrow galshare"><a class="btn red" href="#/share-photos">${I.camera}Share your photos</a></div>
+      ${markets.length > 1 || pick === 'mine' ? `<div class="xseg" role="tablist"><a role="tab" href="#" data-gm="mine" aria-selected="${pick === 'mine'}">${esc(market)}</a><a role="tab" href="#" data-gm="all" aria-selected="${pick !== 'mine'}">All of CNB</a></div>` : ''}
+      ${groups.length ? groups.map(g => `<section class="galmonth"><h2>${esc(g.m)}</h2><div class="galgrid">${g.items.map(a => `<a class="galbum" href="#/gallery/${esc(a.id)}"><img src="${esc(a.cover)}" alt="" loading="lazy"><span><b>${esc(a.title)}</b><small>${a.count} photo${a.count === 1 ? '' : 's'}</small></span></a>`).join('')}</div></section>`).join('')
         : '<div class="panel empty">No albums yet.</div>'}`;
     main.querySelectorAll('[data-gm]').forEach(b => b.addEventListener('click', e => { e.preventDefault(); sessionStorage.setItem('cc_galm', b.dataset.gm); vGallery(); }));
   }
   async function vGalleryAlbum(id) {
-    const { album: a } = await get('/gallery/' + encodeURIComponent(id));
-    main.innerHTML = `<a class="back" href="#/gallery">${I.left}Photo gallery</a><h1>${esc(a.title)}</h1>
-      <p class="muted" style="margin:0 0 12px">${a.date ? fmtDate(a.date, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }) + ' · ' : ''}${esc(a.market)} · ${a.count} photos</p>
-      <div class="galthumbs">${a.photos.map((p, i) => `<button type="button" data-ph="${i}" aria-label="Open photo ${i + 1}"><img src="${esc(p.th)}" alt="" loading="lazy"></button>`).join('')}</div>`;
+    const { album: a, canEdit } = await get('/gallery/' + encodeURIComponent(id));
+    const paras = t => esc(t).split(/\n{2,}/).map(x => `<p>${x.replace(/\n/g, '<br>')}</p>`).join('');
+    main.innerHTML = `<a class="back" href="#/gallery">${I.left}Photo gallery</a>
+      <header class="galhead"><h1>${esc(a.title)}</h1><p class="muted">${a.date ? fmtDate(a.date, { month: 'long', day: 'numeric', year: 'numeric' }) + ' · ' : ''}${esc(a.market)}</p></header>
+      <div class="galdesc" id="gdesc">${a.description ? `<h2>What we did</h2>${paras(a.description)}` : ''}
+        ${canEdit ? `<button class="btn ghost sm" type="button" id="gdEdit">${a.description ? 'Edit description' : `${I.plus}Add what we did`}</button>` : ''}</div>
+      <div class="btnrow galshare"><a class="btn ghost sm" href="#/share-photos/${esc(a.id)}">${I.camera}Add your photos</a></div>
+      ${canEdit ? '<p class="xnote" style="margin:0 0 8px">Tap a photo, then "Make cover" to pick the album cover.</p>' : ''}
+      <div class="galthumbs">${a.photos.map((p, i) => `<button type="button" data-ph="${i}" aria-label="Open photo ${i + 1}" class="${i === a.cover && canEdit ? 'iscover' : ''}"><img src="${esc(p.th)}" alt="" loading="lazy">${i === a.cover && canEdit ? '<span class="covtag">Cover</span>' : ''}</button>`).join('')}</div>`;
+    if ($('#gdEdit')) $('#gdEdit').addEventListener('click', () => {
+      $('#gdesc').innerHTML = `<form id="gdf" class="panel"><label class="flabel" for="gdt">What we did</label>
+        <textarea class="input" id="gdt" name="description" rows="5" maxlength="2000" placeholder="We spent the morning sorting 4,000 pounds of food with the West Texas Food Bank. Thanks to everyone who came out!">${esc(a.description)}</textarea>
+        <div class="btnrow"><button class="btn red" type="submit">Save</button><button class="btn ghost" type="button" id="gdX">Cancel</button></div></form>`;
+      $('#gdt').focus();
+      $('#gdX').addEventListener('click', () => vGalleryAlbum(id));
+      $('#gdf').addEventListener('submit', async e => {
+        e.preventDefault();
+        try { await api('PUT', '/gallery/' + encodeURIComponent(id), { description: e.target.description.value }); toast('Saved.'); vGalleryAlbum(id); } catch (err) { toast(err.message); }
+      });
+    });
     const open = i => {
       const wrap = document.createElement('div');
       wrap.className = 'ccmodal gallight'; wrap.setAttribute('role', 'dialog'); wrap.setAttribute('aria-modal', 'true'); wrap.setAttribute('aria-label', 'Photo viewer');
       const paint = () => { wrap.innerHTML = `<div class="glbox"><img src="${esc(a.photos[i].src)}" alt="Photo ${i + 1} of ${a.count}, ${esc(a.title)}">
-        <div class="glbar"><button type="button" class="btn ghost sm" data-g="-1" ${i === 0 ? 'disabled' : ''}>${I.left}Back</button><span>${i + 1} of ${a.count}</span>
+        <div class="glbar"><button type="button" class="btn ghost sm" data-g="-1" ${i === 0 ? 'disabled' : ''} aria-label="Previous">${I.left}</button><span>${i + 1} of ${a.count}</span>
+        <button type="button" class="btn ghost sm" data-g="1" ${i === a.count - 1 ? 'disabled' : ''} aria-label="Next">${I.right}</button>
         <a class="btn ghost sm" href="${esc(a.photos[i].src)}" download="${esc(a.title.replace(/[^a-z0-9]+/gi, '-'))}-${i + 1}.jpg">${I.download}Save</a>
-        <button type="button" class="btn ghost sm" data-g="1" ${i === a.count - 1 ? 'disabled' : ''}>Next${I.right}</button><button type="button" class="iconbtn" data-x aria-label="Close">${I.x}</button></div></div>`; };
+        ${canEdit ? (i === a.cover ? '<span class="pill ok">Cover photo</span>' : '<button type="button" class="btn ghost sm" data-cover>Make cover</button>') : ''}
+        <button type="button" class="iconbtn" data-x aria-label="Close">${I.x}</button></div></div>`; };
       paint();
       document.body.appendChild(wrap);
       let restore;
-      const close = () => { wrap.remove(); restore(); document.removeEventListener('keydown', key); };
+      let changed = false;
+      const close = () => { wrap.remove(); restore(); document.removeEventListener('keydown', key); if (changed) vGalleryAlbum(id); };
       const key = e => { if (e.key === 'ArrowRight' && i < a.count - 1) { i++; paint(); } if (e.key === 'ArrowLeft' && i > 0) { i--; paint(); } };
       document.addEventListener('keydown', key);
       restore = trapFocus(wrap, close);
-      wrap.addEventListener('click', e => {
+      wrap.addEventListener('click', async e => {
         if (e.target === wrap || e.target.closest('[data-x]')) return close();
+        if (e.target.closest('[data-cover]')) {
+          try { await api('PUT', '/gallery/' + encodeURIComponent(id), { cover: i }); a.cover = i; changed = true; toast('Cover photo set.'); paint(); } catch (err) { toast(err.message); }
+          return;
+        }
         const g = e.target.closest('[data-g]'); if (g) { i = Math.min(a.count - 1, Math.max(0, i + Number(g.dataset.g))); paint(); }
       });
     };
     main.querySelectorAll('[data-ph]').forEach(b => b.addEventListener('click', () => open(Number(b.dataset.ph))));
+  }
+
+  // ================= share photos (employees) =================
+  // Eddie, Dec 13 2026: anyone can share photos from an event; Marketing or an admin approves them first.
+  // One photo (take it with the camera) or many (pick from the phone's library). Photos only; videos will live
+  // in a separate video library.
+  const SHARE_MAX = 30;
+  async function vSharePhotos(albumId) {
+    const [{ albums }, { rows: mine }] = await Promise.all([get('/gallery'), get('/gallery-share/mine')]);
+    const picks = []; // { file, url }
+    const ST = { pending: ['Waiting for approval', 'warn'], approved: ['In the gallery', 'ok'], rejected: ['Not approved', 'bad'] };
+    main.innerHTML = `<a class="back" href="${albumId ? '#/gallery/' + esc(albumId) : '#/gallery'}">${I.left}Photo gallery</a>
+      <header class="galhead"><h1>Share your photos</h1><p class="muted">Marketing reviews photos before they show in the gallery.</p></header>
+      <form id="spf" class="panel" novalidate>
+        <div class="field"><label class="flabel" for="spa">Which event?</label><select class="input" id="spa" name="album">
+          ${albums.map(a => `<option value="${esc(a.id)}" ${a.id === albumId ? 'selected' : ''}>${esc(a.title)}${a.date ? ' · ' + fmtDate(a.date, { month: 'short', day: 'numeric' }) : ''}</option>`).join('')}
+          <option value="" ${albumId ? '' : 'selected'}>Another event (not listed)</option></select></div>
+        <div id="spo"><div class="field"><label class="flabel" for="spt">Event name</label><input class="input" id="spt" name="event_title" maxlength="120" placeholder="Habitat build on Garfield St."></div>
+          <div class="field"><label class="flabel" for="spd">Date</label><input class="input" type="date" id="spd" name="event_date" max="${S.meta.today}"></div></div>
+        <div class="field"><label class="flabel" for="spc">Caption <span class="muted">(optional)</span></label><textarea class="input" id="spc" name="caption" rows="2" maxlength="500" placeholder="What was happening?"></textarea></div>
+        <div class="sppick"><label class="btn ghost">${I.camera}Take a photo<input type="file" accept="image/*" capture="environment" id="spcam" hidden></label>
+          <label class="btn ghost">${I.plus}Choose photos<input type="file" accept="image/*" multiple id="spmany" hidden></label></div>
+        <p class="xnote">Up to ${SHARE_MAX} at a time. Only share photos of CNB events, and only of people who are OK being in the gallery. Videos will go in the video library, coming later.</p>
+        <div class="hphotos"><div id="spgrid" class="hpgrid"></div></div>
+        <div id="spe" class="err" role="alert" hidden></div>
+        <div class="btnrow"><button class="btn red" type="submit" id="spgo" disabled>Send for approval</button></div>
+      </form>
+      ${mine.length ? `<section class="panel"><h2>Your shared photos</h2><ul class="xlist">${mine.map(x => `<li><div class="spmine">${x.photos.slice(0, 3).map(pid => `<img src="/api/gallery-share/photo/${pid}?size=t" alt="">`).join('')}</div>
+        <span class="xtx"><b>${esc(x.album_title)}</b><small>${x.photos.length} photo${x.photos.length === 1 ? '' : 's'} · sent ${fmtDate(String(x.submitted_at).slice(0, 10), { month: 'short', day: 'numeric' })}${x.decision_note ? ' · ' + esc(x.decision_note) : ''}</small></span>
+        <span class="pill ${ST[x.status][1]}">${ST[x.status][0]}</span></li>`).join('')}</ul></section>` : ''}`;
+    const other = () => { $('#spo').hidden = !!$('#spa').value; };
+    $('#spa').addEventListener('change', other); other();
+    const paint = () => {
+      $('#spgrid').innerHTML = picks.map((x, i) => `<div class="hp"><img src="${x.url}" alt="Photo ${i + 1}"><button type="button" class="iconbtn" data-rm="${i}" aria-label="Remove photo ${i + 1}">${I.x}</button></div>`).join('');
+      $('#spgo').disabled = !picks.length;
+      $('#spgo').textContent = picks.length ? `Send ${picks.length} photo${picks.length === 1 ? '' : 's'} for approval` : 'Send for approval';
+    };
+    $('#spgrid').addEventListener('click', e => { const b = e.target.closest('[data-rm]'); if (b) { picks.splice(Number(b.dataset.rm), 1); paint(); } });
+    const add = async e => {
+      const all = [...e.target.files]; e.target.value = '';
+      const files = all.filter(f => /^image\//.test(f.type) || IMG_RX.test(f.name));
+      if (files.length < all.length) toast('Only photos can be shared here. Videos will go in the video library.');
+      if (picks.length + files.length > SHARE_MAX) toast(`Up to ${SHARE_MAX} photos at a time.`);
+      for (const f of files.slice(0, SHARE_MAX - picks.length)) {
+        try { const img = await decode(f); const th = await toJpeg(img, 360, 0.75); if (img.close) img.close(); picks.push({ file: f, url: 'data:image/jpeg;base64,' + await fileB64(th.blob) }); paint(); }
+        catch (err) { toast("A photo couldn't be read. Try a different one."); }
+      }
+    };
+    $('#spcam').addEventListener('change', add); $('#spmany').addEventListener('change', add);
+    paint();
+    $('#spf').addEventListener('submit', async e => {
+      e.preventDefault();
+      const f = e.target, btn = $('#spgo');
+      if (!f.album.value && !f.event_title.value.trim()) return showErr($('#spe'), new Error('Name the event, or pick one from the list.'));
+      btn.disabled = true;
+      let sub = null;
+      try {
+        sub = (await api('POST', '/gallery-share', { album: f.album.value, event_title: f.event_title.value, event_date: f.event_date.value, caption: f.caption.value })).id;
+        for (let i = 0; i < picks.length; i++) {
+          btn.textContent = `Uploading ${i + 1} of ${picks.length}…`;
+          const img = await decode(picks[i].file);
+          const full = await toJpeg(img, 1400, 0.82), th = await toJpeg(img, 480, 0.75);
+          if (img.close) img.close();
+          await api('POST', `/gallery-share/${sub}/photos`, { full: await fileB64(full.blob), thumb: await fileB64(th.blob) });
+        }
+        await api('POST', `/gallery-share/${sub}/submit`, {});
+        toast('Thanks! Your photos were sent for approval.');
+        vSharePhotos(albumId);
+      } catch (err) {
+        if (sub) api('DELETE', `/gallery-share/${sub}`).catch(() => {});
+        showErr($('#spe'), err); paint();
+      }
+    });
+  }
+
+  // ================= admin: shared photos to approve =================
+  async function vAdminPhotos() {
+    const { rows, albums } = await get('/admin/gallery-submissions');
+    main.innerHTML = `<a class="back" href="#/">${I.left}Home</a>
+      <header class="galhead"><h1>Photos to approve</h1><p class="muted">Photos employees shared. Nothing shows in the gallery until you approve it.</p></header>
+      ${rows.length ? rows.map(x => `<section class="panel spq" data-sid="${x.id}">
+        <h2>${esc(x.first_name)} ${esc(x.last_name)} <small class="muted">${esc(x.branch || x.market || '')}</small></h2>
+        <p class="muted">${x.album_title ? esc(x.album_title) : `New event: <b>${esc(x.event_title || '')}</b>${x.event_date ? ' · ' + fmtDate(x.event_date, { month: 'long', day: 'numeric', year: 'numeric' }) : ''}`} · ${x.photos.length} photo${x.photos.length === 1 ? '' : 's'}</p>
+        ${x.caption ? `<p>“${esc(x.caption)}”</p>` : ''}
+        <div class="spqgrid">${x.photos.map(pid => `<label class="spqph"><img src="/api/gallery-share/photo/${pid}?size=t" alt="" loading="lazy"><input type="checkbox" data-keep="${pid}" checked aria-label="Keep this photo"><span>Keep</span></label>`).join('')}</div>
+        <div class="field"><label class="flabel" for="spa${x.id}">Put in album</label><select class="input" id="spa${x.id}" data-album>
+          ${x.album_key ? '' : `<option value="" selected>New album: ${esc(x.event_title || 'Shared photos')}</option>`}
+          ${albums.map(a => `<option value="${esc(a.id)}" ${a.id === x.album_key ? 'selected' : ''}>${esc(a.title)}</option>`).join('')}</select></div>
+        <label class="toggle tchk"><input type="checkbox" data-rel><span class="sw"></span><small>No guests, children or other non-employees appear, or their photo releases are on file.</small></label>
+        <div class="field"><label class="flabel" for="spn${x.id}">Note to ${esc(x.first_name)} <span class="muted">(required to decline)</span></label><input class="input" id="spn${x.id}" data-note maxlength="300"></div>
+        <div class="btnrow"><button class="btn red" type="button" data-d="approved">Approve</button><button class="btn ghost" type="button" data-d="rejected">Decline</button></div>
+      </section>`).join('') : '<div class="panel empty">Nothing waiting. Shared photos will show here.</div>'}`;
+    main.querySelectorAll('.spq').forEach(p => p.addEventListener('click', async e => {
+      const b = e.target.closest('[data-d]'); if (!b) return;
+      const remove = [...p.querySelectorAll('[data-keep]')].filter(c => !c.checked).map(c => Number(c.dataset.keep));
+      b.disabled = true;
+      try {
+        await api('POST', `/admin/gallery-submissions/${p.dataset.sid}/decide`, { decision: b.dataset.d, note: p.querySelector('[data-note]').value, releases: p.querySelector('[data-rel]').checked, album: p.querySelector('[data-album]').value || undefined, remove });
+        toast(b.dataset.d === 'approved' ? 'Approved. The photos are in the gallery.' : 'Declined.'); S.sum = null; vAdminPhotos();
+      } catch (err) { toast(err.message); b.disabled = false; }
+    }));
   }
 
   // ================= admin: terms and disclosures =================

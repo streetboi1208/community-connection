@@ -334,3 +334,30 @@
 .dayof h2 svg{width:20px;height:20px}
 @media (max-width:560px){.hol{columns:1}}
 .hphotos [hidden],.terms [hidden],#prf [hidden]{display:none!important}
+/* Gallery, simplified (Dec 13 2026) */
+.galmonth{margin-top:18px}
+.galmonth h2{font-size:1.05rem;color:var(--navy);margin:0 0 8px;text-transform:none}
+.galbum span{padding:8px 12px 10px}
+.galhead h1{margin:0}
+.galhead p{margin:2px 0 12px}
+.galdesc{margin:0 0 14px;display:flex;flex-direction:column;gap:6px;align-items:flex-start}
+.galdesc:empty{display:none}
+.galdesc h2{font-size:1rem;color:var(--navy);margin:0}
+.galdesc p{margin:0;line-height:1.55}
+.galdesc form{width:100%;display:flex;flex-direction:column;gap:8px}
+.galthumbs button{position:relative}
+.galthumbs button.iscover{outline:3px solid var(--red);outline-offset:-3px}
+.covtag{position:absolute;left:4px;bottom:4px;background:var(--red);color:#fff;font-size:.7rem;font-weight:700;border-radius:99px;padding:1px 7px}
+/* Share photos (employees) + Photos to approve */
+.galshare{margin:4px 0 12px}
+.sppick{display:flex;gap:8px;flex-wrap:wrap;margin:6px 0}
+.sppick .btn{flex:1;justify-content:center;min-height:48px}
+#spo[hidden],.galshare [hidden]{display:none!important}
+.spmine{display:flex;gap:2px;flex:none}.spmine img{width:40px;height:40px;object-fit:cover;border-radius:6px}
+.spqgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:8px;margin:8px 0 12px}
+.spqph{position:relative;display:block;border-radius:10px;overflow:hidden;cursor:pointer}
+.spqph img{display:block;width:100%;aspect-ratio:1;object-fit:cover}
+.spqph input{position:absolute;top:6px;left:6px;width:20px;height:20px;accent-color:#e13a3e}
+.spqph span{position:absolute;left:30px;top:6px;font-size:.72rem;font-weight:700;color:#fff;text-shadow:0 1px 2px rgba(0,0,0,.6)}
+.spqph:has(input:not(:checked)) img{opacity:.35;filter:grayscale(1)}
+.spqph:has(input:not(:checked)) span{display:none}
