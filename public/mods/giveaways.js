@@ -4,6 +4,10 @@
 (function () {
   const C = () => window.CC;
   const st = { q: '', poll: null, drag: null, stockEdit: false };
+  // Board styles live here so this feature stays in its own files.
+  const css = document.createElement('style');
+  css.textContent = `.gvboard{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(220px,1fr);gap:12px;overflow-x:auto;padding-bottom:8px;align-items:start}\n.gvcol{background:var(--surface-2,#f3f4f6);border:2px solid transparent;border-radius:14px;padding:10px;display:flex;flex-direction:column;gap:6px;min-height:160px}\n.gvcol.over{border-color:var(--navy);background:#fff}\n.gvcol.out .gvhead b{color:var(--red)}\n.gvhead{display:flex;align-items:center;gap:8px}.gvhead b{flex:1;font-size:1.05rem}\n.gvleft{font-weight:700;font-size:.85rem;padding:2px 8px;border-radius:99px;background:#fff}.gvleft.low{background:#fff3cd}.gvleft.zero{background:var(--red);color:#fff}\n.gvlist{display:flex;flex-direction:column;gap:6px;margin-top:4px}\n.gvcard{background:#fff;border:1px solid var(--line);border-radius:10px;padding:8px 10px;display:flex;flex-direction:column;gap:4px;cursor:grab}\n.gvcard.given{opacity:.7;cursor:default}.gvcard.dragging{opacity:.4}\n.gvcard[hidden]{display:none}\n.gvrow{display:flex;gap:6px;flex-wrap:wrap;align-items:center}.gvrow select{width:auto;padding:2px 6px;font-size:.85rem}\n.gvempty{padding:12px 0;text-align:center}`;
+  document.head.appendChild(css);
 
   async function vList() {
     const { get, esc, main } = C();
