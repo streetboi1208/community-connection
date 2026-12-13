@@ -118,12 +118,14 @@ test('live: sends through Twilio, receipts update the log, quiet hours hold text
   // Delivery receipt
   assert.equal((await webhook('/sms/twilio/status', { MessageSid: 'SM1', MessageStatus: 'delivered' })).status, 204);
   assert.equal((await one(`SELECT status FROM sms_messages WHERE provider_id='SM1'`)).status, 'delivered');
-  // Quiet hours all day: held, then released after they end
-  await setS('sms_quiet_start', '00:00'); await setS('sms_quiet_end', '23:59');
+  // Outside business hours (today closed): held, then released when the window opens
+  const SW = require('../src/sendwindow');
+  delete process.env.SEND_WINDOW; SW.setExtra([SW.central(new Date()).date]);
   const held = await sms.sendToEmployee(ids.a, 'Held');
   assert.equal(held.status, 'queued');
+  // A day-of event update (urgent) still goes right away.
   await q(`UPDATE sms_messages SET send_after=now() - interval '1 minute' WHERE status='queued'`);
-  await setS('sms_quiet_end', '00:00');
+  process.env.SEND_WINDOW = 'off'; SW.setExtra([]);
   await sms.releaseHeld();
   assert.equal((await one(`SELECT status FROM sms_messages WHERE body LIKE '%Held%'`)).status, 'sent');
   // Twilio says the number replied STOP (error 21610): record the opt-out
@@ -159,16 +161,18 @@ test('webhooks refuse everything when no auth token is set', async () => {
 
 test('day-before shift reminders go once per sign-up', async () => {
   await q(`DELETE FROM sms_messages`);
-  await setS('sms_reminder_time', '00:00');
   const o = await one(`INSERT INTO opportunities (title, market_id, location) VALUES ('Food bank', $1, 'Midland') RETURNING id`, [M]);
-  const s = await one(`INSERT INTO shifts (opp_id, date, start_time, end_time, capacity) VALUES ($1, (now() AT TIME ZONE 'America/Chicago')::date + 1, '09:00', '11:00', 5) RETURNING id`, [o.id]);
+  // Starts in 20 hours, so the 24-hour reminder is due now.
+  const s = await one(`INSERT INTO shifts (opp_id, date, start_time, end_time, capacity)
+    SELECT $1, (t AT TIME ZONE 'America/Chicago')::date, (t AT TIME ZONE 'America/Chicago')::time(0), '23:59', 5
+      FROM (SELECT date_trunc('minute', now() + interval '20 hours') AS t) x RETURNING id`, [o.id]);
   await q('INSERT INTO signups (shift_id, employee_id) VALUES ($1,$2),($1,$3)', [s.id, ids.c, ids.b]);
   await sms.shiftReminders();
   await sms.shiftReminders();
   const rows = (await q(`SELECT employee_id, body FROM sms_messages WHERE kind='shift_reminder'`)).rows;
   assert.equal(rows.length, 1); // ids.b never agreed to texts
   assert.equal(rows[0].employee_id, ids.c);
-  assert.match(rows[0].body, /Food bank tomorrow at 9:00 AM, Midland/);
+  assert.match(rows[0].body, /Food bank on \w+, \w+ \d+ at \d+:\d\d [AP]M, Midland/);
 });
 
 test('admin texting page, test text, settings; employees cannot see it', async () => {

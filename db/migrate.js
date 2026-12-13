@@ -432,6 +432,79 @@ async function migrate() {
   // Eddie confirmed 12/12: 11:00 AM to noon. Only replaces the old placeholder; a time someone already saved stays.
   await pool.query(`UPDATE committee_meeting_series SET start_time='11:00', end_time='12:00', time_confirmed=true, updated_at=now()
     WHERE NOT time_confirmed AND start_time='12:00' AND end_time='13:00'`);
+
+  // Photo proof on self-logged volunteer hours (Eddie, Dec 13 2026): at least one photo of the employee at the event.
+  // Board service is exempt. Photos are only shown to the employee and to the people who approve hours.
+  await pool.query(`CREATE TABLE IF NOT EXISTS hours_photos (
+    id serial PRIMARY KEY,
+    hours_id int NOT NULL REFERENCES hours(id) ON DELETE CASCADE,
+    full_jpg bytea NOT NULL,
+    thumb_jpg bytea NOT NULL,
+    bytes int NOT NULL DEFAULT 0,
+    created_at timestamptz NOT NULL DEFAULT now())`);
+  await pool.query(`CREATE INDEX IF NOT EXISTS hours_photos_hours_idx ON hours_photos(hours_id)`);
+  // No photo? The employee says why (Eddie, Dec 13 2026); the approver sees the reason.
+  await pool.query(`ALTER TABLE hours ADD COLUMN IF NOT EXISTS no_photo_reason text`);
+  // Board hours tied to a board seat, logged by the board member. Imported rows stay approved; new ones go to approvals.
+  await pool.query(`ALTER TABLE board_hours ADD COLUMN IF NOT EXISTS board_seat_id int REFERENCES board_seats(id) ON DELETE SET NULL`);
+  await pool.query(`ALTER TABLE board_hours ADD COLUMN IF NOT EXISTS source text NOT NULL DEFAULT 'import'`);
+  await pool.query(`ALTER TABLE board_hours ADD COLUMN IF NOT EXISTS status text NOT NULL DEFAULT 'approved'`);
+  await pool.query(`ALTER TABLE board_hours ADD COLUMN IF NOT EXISTS decided_by int REFERENCES employees(id)`);
+  await pool.query(`ALTER TABLE board_hours ADD COLUMN IF NOT EXISTS decided_at timestamptz`);
+  await pool.query(`ALTER TABLE board_hours ADD COLUMN IF NOT EXISTS decision_note text`);
+  await pool.query(`ALTER TABLE board_hours DROP CONSTRAINT IF EXISTS board_hours_status_check`);
+  await pool.query(`ALTER TABLE board_hours ADD CONSTRAINT board_hours_status_check CHECK (status IN ('pending','approved','rejected'))`);
+  // Executives see hours for every market on Home (an admin can mark someone; EVP/SVP titles count automatically).
+  await pool.query(`ALTER TABLE employees ADD COLUMN IF NOT EXISTS executive boolean NOT NULL DEFAULT false`);
+  await pool.query(`ALTER TABLE board_seats ADD COLUMN IF NOT EXISTS added_by int REFERENCES employees(id)`);
+  // Terms and disclosures (Eddie, Dec 13 2026): accepted at first sign-in (and on each new version), including
+  // agreeing to texts. Declining blocks the app and lists the person for admins to follow up. See src/terms.js.
+  await pool.query(`ALTER TABLE employees ADD COLUMN IF NOT EXISTS terms_version int NOT NULL DEFAULT 0`);
+  await pool.query(`ALTER TABLE employees ADD COLUMN IF NOT EXISTS terms_accepted_at timestamptz`);
+  await pool.query(`ALTER TABLE employees ADD COLUMN IF NOT EXISTS terms_declined_at timestamptz`);
+  await pool.query(`ALTER TABLE employees ADD COLUMN IF NOT EXISTS terms_followup_at timestamptz`);
+  await pool.query(`ALTER TABLE employees ADD COLUMN IF NOT EXISTS terms_followup_by int REFERENCES employees(id)`);
+  await pool.query(`CREATE TABLE IF NOT EXISTS terms_responses (
+    id serial PRIMARY KEY,
+    employee_id int NOT NULL REFERENCES employees(id) ON DELETE CASCADE,
+    version int NOT NULL,
+    accepted boolean NOT NULL,
+    texts boolean NOT NULL DEFAULT false,
+    at timestamptz NOT NULL DEFAULT now())`);
+  await pool.query(`CREATE INDEX IF NOT EXISTS terms_responses_emp_idx ON terms_responses(employee_id, at DESC)`);
+  // Push notifications (Eddie, Dec 13 2026): web push to phones that turned them on. See src/push.js.
+  await pool.query(`CREATE TABLE IF NOT EXISTS push_subscriptions (
+    id serial PRIMARY KEY,
+    employee_id int NOT NULL REFERENCES employees(id) ON DELETE CASCADE,
+    endpoint text NOT NULL UNIQUE,
+    p256dh text NOT NULL,
+    auth text NOT NULL,
+    device text,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    last_ok_at timestamptz)`);
+  await pool.query(`CREATE TABLE IF NOT EXISTS push_campaigns (
+    id serial PRIMARY KEY,
+    title text NOT NULL,
+    body text NOT NULL,
+    url text NOT NULL DEFAULT '/#/',
+    market_id int REFERENCES markets(id),
+    next_at timestamptz,
+    repeat text NOT NULL DEFAULT 'none' CHECK (repeat IN ('none','weekly','monthly')),
+    status text NOT NULL DEFAULT 'scheduled' CHECK (status IN ('scheduled','sent','paused','cancelled')),
+    last_sent_at timestamptz,
+    sends int NOT NULL DEFAULT 0,
+    created_by int REFERENCES employees(id),
+    created_at timestamptz NOT NULL DEFAULT now())`);
+  await pool.query(`CREATE TABLE IF NOT EXISTS push_log (
+    id serial PRIMARY KEY,
+    dedupe_key text UNIQUE,
+    kind text NOT NULL,
+    campaign_id int REFERENCES push_campaigns(id) ON DELETE SET NULL,
+    title text NOT NULL,
+    people int NOT NULL DEFAULT 0,
+    devices int NOT NULL DEFAULT 0,
+    delivered int NOT NULL DEFAULT 0,
+    at timestamptz NOT NULL DEFAULT now())`);
 }
 
 if (require.main === module) {

@@ -130,23 +130,23 @@ test('Administrator creates an opportunity; sign-up respects capacity', async ()
 
 test('self-logged hours go to approvals; you cannot approve your own', async () => {
   const e = await new Client().login('eli.emp');
-  assert.equal((await e.post('/api/hours', { date: addDays(1), hours: 2, org_name: 'X', details: 'Y' })).status, 400, 'no future dates');
-  const h = await e.post('/api/hours', { date: addDays(-2), hours: 2, org_name: 'Habitat', details: 'Framing' });
+  assert.equal((await e.post('/api/hours', { no_photo_reason: 'Phone battery died at the event', date: addDays(1), hours: 2, org_name: 'X', details: 'Y' })).status, 400, 'no future dates');
+  const h = await e.post('/api/hours', { no_photo_reason: 'Phone battery died at the event', date: addDays(-2), hours: 2, org_name: 'Habitat', details: 'Framing' });
   assert.equal(h.status, 200);
   const a = await new Client().login('ana.admin');
   const ap = await a.get('/api/admin/approvals');
   assert.ok(ap.data.rows.some(x => x.id === h.data.id));
   assert.equal((await a.post(`/api/admin/hours/${h.data.id}/decide`, { decision: 'approved' })).status, 200);
   assert.equal((await a.post(`/api/admin/hours/${h.data.id}/decide`, { decision: 'approved' })).status, 409, 'already decided');
-  const mine = await a.post('/api/hours', { date: addDays(-1), hours: 1, org_name: 'Z', details: 'Z' });
+  const mine = await a.post('/api/hours', { no_photo_reason: 'Phone battery died at the event', date: addDays(-1), hours: 1, org_name: 'Z', details: 'Z' });
   assert.equal((await a.post(`/api/admin/hours/${mine.data.id}/decide`, { decision: 'approved' })).status, 403);
 });
 
 test('Market admin is limited to the market on their profile', async () => {
   const lbk = await new Client().login('leo.lbk');
-  const ph = await lbk.post('/api/hours', { date: addDays(-1), hours: 1, org_name: 'Food Bank', details: 'Sort' });
+  const ph = await lbk.post('/api/hours', { no_photo_reason: 'Phone battery died at the event', date: addDays(-1), hours: 1, org_name: 'Food Bank', details: 'Sort' });
   const pb = await new Client().login('eva.emp');
-  const pbh = await pb.post('/api/hours', { date: addDays(-1), hours: 1, org_name: 'Food Bank', details: 'Sort' });
+  const pbh = await pb.post('/api/hours', { no_photo_reason: 'Phone battery died at the event', date: addDays(-1), hours: 1, org_name: 'Food Bank', details: 'Sort' });
   const m = await new Client().login('lu.mkta');
   const ap = await m.get('/api/admin/approvals');
   assert.ok(ap.data.rows.some(x => x.id === ph.data.id), 'sees Lubbock');
@@ -399,7 +399,7 @@ test('CRA questions on events and logged hours feed the CRA export', async () =>
   assert.deepEqual(await row(one1.data.id), { cra: false, cra_lmi: true, cra_finance: false });
   assert.deepEqual(await row(soc.data.id), { cra: false, cra_lmi: false, cra_finance: false }, 'off-the-clock events never count');
   const e = await new Client().login('eva.emp');
-  const h = await e.post('/api/hours', { date: addDays(-3), hours: 2, org_name: 'Casa de Amigos', details: 'Taught budgeting', cra_lmi: true, cra_finance: true });
+  const h = await e.post('/api/hours', { no_photo_reason: 'Phone battery died at the event', date: addDays(-3), hours: 2, org_name: 'Casa de Amigos', details: 'Taught budgeting', cra_lmi: true, cra_finance: true });
   assert.equal((await a.post(`/api/admin/hours/${h.data.id}/decide`, { decision: 'approved' })).status, 200);
   const c = await new Client().login('cy.comp');
   const csv = await c.get(`/api/admin/reports/hours?year=${today().slice(0, 4)}&cra=1&format=csv`);
@@ -479,9 +479,9 @@ test('report builder: groups, filters, top N, who has not volunteered, CSV, save
 
 test('self-logged hours must be from the last 12 months', async () => {
   const e = await new Client().login('eli.emp');
-  assert.equal((await e.post('/api/hours', { date: '1900-01-01', hours: 1, org_name: 'X', details: 'Y' })).status, 400);
-  assert.equal((await e.post('/api/hours', { date: addDays(-400), hours: 1, org_name: 'X', details: 'Y' })).status, 400);
-  assert.equal((await e.post('/api/hours', { date: addDays(-300), hours: 1, org_name: 'X', details: 'Y' })).status, 200);
+  assert.equal((await e.post('/api/hours', { no_photo_reason: 'Phone battery died at the event', date: '1900-01-01', hours: 1, org_name: 'X', details: 'Y' })).status, 400);
+  assert.equal((await e.post('/api/hours', { no_photo_reason: 'Phone battery died at the event', date: addDays(-400), hours: 1, org_name: 'X', details: 'Y' })).status, 400);
+  assert.equal((await e.post('/api/hours', { no_photo_reason: 'Phone battery died at the event', date: addDays(-300), hours: 1, org_name: 'X', details: 'Y' })).status, 200);
 });
 
 test('game library: weekly featured game, scores, top board, admin pin', async () => {

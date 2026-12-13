@@ -69,7 +69,7 @@ async function ledger({ employeeIds = null, from = '1900-01-01', to = '2999-12-3
   const bh = await many(
     `SELECT b.id, b.employee_id, to_char(b.date,'YYYY-MM-DD') AS date, b.minutes, COALESCE(b.org_name, 'Board service') AS what,
             to_char(b.start_time,'HH24:MI') AS start, to_char(b.end_time,'HH24:MI') AS "end"
-       FROM board_hours b WHERE b.date BETWEEN $1 AND $2 AND ($3::int[] IS NULL OR b.employee_id = ANY($3::int[]))`, [from, to, ids]);
+       FROM board_hours b WHERE b.status='approved' AND b.date BETWEEN $1 AND $2 AND ($3::int[] IS NULL OR b.employee_id = ANY($3::int[]))`, [from, to, ids]);
   const sr = await socialRate();
   const be = await boardEarns();
   const SRC = { kiosk: 'Kiosk check-in', self: 'Self-reported, approved', admin: 'Added by admin' };

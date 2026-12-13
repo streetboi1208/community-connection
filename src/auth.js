@@ -191,6 +191,15 @@ const can = (user, perm) => {
 // Market admins (and only they) are limited to the market on their own profile.
 const marketScope = user => (user.roles.includes('admin') ? null : (user.roles.includes('mkta') ? user.market_id : null));
 const isAdminish = user => (user?.roles || []).length > 0;
+// Executives see all of CNB with each market broken out (Eddie, Dec 13 2026): Administrators, anyone an admin
+// marks as an executive, and officer titles EVP, SVP, CEO, President or Chief ... from the HR roster.
+const EXEC_TITLE = /\b(EVP|SVP|CEO|COO|CFO|CIO|CCO|CLO|President|Chief|Executive Vice)\b/i;
+async function isExecutive(user) {
+  if (!user) return false;
+  if ((user.roles || []).includes('admin')) return true;
+  const e = await one('SELECT executive, officer_title FROM employees WHERE id=$1', [user.id]);
+  return !!(e && (e.executive || EXEC_TITLE.test(e.officer_title || '')));
+}
 
 function requirePerm(...perms) {
   return (req, res, next) => {
@@ -204,5 +213,5 @@ function requirePerm(...perms) {
 module.exports = {
   hashPassword, checkPassword, needsRehash, passwordProblem, tempPassword,
   loadUser, login, destroySession, createSession,
-  requireUser, requirePerm, can, marketScope, isAdminish, sha, newToken
+  requireUser, requirePerm, can, marketScope, isAdminish, isExecutive, EXEC_TITLE, sha, newToken
 };

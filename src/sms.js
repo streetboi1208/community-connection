@@ -51,6 +51,7 @@ function keyword(body) {
 }
 
 const DEFAULTS = { sms_quiet_start: '21:00', sms_quiet_end: '07:00', sms_daily_cap: 1, sms_shift_reminders: true, sms_reminder_time: '09:00' };
+const SW = require('./sendwindow');
 async function settings() {
   const out = {};
   for (const k of Object.keys(DEFAULTS)) out[k] = await setting(k, DEFAULTS[k]);
@@ -149,9 +150,11 @@ async function sendToEmployee(employeeId, text, { kind = 'general', dedupeKey = 
   if (!test && !urgent && (await sentToday(employeeId)) >= s.sms_daily_cap) {
     const r = await ins('skipped', 'daily_cap'); return { status: r ? 'skipped' : 'duplicate', reason: 'daily_cap' };
   }
-  // Quiet hours apply to every text except an admin's own test, urgent ones included.
-  if (!test && inQuiet(nowParts().hm, s.sms_quiet_start, s.sms_quiet_end)) {
-    const r = await ins('queued', 'Held for quiet hours', quietEndsAt(s.sms_quiet_end));
+  // Texts go out 8 AM to 5 PM Central on business days (no Fed holidays). Only day-of event updates
+  // from the event's organizer (urgent) and an admin's own test go out any time.
+  await SW.loadExtra();
+  if (!test && !urgent && !SW.isOpen()) {
+    const r = await ins('queued', 'Held for business hours', SW.nextOpen());
     return { status: r ? 'queued' : 'duplicate' };
   }
   // Big sends are queued and sent by the background worker, so the admin's request returns right away.
@@ -176,24 +179,31 @@ async function releaseHeld() {
   }
 }
 
-// Day-before shift reminders, sent once per sign-up at the reminder time (default 9:00 AM Central).
-async function shiftReminders() {
+// Shift reminders, once per sign-up, about 24 hours ahead (same lead time as app notifications). A reminder that
+// would land on a weekend, holiday or outside 8-5 goes out on the business day before, at 3 PM.
+async function shiftReminders(now = new Date()) {
   const s = await settings();
   if (!s.sms_shift_reminders) return 0;
-  const { date, hm } = nowParts();
-  if (hm < s.sms_reminder_time) return 0;
+  await SW.loadExtra();
+  const hours = Number(await setting('push_reminder_hours', 24)) || 24;
   const rows = await many(
-    `SELECT su.id AS signup_id, su.employee_id, o.title, o.location, s.start_time, s.date
+    `SELECT su.id AS signup_id, su.employee_id, o.title, o.location, to_char(s.start_time,'HH24:MI') AS start_time, to_char(s.date,'YYYY-MM-DD') AS date
        FROM signups su JOIN shifts s ON s.id=su.shift_id JOIN opportunities o ON o.id=s.opp_id
        JOIN employees e ON e.id=su.employee_id
-      WHERE s.date = $1::date + 1 AND o.status='published' AND e.text_consent_at IS NOT NULL AND e.active
-        AND NOT EXISTS (SELECT 1 FROM sms_messages m WHERE m.dedupe_key = 'shift:' || su.id)`, [date]);
+      WHERE (s.date + s.start_time) AT TIME ZONE '${TZ}' BETWEEN $1 AND $1::timestamptz + interval '6 days'
+        AND o.status='published' AND e.text_consent_at IS NOT NULL AND e.active
+        AND NOT EXISTS (SELECT 1 FROM sms_messages m WHERE m.dedupe_key = 'shift:' || su.id)`, [now]);
+  let n = 0;
   for (const r of rows) {
+    const start = SW.at(r.date, r.start_time);
+    if (now < SW.reminderAt(start, hours) || !SW.isOpen(now)) continue;
     const t = new Date(`2000-01-01T${r.start_time}`).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
-    await sendToEmployee(r.employee_id, `Reminder: you're signed up for ${r.title} tomorrow at ${t}, ${r.location}. Can't make it? Cancel in the app.`,
+    const day = new Date(r.date + 'T12:00:00').toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' });
+    await sendToEmployee(r.employee_id, `Reminder: you're signed up for ${r.title} on ${day} at ${t}, ${r.location}. Can't make it? Cancel in the app.`,
       { kind: 'shift_reminder', dedupeKey: 'shift:' + r.signup_id });
+    n++;
   }
-  return rows.length;
+  return n;
 }
 
 // ---------- mass texts ----------
@@ -331,6 +341,6 @@ function status() {
 }
 
 module.exports = {
-  mode, status, settings, DEFAULTS, toE164, keyword, finalBody, inQuiet, nowParts, quietEndsAt,
+  mode, status, settings, DEFAULTS, toE164, optedOut, keyword, finalBody, inQuiet, nowParts, quietEndsAt,
   sendToEmployee, releaseHeld, shiftReminders, tick, startWorker, recordOptOut, recordOptIn, protectOptOuts, mountWebhooks, last4, provider, audienceIds, audiencePreview, broadcast
 };

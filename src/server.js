@@ -31,6 +31,8 @@ function createApp() {
   app.use('/api/admin/import', express.json({ limit: '12mb' }));
   app.use('/api/admin/content/import', express.json({ limit: '12mb' }));
   app.use('/api/hub', express.json({ limit: '8mb' }));
+  // Logged hours carry up to 4 resized proof photos.
+  app.use('/api/hours', express.json({ limit: '8mb' }));
   app.use('/api', express.json({ limit: '3mb' }));
 
   // CSRF defense: every state-changing API call must carry this header, which
@@ -55,6 +57,8 @@ function createApp() {
   require('./sms').mountWebhooks(app, express);
   app.use('/api/kiosk', require('./routes/kiosk'));
   app.use('/api', loadUser);
+  // Terms and disclosures must be accepted before anything else works (src/terms.js).
+  app.use('/api', require('./terms').gate);
   app.use('/api/mfa', require('./routes/mfa'));
   app.use('/api/hub', require('./routes/hub'));
   app.use('/api/admin/import', require('./routes/imports'));
@@ -96,6 +100,7 @@ if (require.main === module) {
   const sms = require('./sms');
   sms.startWorker(); // releases texts held for quiet hours and sends day-before shift reminders
   console.log(`Text messages: ${sms.mode()}`);
+  require('./push').startWorker(); // shift reminders and scheduled app notifications
 }
 
 module.exports = { createApp };

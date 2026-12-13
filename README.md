@@ -68,6 +68,8 @@ Environment variables:
 | `TRUST_PROXY=1` | When behind the host's load balancer, so rate limits see real client IPs |
 | `PORT` | Defaults to 3000 |
 | `APP_TZ` | Defaults to America/Chicago |
+| `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` | Optional: keys for app notifications (web push). If unset, the app makes a pair once and keeps it in the database |
+| `PUSH_CONTACT` | Optional: `mailto:` or `https:` contact sent with app notifications (defaults to `PUBLIC_BASE_URL`) |
 | `DEMO_PASSWORD` | Optional, seed only: give every demo account this password with no forced change (pilot demos only) |
 | `SAMPLE_DATA=0` | Optional, seed only: a new database gets no fictional people or events (real data only) |
 
