@@ -51,6 +51,8 @@ let sender = (sub, payload, opts) => webpush.sendNotification(sub, payload, opts
 async function sendTo(employeeIds, { title, body, url = '/#/', tag = null }) {
   const ids = [...new Set((employeeIds || []).map(Number))];
   if (!ids.length) return { people: 0, devices: 0, delivered: 0 };
+  // The in-app inbox (bell) keeps a copy for everyone, even people without notifications turned on.
+  try { await require('./modules/inbox').record(ids, { title, body, url, tag }); } catch (e) { console.error('inbox:', e.message); }
   const subs = await many(`SELECT s.id, s.employee_id, s.endpoint, s.p256dh, s.auth FROM push_subscriptions s JOIN employees e ON e.id=s.employee_id
      WHERE e.active AND s.employee_id = ANY($1::int[])`, [ids]);
   if (!subs.length) return { people: 0, devices: 0, delivered: 0 };
