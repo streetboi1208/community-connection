@@ -1270,7 +1270,6 @@
         <div class="field"><label>App notifications on this device</label><div class="btnrow" id="pushRow"><span class="muted">Checking…</span></div></div>
         ${p.personal_email ? `<div class="field"><label>Personal email</label><p style="margin:0">${esc(p.personal_email)} <button class="btn ghost sm" type="button" id="rmPe">Remove</button></p><small>We no longer collect personal email. You can remove the one on file.</small></div>` : ''}
         <div class="field"><label for="ps">Shirt size</label><select class="input" id="ps" name="shirt_size"><option value="">Not set</option>${S.meta.sizes.map(z => `<option ${p.shirt_size === z ? 'selected' : ''}>${z}</option>`).join('')}</select></div>
-        <label class="toggle"><input type="checkbox" name="show_name" ${p.show_name ? 'checked' : ''}><span class="sw"></span><small>Show my name on "Who's going" lists</small></label>
         <p class="err" id="pre" hidden></p>
         <button class="btn red" type="submit">Save</button></form></div>
       <div class="panel" id="seats"></div>`;
@@ -1287,7 +1286,7 @@
       const f = e.target;
       try {
         await api('PATCH', '/me', { phone: f.phone.value, shirt_size: f.shirt_size.value,
-          show_name: f.show_name.checked, text_consent: f.text_consent.checked });
+          text_consent: f.text_consent.checked });
         S.me = null; toast('Saved.'); route();
       } catch (err) { showErr($('#pre'), err); }
     });
