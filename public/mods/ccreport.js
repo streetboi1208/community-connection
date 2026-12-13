@@ -98,6 +98,7 @@
   window.CC_MODS.push({
     name: 'ccreport',
     routes: [[/^#\/cc\/report$/, vReport]],
+    ccTabs: () => (C().can('ccreport.all') || C().can('ccreport.self') ? [['rc', '#/cc/report', 'Report card', 60]] : []),
     tools: () => (C().can('ccreport.all') ? [['ccreport.all', '#/cc/report', 'doc', 'Committee report cards']] : [['ccreport.self', '#/cc/report', 'doc', 'My committee report card']]),
     home
   });
