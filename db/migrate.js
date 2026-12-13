@@ -433,6 +433,41 @@ async function migrate() {
   await pool.query(`UPDATE committee_meeting_series SET start_time='11:00', end_time='12:00', time_confirmed=true, updated_at=now()
     WHERE NOT time_confirmed AND start_time='12:00' AND end_time='13:00'`);
 
+  // Gallery album extras (Eddie, Dec 13 2026): a cover photo and a "what we did" description, set by Marketing or admins.
+  // Keyed by the gallery's album id ('b-<folder>' for built-in albums, 'u-<id>' for uploaded ones).
+  await pool.query(`CREATE TABLE IF NOT EXISTS gallery_meta (
+    album_key text PRIMARY KEY,
+    cover int,
+    description text NOT NULL DEFAULT '',
+    updated_by int REFERENCES employees(id),
+    updated_at timestamptz NOT NULL DEFAULT now())`);
+  // Employee photo sharing (Eddie, Dec 13 2026): uploads wait for Marketing or an admin to approve them before
+  // they appear in the gallery. One submission = one event, one or many photos.
+  await pool.query(`CREATE TABLE IF NOT EXISTS gallery_submissions (
+    id serial PRIMARY KEY,
+    employee_id int NOT NULL REFERENCES employees(id) ON DELETE CASCADE,
+    album_key text,
+    event_title text,
+    event_date date,
+    caption text NOT NULL DEFAULT '',
+    status text NOT NULL DEFAULT 'draft' CHECK (status IN ('draft','pending','approved','rejected')),
+    submitted_at timestamptz,
+    decided_by int REFERENCES employees(id),
+    decided_at timestamptz,
+    decision_note text,
+    releases_confirmed boolean NOT NULL DEFAULT false,
+    created_at timestamptz NOT NULL DEFAULT now())`);
+  await pool.query(`CREATE TABLE IF NOT EXISTS gallery_uploads (
+    id serial PRIMARY KEY,
+    submission_id int NOT NULL REFERENCES gallery_submissions(id) ON DELETE CASCADE,
+    sha text NOT NULL,
+    full_jpg bytea NOT NULL,
+    thumb_jpg bytea NOT NULL,
+    bytes int NOT NULL,
+    removed boolean NOT NULL DEFAULT false,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    UNIQUE (submission_id, sha))`);
+  await pool.query('CREATE INDEX IF NOT EXISTS gallery_submissions_album ON gallery_submissions(album_key) WHERE status=\'approved\'');
   // Photo proof on self-logged volunteer hours (Eddie, Dec 13 2026): at least one photo of the employee at the event.
   // Board service is exempt. Photos are only shown to the employee and to the people who approve hours.
   await pool.query(`CREATE TABLE IF NOT EXISTS hours_photos (

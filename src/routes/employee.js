@@ -154,7 +154,86 @@ r.get('/gallery', async (req, res) => {
 r.get('/gallery/:id', async (req, res) => {
   const a = await require('../gallery').album(req.params.id);
   if (!a) throw new Bad('Album not found.', 404);
-  res.json({ album: a });
+  res.json({ album: a, canEdit: A.can(req.user, 'photos.manage') });
+});
+// Marketing and admins set the cover photo and the "what we did" description.
+r.put('/gallery/:id', A.requirePerm('photos.manage'), async (req, res) => {
+  const b = req.body || {};
+  const description = b.description === undefined ? null : str(b.description, 'Description', { max: 2000, required: false });
+  const cover = b.cover === undefined ? null : int(b.cover, 'Cover photo', { min: 0, max: 10000 });
+  const a = await require('../gallery').setMeta(req.params.id, { description, cover }, req.user.id);
+  if (!a) throw new Bad('Album not found.', 404);
+  await audit(req.user.id, 'gallery.updated', `album:${req.params.id}`, { cover, description: description != null });
+  res.json({ ok: true, album: a });
+});
+
+// ---------- employees share photos ----------
+// One submission per event: pick an album (or name another event), add one or many photos, send for approval.
+// Marketing or an admin approves before anything shows in the gallery. Photos only for now (videos go in a
+// separate video library later).
+const MAX_SHARE = 30;
+const gal = () => require('../gallery');
+async function mySubmission(req, statuses) {
+  const id = int(req.params.id, 'id', { min: 1 });
+  const s = await one('SELECT * FROM gallery_submissions WHERE id=$1 AND employee_id=$2', [id, req.user.id]);
+  if (!s) throw new Bad('Not found.', 404);
+  if (statuses && !statuses.includes(s.status)) throw new Bad('That upload was already sent.', 409);
+  return s;
+}
+r.get('/gallery-share/mine', async (req, res) => {
+  const rows = await many(`SELECT s.id, s.album_key, s.event_title, to_char(s.event_date,'YYYY-MM-DD') AS event_date, s.caption, s.status, s.decision_note,
+      s.submitted_at, s.decided_at, COALESCE((SELECT array_agg(u.id ORDER BY u.id) FROM gallery_uploads u WHERE u.submission_id=s.id AND NOT u.removed), '{}') AS photos
+    FROM gallery_submissions s WHERE s.employee_id=$1 AND s.status <> 'draft' ORDER BY s.submitted_at DESC NULLS LAST LIMIT 20`, [req.user.id]);
+  const titles = Object.fromEntries((await gal().albums()).map(a => [a.id, a.title]));
+  res.json({ rows: rows.map(x => ({ ...x, album_title: titles[x.album_key] || x.event_title || 'Event' })) });
+});
+r.post('/gallery-share', async (req, res) => {
+  const b = req.body || {};
+  let album = b.album ? String(b.album) : null, title = null, date = null;
+  if (album) { if (!await gal().albumBase(album)) throw new Bad('Pick an album from the list.'); }
+  else {
+    title = str(b.event_title, 'Event name', { max: 120 });
+    date = b.event_date ? isoDate(b.event_date, 'Event date') : null;
+    if (date && date > today()) throw new Bad("The event date can't be in the future.");
+  }
+  const caption = str(b.caption, 'Caption', { max: 500, required: false }) || '';
+  const s = await one(`INSERT INTO gallery_submissions (employee_id, album_key, event_title, event_date, caption) VALUES ($1,$2,$3,$4,$5) RETURNING id`,
+    [req.user.id, album, title, date, caption]);
+  res.json({ id: s.id });
+});
+r.post('/gallery-share/:id/photos', async (req, res) => {
+  const s = await mySubmission(req, ['draft']);
+  const full = Buffer.from(String(req.body?.full || ''), 'base64'), thumb = Buffer.from(String(req.body?.thumb || ''), 'base64');
+  if (!JPEG(full) || !JPEG(thumb)) throw new Bad('That photo could not be read. Try a different photo.');
+  if (full.length > 1500 * 1024 || thumb.length > 250 * 1024) throw new Bad('That photo is too large.');
+  const n = (await one('SELECT count(*)::int AS n FROM gallery_uploads WHERE submission_id=$1', [s.id])).n;
+  if (n >= MAX_SHARE) throw new Bad(`Share up to ${MAX_SHARE} photos at a time.`);
+  const sha = require('crypto').createHash('sha256').update(full).digest('hex');
+  const x = await one(`INSERT INTO gallery_uploads (submission_id, sha, full_jpg, thumb_jpg, bytes) VALUES ($1,$2,$3,$4,$5)
+    ON CONFLICT (submission_id, sha) DO NOTHING RETURNING id`, [s.id, sha, full, thumb, full.length + thumb.length]);
+  res.json({ ok: true, id: x ? x.id : null, duplicate: !x });
+});
+r.post('/gallery-share/:id/submit', async (req, res) => {
+  const s = await mySubmission(req, ['draft']);
+  const n = (await one('SELECT count(*)::int AS n FROM gallery_uploads WHERE submission_id=$1', [s.id])).n;
+  if (!n) throw new Bad('Add at least one photo.');
+  await q(`UPDATE gallery_submissions SET status='pending', submitted_at=now() WHERE id=$1`, [s.id]);
+  await audit(req.user.id, 'gallery.shared', `gallery_submission:${s.id}`, { photos: n, album: s.album_key });
+  res.json({ ok: true, photos: n });
+});
+r.delete('/gallery-share/:id', async (req, res) => {
+  const s = await mySubmission(req, ['draft', 'pending']);
+  await q('DELETE FROM gallery_submissions WHERE id=$1', [s.id]);
+  res.json({ ok: true });
+});
+// Approved shared photos: anyone signed in. Waiting ones: the person who shared them, or Marketing/admins.
+r.get('/gallery-share/photo/:pid', async (req, res) => {
+  const pid = int(req.params.pid, 'photo', { min: 1 });
+  const p = await one(`SELECT ${req.query.size === 't' ? 'u.thumb_jpg' : 'u.full_jpg'} AS img, u.removed, s.status, s.employee_id
+      FROM gallery_uploads u JOIN gallery_submissions s ON s.id=u.submission_id WHERE u.id=$1`, [pid]);
+  const ok = p && ((p.status === 'approved' && !p.removed) || p.employee_id === req.user.id || A.can(req.user, 'photos.manage'));
+  if (!ok) return res.status(404).json({ error: 'Not found.' });
+  res.set('Cache-Control', 'private, max-age=86400').type('image/jpeg').send(p.img);
 });
 
 // Event photos (published albums) and profile photos, for signed-in people only. Never public static files.

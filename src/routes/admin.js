@@ -201,6 +201,51 @@ r.post('/board-hours/:id/decide', A.requirePerm('hours.approve'), async (req, re
   res.json({ ok: true });
 });
 
+// ---------- shared photos waiting for approval (Marketing and admins) ----------
+r.get('/gallery-submissions', A.requirePerm('photos.manage'), async (req, res) => {
+  const rows = await many(`SELECT s.id, s.album_key, s.event_title, to_char(s.event_date,'YYYY-MM-DD') AS event_date, s.caption, s.submitted_at,
+      e.id AS employee_id, e.first_name, e.last_name, mk.name AS market, b.name AS branch,
+      COALESCE((SELECT array_agg(u.id ORDER BY u.id) FROM gallery_uploads u WHERE u.submission_id=s.id AND NOT u.removed), '{}') AS photos
+    FROM gallery_submissions s JOIN employees e ON e.id=s.employee_id LEFT JOIN markets mk ON mk.id=e.market_id LEFT JOIN branches b ON b.id=e.branch_id
+    WHERE s.status='pending' ORDER BY s.submitted_at`);
+  const albums = (await require('../gallery').albums()).map(a => ({ id: a.id, title: a.title, date: a.date }));
+  const titles = Object.fromEntries(albums.map(a => [a.id, a.title]));
+  res.json({ rows: rows.map(x => ({ ...x, album_title: titles[x.album_key] || null })), albums });
+});
+r.post('/gallery-submissions/:id/decide', A.requirePerm('photos.manage'), async (req, res) => {
+  const id = int(req.params.id, 'id', { min: 1 });
+  const b = req.body || {};
+  const decision = oneOf(b.decision, 'Decision', ['approved', 'rejected']);
+  const note = str(b.note, 'Note', { max: 300, required: decision === 'rejected' });
+  const s = await one('SELECT * FROM gallery_submissions WHERE id=$1', [id]);
+  if (!s) throw new Bad('Not found.', 404);
+  if (s.employee_id === req.user.id) throw new Bad("You can't approve your own photos.", 403);
+  if (s.status !== 'pending') throw new Bad('Those photos were already decided.', 409);
+  const remove = (Array.isArray(b.remove) ? b.remove : []).map(x => int(x, 'Photo', { min: 1 }));
+  let albumKey = s.album_key;
+  if (decision === 'approved') {
+    if (!bool(b.releases)) throw new Bad('Confirm no guests, children or other non-employees appear, or that their photo releases are on file.');
+    if (b.album) { if (!await require('../gallery').albumBase(String(b.album))) throw new Bad('Pick an album from the list.'); albumKey = String(b.album); }
+    const left = (await one('SELECT count(*)::int AS n FROM gallery_uploads WHERE submission_id=$1 AND NOT removed AND NOT (id = ANY($2::int[]))', [id, remove])).n;
+    if (!left) throw new Bad('Keep at least one photo, or decline the upload.');
+  }
+  await tx(async c => {
+    if (remove.length) await c.query('UPDATE gallery_uploads SET removed=true WHERE submission_id=$1 AND id = ANY($2::int[])', [id, remove]);
+    if (decision === 'approved' && !albumKey) {
+      // "Another event": approving starts a new published album for it.
+      const e = (await c.query('SELECT market_id FROM employees WHERE id=$1', [s.employee_id])).rows[0];
+      const a = (await c.query(`INSERT INTO photo_albums (title, event_date, market_id, status, releases_confirmed_by, releases_confirmed_at, created_by)
+        VALUES ($1,$2,$3,'published',$4,now(),$4) RETURNING id`, [s.event_title || 'Shared photos', s.event_date, e ? e.market_id : null, req.user.id])).rows[0];
+      albumKey = 'u-' + a.id;
+      if (s.caption) await c.query(`INSERT INTO gallery_meta (album_key, description, updated_by) VALUES ($1,$2,$3) ON CONFLICT (album_key) DO NOTHING`, [albumKey, s.caption, req.user.id]);
+    }
+    await c.query(`UPDATE gallery_submissions SET status=$2, album_key=$3, decided_by=$4, decided_at=now(), decision_note=$5, releases_confirmed=$6 WHERE id=$1`,
+      [id, decision, albumKey, req.user.id, note, decision === 'approved']);
+  });
+  await audit(req.user.id, `gallery.${decision}`, `gallery_submission:${id}`, { album: albumKey, removed: remove.length, note });
+  res.json({ ok: true, album: albumKey });
+});
+
 // Admin adds hours for someone (approved right away)
 r.post('/hours', A.requirePerm('hours.approve'), async (req, res) => {
   const b = req.body || {};
@@ -480,6 +525,9 @@ r.get('/summary', async (req, res) => {
   }
   if (A.can(req.user, 'people.edit')) {
     out.profiles = (await one(`SELECT count(*)::int AS n FROM profile_requests r JOIN employees e ON e.id=r.employee_id WHERE r.status='pending' AND ($1::int IS NULL OR e.market_id=$1)`, [m])).n;
+  }
+  if (A.can(req.user, 'photos.manage')) {
+    out.photos = (await one(`SELECT count(*)::int AS n FROM gallery_submissions WHERE status='pending'`)).n;
   }
   // Compliance: Content library items waiting for review before games can use them.
   if (A.can(req.user, 'content.review') && !req.user.roles.includes('admin')) {

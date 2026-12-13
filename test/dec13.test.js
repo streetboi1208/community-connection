@@ -231,3 +231,67 @@ test('sending window: weekdays 8 to 5 Central, Fed holidays off, weekend reminde
     assert.equal(c(SW.at('2026-07-10', '08:00')), '2026-07-10 08:00', 'daylight saving time');
   } finally { process.env.SEND_WINDOW = was; }
 });
+
+test('gallery: cover + description by Marketing; employees share photos that wait for approval', async () => {
+  const mktId = await emp('mo.mkt', ['mkt'], M['Permian Basin']);
+  const mkt = await new Client().login('mo.mkt');
+  const e = await new Client().login('eli.emp');
+  const { albums } = (await e.get('/api/gallery')).data;
+  assert.ok(albums.length, 'built-in albums present');
+  const a = albums[0];
+  // Employees can view but not edit.
+  assert.equal((await e.get('/api/gallery/' + a.id)).data.canEdit, false);
+  assert.equal((await e.req('PUT', '/api/gallery/' + a.id, { description: 'x' })).status, 403);
+  // Marketing sets cover + description.
+  let r = await mkt.req('PUT', '/api/gallery/' + a.id, { description: 'We sorted food.', cover: 1 });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  r = await mkt.req('PUT', '/api/gallery/' + a.id, { cover: 2 });
+  assert.equal(r.data.album.description, 'We sorted food.', 'cover-only update keeps the description');
+  assert.equal(r.data.album.cover, 2);
+  const list = (await e.get('/api/gallery')).data.albums.find(x => x.id === a.id);
+  assert.match(list.cover, /003t\.jpg$/);
+
+  // Share 2 photos to that album.
+  const sub = (await e.post('/api/gallery-share', { album: a.id, caption: 'Great day' })).data.id;
+  assert.equal((await e.post(`/api/gallery-share/${sub}/submit`)).status, 400, 'needs a photo');
+  const p1 = (await e.post(`/api/gallery-share/${sub}/photos`, { full: JPG, thumb: JPG })).data.id;
+  const JPG2 = Buffer.from([0xff, 0xd8, 0xff, 0xe1, 0, 16, 1, 2, 0xff, 0xd9]).toString('base64');
+  const p2 = (await e.post(`/api/gallery-share/${sub}/photos`, { full: JPG2, thumb: JPG2 })).data.id;
+  assert.equal((await e.post(`/api/gallery-share/${sub}/photos`, { full: 'bm90IGpwZWc=', thumb: JPG })).status, 400);
+  assert.equal((await e.post(`/api/gallery-share/${sub}/submit`)).status, 200);
+  // Not in the gallery yet; only the owner and Marketing can see the waiting photo.
+  assert.equal((await e.get('/api/gallery/' + a.id)).data.album.count, a.count);
+  const other = await new Client().login('lou.lubbock');
+  assert.equal((await other.get(`/api/gallery-share/photo/${p1}`)).status, 404);
+  assert.equal((await e.get(`/api/gallery-share/photo/${p1}`)).status, 200);
+  assert.equal((await mkt.get('/api/admin/summary')).data.photos, 1);
+  assert.equal((await e.get('/api/admin/gallery-submissions')).status, 403);
+  const q1 = (await mkt.get('/api/admin/gallery-submissions')).data.rows;
+  assert.equal(q1.length, 1); assert.equal(q1[0].photos.length, 2);
+  // Approval needs the releases confirmation; Marketing drops one photo.
+  assert.equal((await mkt.post(`/api/admin/gallery-submissions/${sub}/decide`, { decision: 'approved' })).status, 400);
+  r = await mkt.post(`/api/admin/gallery-submissions/${sub}/decide`, { decision: 'approved', releases: true, remove: [p2] });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  const after = (await other.get('/api/gallery/' + a.id)).data.album;
+  assert.equal(after.count, a.count + 1);
+  assert.match(after.photos[after.count - 1].src, new RegExp(`/api/gallery-share/photo/${p1}$`));
+  assert.equal((await other.get(`/api/gallery-share/photo/${p1}`)).status, 200);
+  assert.equal((await other.get(`/api/gallery-share/photo/${p2}`)).status, 404, 'removed photo stays hidden');
+
+  // "Another event" becomes a new album when approved, with the caption as its description.
+  const s2 = (await e.post('/api/gallery-share', { event_title: 'Park cleanup', event_date: daysAgo(3), caption: 'Picked up trash' })).data.id;
+  await e.post(`/api/gallery-share/${s2}/photos`, { full: JPG, thumb: JPG });
+  await e.post(`/api/gallery-share/${s2}/submit`);
+  // Can't approve your own; decline needs a note.
+  const s3 = (await mkt.post('/api/gallery-share', { event_title: 'Mine' })).data.id;
+  await mkt.post(`/api/gallery-share/${s3}/photos`, { full: JPG, thumb: JPG }); await mkt.post(`/api/gallery-share/${s3}/submit`);
+  assert.equal((await mkt.post(`/api/admin/gallery-submissions/${s3}/decide`, { decision: 'approved', releases: true })).status, 403);
+  assert.equal((await mkt.post(`/api/admin/gallery-submissions/${s2}/decide`, { decision: 'rejected' })).status, 400);
+  r = await mkt.post(`/api/admin/gallery-submissions/${s2}/decide`, { decision: 'approved', releases: true });
+  assert.match(r.data.album, /^u-\d+$/);
+  const na = (await e.get('/api/gallery/' + r.data.album)).data.album;
+  assert.equal(na.title, 'Park cleanup'); assert.equal(na.count, 1); assert.equal(na.description, 'Picked up trash');
+  const mine = (await e.get('/api/gallery-share/mine')).data.rows;
+  assert.equal(mine.length, 2); assert.ok(mine.every(x => x.status === 'approved'));
+  assert.ok(mktId);
+});
