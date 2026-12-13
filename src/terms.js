@@ -18,7 +18,7 @@ By using Community Connection, you agree to:
 4. Be respectful. Only share photos and comments you would be comfortable sharing at work.
 
 Text messages and other notices
-By selecting "I agree to receive text messages" you agree that Community National Bank may send automated text messages about Community Connection (volunteer shift reminders, event updates and program news) to the mobile number on your profile. Message frequency varies; usually no more than one text a day. Message and data rates may apply. Reply HELP for help. You can reply STOP at any time to stop texts. CNB also contacts you by email at your CNB work email and, if you turn them on, by app notifications on your phone.
+By selecting "I agree to receive text messages" you agree that Community National Bank may send automated text messages about Community Connection (volunteer shift reminders, event updates and program news) to the mobile number on your profile. Message frequency varies; usually no more than one text a day. Message and data rates may apply. Reply HELP for help. You can reply STOP at any time to stop texts; when you do, the Community Connection team is told so someone can follow up with you. Texts are part of using Community Connection, so the app itself has no separate opt-out switch. CNB also contacts you by email at your CNB work email and, if you turn them on, by app notifications on your phone.
 
 Privacy
 Community Connection keeps only what it needs: your work details from HR, the hours and events you take part in, and a mobile number for texts. Contact details are encrypted and are seen only by administrators who need them.

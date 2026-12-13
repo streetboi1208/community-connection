@@ -223,7 +223,8 @@
       if (S.me && !S.me.must_change && S.terms && hash !== '#/terms') return go('#/terms');
       if (hash === '#/terms' && S.me && !S.terms) return go('#/');
       // Admin roles: the code step comes right after the password (it can be put off; admin tools stay off until then).
-      if (S.me && !S.me.must_change && S.me.mfa && S.me.mfa.pending && !S.mfaLater && hash !== '#/2step') return go('#/2step');
+      // Terms first, then the code step; otherwise the two pages would keep sending people to each other.
+      if (S.me && !S.me.must_change && !S.terms && S.me.mfa && S.me.mfa.pending && !S.mfaLater && hash !== '#/2step') return go('#/2step');
       if (S.me && !S.meta && !S.me.must_change && !S.terms) S.meta = await get('/meta');
       S.admin = hash.startsWith('#/admin');
       if (S.admin && !hasAdmin()) return go('#/');
@@ -1265,7 +1266,7 @@
       <form class="panel" id="prf"><h2>How we reach you</h2>
         <p class="muted" style="margin:0">CNB reaches everyone by text and email about events you signed up for and program news, never work. Messages go out 8 AM to 5 PM on weekdays; the only exception is a day-of update from an event you're at.</p>
         <div class="field"><label for="pp">Mobile number</label><input class="input" id="pp" name="phone" type="tel" value="${esc(p.phone || '')}" autocomplete="tel"><small>Only admins see it. Never shown to coworkers.</small></div>
-        <label class="toggle" style="align-items:flex-start"><input type="checkbox" name="text_consent" ${p.text_consent_at ? 'checked' : ''}><span class="sw"></span><small><b>Texts</b> (on for everyone). Turn off to opt out. Message and data rates may apply. Reply HELP for help or STOP to stop.</small></label>
+        <div class="note"><b>Texts</b> ${p.text_consent_at ? 'are on, like they are for everyone.' : p.phone ? 'are off because this number replied STOP. Text START to the CNB number to turn them back on.' : 'go to the mobile number above.'} Message and data rates may apply. Reply HELP for help or STOP to stop texts; the Community Connection team is told so someone can follow up.</div>
         <div id="emailpref" hidden></div>
         <div class="field"><label>App notifications on this device</label><div class="btnrow" id="pushRow"><span class="muted">Checking…</span></div></div>
         ${p.personal_email ? `<div class="field"><label>Personal email</label><p style="margin:0">${esc(p.personal_email)} <button class="btn ghost sm" type="button" id="rmPe">Remove</button></p><small>We no longer collect personal email. You can remove the one on file.</small></div>` : ''}
@@ -1285,8 +1286,7 @@
       e.preventDefault();
       const f = e.target;
       try {
-        await api('PATCH', '/me', { phone: f.phone.value, shirt_size: f.shirt_size.value,
-          text_consent: f.text_consent.checked });
+        await api('PATCH', '/me', { phone: f.phone.value, shirt_size: f.shirt_size.value });
         S.me = null; toast('Saved.'); route();
       } catch (err) { showErr($('#pre'), err); }
     });

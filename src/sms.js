@@ -263,7 +263,25 @@ async function recordOptOut(phone, source) {
   const emps = await many(`UPDATE employees SET text_consent_at=NULL, updated_at=now() WHERE phone_hash=$1 AND text_consent_at IS NOT NULL RETURNING id`, [h]);
   await q(`UPDATE sms_messages SET status='skipped', reason='opted_out' WHERE status='queued' AND employee_id IN (SELECT id FROM employees WHERE phone_hash=$1)`, [h]);
   for (const e of emps) await audit(null, 'texts.stopped', `employee:${e.id}`, { via: source, phone: last4(phone) });
+  if (emps.length) await tellAdminsStopped(emps.map(e => e.id), source);
   return emps.length;
+}
+// Someone replied STOP (Eddie, Dec 13 2026): STOP always works, and Administrators are told so they can follow up.
+// It lands in Security alerts (Your tools > Security) and as an app notification to Administrators.
+async function tellAdminsStopped(ids, source) {
+  try {
+    const people = await many(`SELECT e.id, e.first_name, e.last_name, m.name AS market FROM employees e JOIN markets m ON m.id=e.market_id WHERE e.id = ANY($1::int[])`, [ids]);
+    const S = require('./security');
+    for (const p of people) {
+      await S.raise('texts_stopped', `${p.first_name} ${p.last_name} (${p.market}) replied STOP, so texts to them are off. Reach out if you want to talk it through; they can text START to turn texts back on.`,
+        { key: 'emp:' + p.id, employee_id: p.id, via: source }, { dedupeMinutes: 60 * 24 });
+    }
+    const admins = (await many(`SELECT id FROM employees WHERE active AND 'admin' = ANY(roles)`)).map(x => x.id);
+    if (admins.length && people.length) {
+      const who = people.map(p => `${p.first_name} ${p.last_name}`).join(', ');
+      await require('./push').sendTo(admins, { title: 'Texts stopped', body: `${who} replied STOP to Community Connection texts. See Security alerts to follow up.`, url: '/#/admin/security', tag: 'texts-stopped' });
+    }
+  } catch (e) { console.error('[sms] STOP notice failed:', e.message); }
 }
 async function recordOptIn(phone, source) {
   const h = pii.phoneHash(phone);
