@@ -18,7 +18,7 @@
 //     gets a "claim now" notice. All of it follows the 8-to-5 weekday window (src/sendwindow.js). By default only
 //     the event's market gets notices; an event can choose all markets.
 //   - Points: checking in (or being marked attended) records event attendance, which earns the event rate
-//     (dinner or evening 0.5/hr, luncheon 0.25/hr, up to 2 hours; src/points.js). Guests earn nothing.
+//     (dinner or evening 0.5/hr, luncheon 0.25/hr, a flat 90 minutes each, admin setting; src/points.js). Guests earn nothing.
 const express = require('express');
 const crypto = require('crypto');
 const { q, one, many, tx, audit, setting } = require('../db');
@@ -28,7 +28,7 @@ const SW = require('../sendwindow');
 
 const name = 'tickets';
 const TIERS = ['Executive Officers', 'SVPs', 'Banking officers', 'Culture Committee', 'All employees'];
-const KINDS = { evening: 'Evening event · 0.5 pt/hr, max 2 hrs', luncheon: 'Luncheon · 0.25 pt/hr, max 2 hrs', none: 'No points' };
+const KINDS = { evening: 'Evening event · 0.75 pt for showing up', luncheon: 'Luncheon · 0.38 pt for showing up', none: 'No points' };
 const DRESS = ['Casual', 'Business casual', 'Business professional', 'Cocktail attire', 'Black tie', 'Western or ranch wear', 'Bank shirt or CNB gear', 'See notes'];
 
 async function migrate(pool) {

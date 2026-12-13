@@ -28,4 +28,10 @@ test('board service earns 0.5 an hour, or nothing when turned off', () => {
   assert.equal(P.board(weekdayWork, false).points, 0);
 });
 
+test('dinners and luncheons count a flat 90 minutes however long they run', () => {
+  assert.equal(P.event({ minutes: 240, kind: 'evening' }, 0.5).points, 0.75);
+  assert.equal(P.event({ minutes: 240, kind: 'luncheon' }, 0.5).points, 0.38);
+  assert.equal(P.event({ minutes: 0, kind: 'evening' }, 0.5).points, 0, 'no attendance, no points');
+});
+
 test.after(() => require('../src/db').pool?.end?.());

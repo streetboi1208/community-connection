@@ -13,7 +13,7 @@ const A = require('../auth');
 const { Bad, str, int, isoDate, oneOf, today } = require('../util');
 
 const name = 'ccdays';
-const KINDS = ['Culture day', 'Community impact day', 'Committee event'];
+const KINDS = ['Culture day', 'Community impact day', 'Off the Clock', 'Family night', 'Committee event'];
 // The standard timeline (Eddie, Nov 15): days before the event.
 const TEMPLATE = [['Pick date and lead', 56], ['Budget approved', 42], ['Order supplies', 28], ['Recruit volunteers', 21], ['Announce', 14], ['Day-of setup', 0]];
 

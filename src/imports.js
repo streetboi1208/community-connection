@@ -487,7 +487,7 @@ async function previewHistory(c, body, { addFormer = false } = {}) {
   return { rows: rows.length - 1, recs, errors, skipped, former: [...former.values()] };
 }
 
-function historySummary(p, socialRate = Pts.RATE.evening, boardEarns = true) {
+function historySummary(p, socialRate = Pts.RATE.evening, boardEarns = true, eventMin = Pts.EVENT_CREDIT_MIN) {
   const fresh = p.recs.filter(r => r.status === 'new');
   const events = new Set(fresh.filter(r => !r.guest && r.kind !== 'board').map(r => `${r.event.toLowerCase()}|${r.date}`));
   const byYear = {};
@@ -497,7 +497,7 @@ function historySummary(p, socialRate = Pts.RATE.evening, boardEarns = true) {
   for (const r of fresh) {
     if (r.guest) continue;
     const k = r.kind || (r.otype === 'bank' ? 'bank' : 'volunteer');
-    const pt = r.kind === 'board' ? Pts.board(r, boardEarns).points : r.kind ? Pts.event(r, socialRate).points : Pts.hoursLine({ ...r, source: 'admin' }).points;
+    const pt = r.kind === 'board' ? Pts.board(r, boardEarns).points : r.kind ? Pts.event(r, socialRate, eventMin).points : Pts.hoursLine({ ...r, source: 'admin' }).points;
     const x = points[k] || (points[k] = { rows: 0, hours: 0, points: 0, noTime: 0 });
     x.rows++; x.hours = Pts.round2(x.hours + r.minutes / 60); x.points = Pts.round2(x.points + pt);
     if ((!r.kind || r.kind === 'board') && !(r.start && r.end)) x.noTime++;
@@ -510,7 +510,7 @@ function historySummary(p, socialRate = Pts.RATE.evening, boardEarns = true) {
     notVolunteer: p.skipped.notVolunteer, zeroHours: p.skipped.zeroHours, formerEmployees: p.former.length, events: events.size,
     hoursByYear: byYear, errorCount: p.errors.length, errors: p.errors.slice(0, 200),
     sample: fresh.slice(0, 15).map(r => ({ line: r.line, date: r.date, who: r.who, org: r.org, event: r.event, hours: r.minutes / 60, type: r.kind || r.otype,
-      points: r.guest ? null : r.kind === 'board' ? Pts.board(r, boardEarns).points : r.kind ? Pts.event(r, socialRate).points : Pts.hoursLine({ ...r, source: 'admin' }).points }))
+      points: r.guest ? null : r.kind === 'board' ? Pts.board(r, boardEarns).points : r.kind ? Pts.event(r, socialRate, eventMin).points : Pts.hoursLine({ ...r, source: 'admin' }).points }))
   };
 }
 
@@ -588,7 +588,7 @@ async function commitHistory(c, p, { actorId, fileName, createEvents }) {
     [r.emp_id, e.id || null, e.shift_id || null, r.date, r.minutes, r.otype, r.org, `${r.event} (history import)`, actorId, r.import_key, b, timed ? r.start : null, timed ? r.end : null]);
     hoursAdded += x.rowCount;
   }
-  const summary = { ...historySummary(p, await Pts.socialRate(), await Pts.boardEarns()), hoursAdded, guestsAdded, eventHoursAdded: eventsAdded, boardHoursAdded: boardAdded, eventsCreated: Object.keys(ev).length, errors: undefined, sample: undefined };
+  const summary = { ...historySummary(p, await Pts.socialRate(), await Pts.boardEarns(), await Pts.eventMinutes()), hoursAdded, guestsAdded, eventHoursAdded: eventsAdded, boardHoursAdded: boardAdded, eventsCreated: Object.keys(ev).length, errors: undefined, sample: undefined };
   await c.query('UPDATE import_batches SET summary=$2 WHERE id=$1', [b, JSON.stringify(summary)]);
   return { batch: b, ...summary };
 }
