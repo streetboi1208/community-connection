@@ -147,6 +147,8 @@ test('inbound webhook: rejects unsigned requests; STOP and START keep consent in
   assert.ok(await one(`SELECT 1 FROM sms_optouts WHERE phone_hash=$1`, [pii.phoneHash('+14325550122')]));
   assert.equal((await one('SELECT text_consent_at FROM employees WHERE id=$1', [ids.a])).text_consent_at, null);
   assert.equal((await sms.sendToEmployee(ids.a, 'After stop', { urgent: true })).reason, 'no_consent');
+  const alert = await one(`SELECT message FROM security_alerts WHERE kind='texts_stopped' AND detail->>'employee_id' = $1`, [String(ids.a)]);
+  assert.ok(alert, 'administrators are told when someone replies STOP'); assert.match(alert.message, /replied STOP/);
   await webhook('/sms/twilio/inbound', { ...p, Body: 'start', MessageSid: 'SMin2' });
   assert.equal(await one(`SELECT 1 FROM sms_optouts WHERE phone_hash=$1`, [pii.phoneHash('+14325550122')]), null);
   assert.ok((await one('SELECT text_consent_at FROM employees WHERE id=$1', [ids.a])).text_consent_at);
@@ -241,4 +243,12 @@ test('mass texts: everyone, one market, or everyone signed up for an opportunity
 test('unknown vendor webhooks are refused', async () => {
   const r = await realFetch(base + '/sms/nobody/inbound', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: 'From=1' });
   assert.equal(r.status, 404);
+});
+
+test('no in-app opt-out: turning texts off in the profile is ignored; STOP is the way', async () => {
+  const adm = await new Client().login('sam.admin');
+  const before = (await one('SELECT id, text_consent_at FROM employees WHERE username=$1', ['sam.admin']));
+  assert.ok(before.text_consent_at, 'texts on');
+  await adm.req('PATCH', '/api/me', { text_consent: false });
+  assert.ok((await one('SELECT text_consent_at FROM employees WHERE id=$1', [before.id])).text_consent_at, 'still on');
 });
