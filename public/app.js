@@ -1016,7 +1016,7 @@
     ].join('');
     const inst = canInstall() ? `<div class="xlist"><button data-install>${ic('download')}<span class="xtx"><b>Install the app</b><small>Add Community Connection to your home screen</small></span>${chev()}</button></div>` : '';
     const body = (S.dash ? group('Reports', [['#/dashboard', 'Dashboard and TV mode', '', 'chart']]) : '')
-      + group('Volunteer', [['#/volunteer', 'Find opportunities', '', 'heart'], ['#/log', 'Log outside volunteering', '', 'plus'], ['#/activity', 'My activity', '', 'cal'], ['#/resume', 'Volunteer résumé', '', 'doc']])
+      + group('Volunteer', [['#/volunteer', 'Find opportunities', '', 'heart'], ['#/log', 'Log outside volunteering', '', 'plus'], ['#/activity', 'My activity', '', 'cal'], ['#/resume', 'Volunteer résumé', '', 'doc'], ...(can('team.view') ? [['#/team', 'My team\'s volunteering', '', 'people']] : [])])
       + group('Play and learn', [['#/play', 'Games', '', 'game'], ['#/points', 'My points', '', 'star'], pv('training', 'Training', '', 'book'), pv('rewards', 'Rewards store', '', 'gift'), pv('leaders', 'Leaderboard and badges', '', 'trophy')])
       + (S.asst ? group('Help', [['#/ask', `Ask ${S.asst.name}`, '', 'chat', 'AI assistant']]) : '')
       + group('Community', [pv('events', 'Events and tickets', '', 'ticket'), ['#/culture', 'Culture days calendar', '', 'cal'], ['#/gallery', 'Photo gallery', '', 'camera'],
@@ -2789,6 +2789,7 @@
         <b>${m.n_sent}</b> sent${m.n_pending ? `, ${m.n_pending} still going out` : ''}${m.n_failed ? `, <b>${m.n_failed}</b> failed` : ''}${m.n_skipped ? `, ${m.n_skipped} skipped (stopped emails or no work email)` : ''}.</p>
         ${d.failures.length ? `<ul>${d.failures.map(f => `<li>${esc(f.who)}: ${esc(f.error)}</li>`).join('')}</ul>` : ''}</div>` : ''}
       <form class="panel" id="emf" style="max-width:980px"><h2>Message</h2>
+        ${d && d.attachment ? `<p class="note" style="background:var(--surface-2);color:var(--fg)"><b>Attached:</b> ${esc(d.attachment.label)}${d.attachment.period ? `, ${d.attachment.period.quarter ? 'Q' + d.attachment.period.quarter + ' ' : ''}${d.attachment.period.year}` : ''}. Each PDF is made at the moment it's sent.</p>` : ''}
         <div class="field"><label for="ems">Subject</label><input class="input" id="ems" name="subject" maxlength="150" value="${esc(m.subject)}" required ${ro}></div>
         <div class="field"><label for="emb">Message</label><textarea class="input" id="emb" name="body" rows="12" maxlength="20000" required ${ro}>${esc(m.body)}</textarea>
           <small>Plain text. A blank line starts a new paragraph. **Two stars** make bold. Links must start with https://. {first_name} becomes each person's first name. Don't include customer information or anything confidential.</small></div>
@@ -2819,7 +2820,7 @@
     });
     let lastReach = d && d.reach ? d.reach.reach : null;
     let dirty = false;
-    const recount = async () => { try { const r = await api('POST', '/admin/email/reach', { audience: read().audience }); lastReach = r.reach; $('#emr').innerHTML = reachLine(r); } catch (err) { $('#emr').textContent = err.message; } };
+    const recount = async () => { try { const r = await api('POST', '/admin/email/reach', { audience: read().audience, attachment: d && d.attachment ? d.attachment.kind : null }); lastReach = r.reach; $('#emr').innerHTML = reachLine(r); } catch (err) { $('#emr').textContent = err.message; } };
     if (draft) {
       f.addEventListener('change', e => { dirty = true; if (e.target.closest('[name=markets],[name=departments],[name=branches],[name=groups],[name=opp]')) recount(); });
       f.addEventListener('input', () => { dirty = true; });
