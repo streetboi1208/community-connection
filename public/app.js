@@ -223,7 +223,8 @@
       if (S.me && !S.me.must_change && S.terms && hash !== '#/terms') return go('#/terms');
       if (hash === '#/terms' && S.me && !S.terms) return go('#/');
       // Admin roles: the code step comes right after the password (it can be put off; admin tools stay off until then).
-      if (S.me && !S.me.must_change && S.me.mfa && S.me.mfa.pending && !S.mfaLater && hash !== '#/2step') return go('#/2step');
+      // Terms first, then the code step; otherwise the two pages would keep sending people to each other.
+      if (S.me && !S.me.must_change && !S.terms && S.me.mfa && S.me.mfa.pending && !S.mfaLater && hash !== '#/2step') return go('#/2step');
       if (S.me && !S.meta && !S.me.must_change && !S.terms) S.meta = await get('/meta');
       S.admin = hash.startsWith('#/admin');
       if (S.admin && !hasAdmin()) return go('#/');
