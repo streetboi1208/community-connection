@@ -364,3 +364,14 @@
 /* "View as" bar (Administrators seeing the app as someone else) */
 #viewasBar{position:sticky;top:0;z-index:1000;display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;justify-content:center;padding:8px 14px;background:#ffd84d;color:#1f2933;font-size:.92rem;border-bottom:2px solid #c9a300}
 #viewasBar .btn{background:#1f2933;color:#fff;border-color:#1f2933}
+
+/* Your tools: grouped list (Dec 2026 cleanup) */
+.xtgroups{display:grid;gap:4px}
+@media (min-width:900px){.xtgroups{grid-template-columns:1fr 1fr;column-gap:18px;align-items:start}}
+.xcaught{background:#fff;border:1px solid var(--xline);border-radius:14px;padding:14px 16px;color:var(--xmut)}
+.xcaught b{color:var(--fg)}
+.pfilters{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0 12px}
+.pfilters .search{flex:1 1 240px}
+.pfilters select{flex:0 1 auto;width:auto;min-width:130px}
+@media (max-width:640px){.pfilters select{flex:1 1 45%}}
+a.chip{text-decoration:none}
