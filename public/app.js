@@ -1003,7 +1003,7 @@
       + group('Play and learn', [['#/play', 'Games', '', 'game'], ['#/points', 'My points', '', 'star'], pv('training', 'Training', '', 'book'), pv('rewards', 'Rewards store', '', 'gift'), pv('leaders', 'Leaderboard and badges', '', 'trophy')])
       + (S.asst ? group('Help', [['#/ask', `Ask ${S.asst.name}`, '', 'chat', 'AI assistant']]) : '')
       + group('Community', [pv('events', 'Events and tickets', '', 'ticket'), ['#/gallery', 'Photo gallery', '', 'camera'],
-        pv('inbox', 'Notifications', '', 'bell'), ...(isCommittee() ? [['#/committee', 'Culture Committee meetings', '', 'cal']] : []), pv('cc', 'Culture Committee hub', '', 'people'), ...(S.me.officer ? [pv('swag', 'Marketing swag', '', 'shirt')] : [])]);
+        pv('inbox', 'Notifications', '', 'bell'), ...(isCommittee() ? [['#/committee', 'Culture Committee meetings', '', 'cal'], ['#/cc/report', 'My committee report card', '', 'doc']] : []), pv('cc', 'Culture Committee hub', '', 'people'), ...(S.me.officer ? [pv('swag', 'Marketing swag', '', 'shirt')] : [])]);
     main.innerHTML = band(`<div class="xprof"><span class="avatar">${av}</span><div><b>${esc(S.me.first_name + ' ' + S.me.last_name)}</b><small>${esc(S.me.market)}${S.me.branch ? ', ' + esc(S.me.branch) : ''}</small></div></div>
         <a class="btn sm xghost" href="#/profile">Edit profile</a>`)
       + (tiles ? `<div class="xduo">${tiles}</div>` : '') + inst + body

@@ -43,9 +43,10 @@ dash.get('/', async (req, res) => {
   const rv = await D.reveal();
   const isAdmin = req.user.roles.includes('admin');
   const m = req.query.market === undefined ? (A.marketScope(req.user) || req.user.market_id) : marketFor(req.user, req.query.market);
-  const data = await D.build({ marketId: m, hoursTop: isAdmin || rv.open, names: true, committee: true });
+  // Culture Committee hours and attendance: Administrators only (Eddie, Dec 13 2026). Members never see each other's.
+  const data = await D.build({ marketId: m, hoursTop: isAdmin || rv.open, names: true, committee: isAdmin });
   res.json({ ...data, reveal: rv, isAdmin, locked: !!A.marketScope(req.user), markets: await D.markets(),
-    tvCommittee: !!(await setting('tv_committee', false)), canTexts: A.can(req.user, 'texts.send') });
+    tvCommittee: false, canTexts: A.can(req.user, 'texts.send') });
 });
 
 const adminOnly = (req, res, next) => (req.user.roles.includes('admin') ? next() : res.status(403).json({ error: 'Only Administrators manage TV mode.' }));
@@ -53,7 +54,7 @@ dash.get('/tv', adminOnly, async (req, res) => {
   const c = await setting('tv_code', null);
   const devices = await many(`SELECT label, paired_at, last_seen FROM tv_devices WHERE revoked_at IS NULL ORDER BY paired_at DESC LIMIT 50`);
   res.json({ code: c ? { setAt: c.set_at, expires: c.expires, by: c.by, active: new Date(c.expires) > new Date() && !c.locked, locked: !!c.locked } : null,
-    devices, committee: !!(await setting('tv_committee', false)), reveal: await D.reveal() });
+    devices, committee: false, reveal: await D.reveal() });
 });
 dash.post('/tv/code', adminOnly, async (req, res) => {
   const code = String(crypto.randomInt(0, 1000000)).padStart(6, '0');
@@ -71,7 +72,7 @@ dash.post('/tv/disconnect', adminOnly, async (req, res) => {
 dash.put('/tv/settings', adminOnly, async (req, res) => {
   const b = req.body || {};
   const out = {};
-  if (b.committee !== undefined) { out.committee = bool(b.committee); await setSetting('tv_committee', out.committee); }
+  if (b.committee !== undefined) { out.committee = false; await setSetting('tv_committee', false); }
   if (b.reveal_at !== undefined) {
     const d = new Date(String(b.reveal_at));
     if (isNaN(d)) throw new Bad('Reveal date and time is not valid.');
@@ -141,7 +142,8 @@ const tvPhoto = p => {
 };
 tv.get('/data', async (req, res) => {
   const rv = await D.reveal();
-  const committee = !!(await setting('tv_committee', false));
+  // Never on a shared screen: committee members can't see each other's hours (Eddie, Dec 13 2026).
+  const committee = false;
   const m = req.tvDevice ? marketFor(null, req.query.market) : marketFor(req.user, req.query.market);
   const d = await D.build({ marketId: m, hoursTop: rv.open, names: false, committee });
   if (d.photos) d.photos.photos = d.photos.photos.map(p => ({ src: tvPhoto(p.src) })).filter(p => p.src);

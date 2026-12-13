@@ -79,6 +79,7 @@ test('dashboard: who can open it, market scope, and the hidden hours ranking', a
   const c = await new Client().login('cy.comp');
   r = await c.get('/api/dashboard?market=all');
   assert.equal(r.status, 200);
+  assert.equal(r.data.committee, null, 'committee hours and attendance: Administrators only');
   assert.equal(r.data.top.hours, undefined);
   assert.equal(r.data.top.events[0].name, 'eli Tester');
 
@@ -117,7 +118,7 @@ test('TV mode: pair with the code, no names of sign-ups, disconnect', async () =
   await a.req('PUT', '/api/dashboard/tv/settings', { committee: true, reveal_at: new Date(Date.now() - 1000).toISOString() });
   r = await tv.get('/api/tv/data?market=all');
   assert.ok(r.data.top.hours, 'revealed: hours ranking shows');
-  assert.equal(r.data.committee.rows.length, 1);
+  assert.equal(r.data.committee, null, 'committee hours never go to a shared screen, even if asked');
 
   assert.equal((await a.get('/api/dashboard/tv')).data.devices.length, 1);
   await a.post('/api/dashboard/tv/disconnect');
