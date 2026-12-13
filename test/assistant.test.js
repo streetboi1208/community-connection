@@ -37,6 +37,7 @@ const { pool, one, q } = require('../src/db');
 const { migrate } = require('../db/migrate');
 const { hashPassword } = require('../src/auth');
 const { createApp } = require('../src/server');
+const { passTwoStep } = require('./_two-step');
 
 const PW = 'Test-Password-123';
 let base, server, M;
@@ -60,7 +61,7 @@ class Client {
   get(p) { return this.req('GET', p); }
   post(p, b) { return this.req('POST', p, b || {}); }
   put(p, b) { return this.req('PUT', p, b || {}); }
-  async login(u) { const r = await this.post('/api/login', { username: u, password: PW }); assert.equal(r.status, 200); return this; }
+  async login(u) { const r = await this.post('/api/login', { username: u, password: PW }); assert.equal(r.status, 200); await passTwoStep(this, u, r.data, { one, q }); return this; }
 }
 async function emp(username, roles) {
   return (await one(`INSERT INTO employees (emp_no, first_name, last_name, market_id, username, pass_hash, roles, phone, personal_email, must_change)

@@ -40,6 +40,7 @@ const { pool, one, q } = require('../src/db');
 const { migrate } = require('../db/migrate');
 const { hashPassword } = require('../src/auth');
 const { createApp } = require('../src/server');
+const { passTwoStep } = require('./_two-step');
 const { today } = require('../src/util');
 
 const PW = 'Test-Password-123';
@@ -53,9 +54,10 @@ class Client {
     return { status: r.status, data };
   }
   get(p) { return this.req('GET', p); }
+  post(p, b) { return this.req('POST', p, b || {}); }
   put(p, b) { return this.req('PUT', p, b || {}); }
   del(p) { return this.req('DELETE', p); }
-  async login(u) { const r = await this.req('POST', '/api/login', { username: u, password: PW }); assert.equal(r.status, 200); return this; }
+  async login(u) { const r = await this.req('POST', '/api/login', { username: u, password: PW }); assert.equal(r.status, 200); await passTwoStep(this, u, r.data, { one, q }); return this; }
 }
 
 test.before(async () => {

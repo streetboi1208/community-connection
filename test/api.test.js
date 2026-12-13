@@ -14,6 +14,7 @@ const { pool, one, q } = require('../src/db');
 const { migrate } = require('../db/migrate');
 const { hashPassword } = require('../src/auth');
 const { createApp } = require('../src/server');
+const { passTwoStep } = require('./_two-step');
 const { today } = require('../src/util');
 
 let base, server;
@@ -35,7 +36,7 @@ class Client {
   }
   get(p, o) { return this.req('GET', p, null, o); }
   post(p, b, o) { return this.req('POST', p, b || {}, o); }
-  async login(u, pw = PW) { const r = await this.post('/api/login', { username: u, password: pw }); assert.equal(r.status, 200, JSON.stringify(r.data)); return this; }
+  async login(u, pw = PW) { const r = await this.post('/api/login', { username: u, password: pw }); assert.equal(r.status, 200, JSON.stringify(r.data)); await passTwoStep(this, u, r.data, { one, q }); return this; }
 }
 
 let M, ids = {};
