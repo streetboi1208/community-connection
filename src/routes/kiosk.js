@@ -89,8 +89,8 @@ async function checkOut(c, k, id, at = null) {
     const names = ((await c.query(`SELECT su.guests FROM signups su JOIN shifts sh ON sh.id=su.shift_id
                                     WHERE sh.opp_id=$1 AND su.employee_id=$2 AND sh.date=$3::date LIMIT 1`, [k.opp_id, id, today()])).rows[0] || { guests: [] }).guests;
     for (let i = 0; i < ci.guests; i++) {
-      const who = names[i] ? names[i].name.toLowerCase() : `walk-in ${new Date(ci.check_in).getTime()}-${i}`;
-      const code = 'K' + crypto.createHash('sha1').update(`${id}|${who}`).digest('hex').slice(0, 10);
+      // Saved guests (src/modules/guests.js) are counted by id, so one person never counts twice.
+      const code = require('../modules/guests').guestCode(id, names[i], `walk-in ${new Date(ci.check_in).getTime()}-${i}`);
       await c.query(`INSERT INTO guest_hours (host_ids, guest_code, date, minutes, otype, org_name, details, hours_id)
                      VALUES ($1,$2,$3,$4,$5,$6,'Kiosk check-in',$7)`, [[id], code, today(), minutes, k.otype, k.nonprofit || k.title, h.id]);
     }

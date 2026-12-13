@@ -37,7 +37,7 @@
     if (r.status === 401 && path !== '/login' && path !== '/me/password') { S.me = null; go('#/login'); throw new Error(data.error || 'Please sign in.'); }
     if (r.status === 403 && data.mustChange) { go('#/password'); throw new Error(data.error); }
     if (r.status === 428 && data.terms) { S.me = null; go('#/terms'); throw new Error(data.error); }
-    if (!r.ok) throw new Error(data.error || 'Something went wrong.');
+    if (!r.ok) { const e = new Error(data.error || 'Something went wrong.'); e.data = data; e.status = r.status; throw e; }
     return data;
   }
   const get = p => api('GET', p);
@@ -178,7 +178,7 @@
     const tabs = items.filter(i => i[0] !== '#/admin'); // phones keep five tabs
     const cur = (h, phone) => (h === '#/' ? hash === '#/' || hash === ''
       : h === '#/admin' ? hash.startsWith('#/admin')
-      : h === '#/more' ? ['#/more', '#/profile', '#/resume', '#/password', '#/committee'].some(x => hash.startsWith(x)) || (phone && hash.startsWith('#/admin'))
+      : h === '#/more' ? ['#/more', '#/profile', '#/resume', '#/password', '#/committee', '#/guests'].some(x => hash.startsWith(x)) || (phone && hash.startsWith('#/admin'))
       : hash.startsWith(h));
     const waiting = waitingTotal();
     const badge = waiting ? `<span class="xbdg" aria-label="${waiting} waiting on you">${waiting}</span>` : '';
@@ -1016,7 +1016,7 @@
     ].join('');
     const inst = canInstall() ? `<div class="xlist"><button data-install>${ic('download')}<span class="xtx"><b>Install the app</b><small>Add Community Connection to your home screen</small></span>${chev()}</button></div>` : '';
     const body = (S.dash ? group('Reports', [['#/dashboard', 'Dashboard and TV mode', '', 'chart']]) : '')
-      + group('Volunteer', [['#/volunteer', 'Find opportunities', '', 'heart'], ['#/log', 'Log outside volunteering', '', 'plus'], ['#/activity', 'My activity', '', 'cal'], ['#/resume', 'Volunteer résumé', '', 'doc']])
+      + group('Volunteer', [['#/volunteer', 'Find opportunities', '', 'heart'], ['#/log', 'Log outside volunteering', '', 'plus'], ['#/activity', 'My activity', '', 'cal'], ['#/resume', 'Volunteer résumé', '', 'doc'], ['#/guests', 'My guests', '', 'people']])
       + group('Play and learn', [['#/play', 'Games', '', 'game'], ['#/points', 'My points', '', 'star'], pv('training', 'Training', '', 'book'), pv('rewards', 'Rewards store', '', 'gift'), pv('leaders', 'Leaderboard and badges', '', 'trophy')])
       + (S.asst ? group('Help', [['#/ask', `Ask ${S.asst.name}`, '', 'chat', 'AI assistant']]) : '')
       + group('Community', [pv('events', 'Events and tickets', '', 'ticket'), ['#/culture', 'Culture days calendar', '', 'cal'], ['#/gallery', 'Photo gallery', '', 'camera'],
@@ -1080,8 +1080,12 @@
     const maxG = o.max_guests || 0;
     const vg = (S.vg && S.vg.opp === id) ? S.vg.list : [];
     S.vg = { opp: id, list: vg };
-    const guestRows = () => vg.map((g, i) => `<div class="vgrow"><input class="input" data-vgn="${i}" value="${esc(g.name)}" placeholder="Guest ${i + 1} full name" aria-label="Guest ${i + 1} full name" maxlength="80">${o.collect_shirts ? `<select class="input" data-vgs="${i}" aria-label="Guest ${i + 1} shirt size" style="width:auto"><option value="">Shirt size</option>${S.meta.sizes.map(z => `<option ${g.size === z ? 'selected' : ''}>${z}</option>`).join('')}</select>` : ''}${MODS().map(m => (m.guestFields ? m.guestFields(d, g, i) : '')).join('')}<button type="button" class="btn sm ghost" data-vgrm="${i}" aria-label="Remove guest ${i + 1}">${I.x || '✕'}</button></div>`).join('')
-      + (vg.length < maxG ? `<button type="button" class="btn sm ghost" id="vgAdd" style="align-self:flex-start">${I.plus} Add a guest</button>` : `<small class="muted">Up to ${maxG} guest${maxG > 1 ? 's' : ''} for this one.</small>`);
+    // Saved guests (public/mods/guests.js): tap someone brought before; a look-alike name asks "Did you mean ...?"
+    const GS = window.CC_GUESTS;
+    if (GS && maxG) await GS.load();
+    const gOpts = { sizes: !!o.collect_shirts, ages: ((d.requirements && d.requirements.age_groups) || []).map(x => x.label) };
+    const guestRows = () => (GS ? GS.chips(vg, vg.length < maxG) : '') + vg.map((g, i) => `<div class="vgrow">${GS ? GS.nameHtml(g, i) : `<input class="input" data-vgn="${i}" value="${esc(g.name)}" placeholder="Guest ${i + 1} full name" aria-label="Guest ${i + 1} full name" maxlength="80">`}${o.collect_shirts ? `<select class="input" data-vgs="${i}" aria-label="Guest ${i + 1} shirt size" style="width:auto"><option value="">Shirt size</option>${S.meta.sizes.map(z => `<option ${g.size === z ? 'selected' : ''}>${z}</option>`).join('')}</select>` : ''}${MODS().map(m => (m.guestFields ? m.guestFields(d, g, i) : '')).join('')}<button type="button" class="btn sm ghost" data-vgrm="${i}" aria-label="Remove guest ${i + 1}">${I.x || '✕'}</button></div>`).join('')
+      + (vg.length < maxG ? `<button type="button" class="btn sm ghost" id="vgAdd" style="align-self:flex-start">${I.plus} ${GS && GS.list && GS.list.length ? 'Add someone new' : 'Add a guest'}</button>` : `<small class="muted">Up to ${maxG} guest${maxG > 1 ? 's' : ''} for this one.</small>`);
     const guestNote = g => g && g.length ? `<br><small class="sub">With ${g.map(x => esc(x.name)).join(', ')}</small>` : '';
     main.innerHTML = `<a class="back" href="#/volunteer">${I.left}All opportunities</a>
       <div class="detail"><div class="panel">
@@ -1111,13 +1115,14 @@
       const ids = [...f.querySelectorAll('input[name=shift]:checked')].map(x => Number(x.value));
       if (!ids.length) return showErr($('#se'), new Error('Pick at least one shift.'));
       try {
-        const body = { shiftIds: ids, shirt_size: f.shirt_size ? f.shirt_size.value : undefined, guests: vg };
+        const body = { shiftIds: ids, shirt_size: f.shirt_size ? f.shirt_size.value : undefined, guests: GS ? GS.clean(vg) : vg };
         MODS().forEach(m => m.signupBody && Object.assign(body, m.signupBody(f, d)));
         const r = await api('POST', `/opps/${id}/signup`, body);
         S.vg = null;
         const w = (r.waitlisted || []).length, a = (r.added || []).length;
+        if (GS && vg.length) await GS.load(true);
         toast(a && w ? `Signed up for ${a} shift${a > 1 ? 's' : ''} and waitlisted for ${w}.` : w ? "You're on the waitlist. We'll move you up if a spot opens." : "You're signed up. Thank you!"); vOpp(id);
-      } catch (err) { showErr($('#se'), err); }
+      } catch (err) { if (GS && GS.showConflict(err, () => vg, () => { $('#vgl').innerHTML = guestRows(); })) $('#vgl').scrollIntoView({ block: 'center' }); showErr($('#se'), err); }
     });
     const vgl = $('#vgl');
     if (vgl) {
@@ -1130,8 +1135,9 @@
       vgl.addEventListener('click', e => {
         const rm = e.target.closest('[data-vgrm]');
         if (rm) { vg.splice(Number(rm.dataset.vgrm), 1); vgl.innerHTML = guestRows(); return; }
-        if (e.target.closest('#vgAdd')) { vg.push({ name: '', size: '' }); vgl.innerHTML = guestRows(); const ins = vgl.querySelectorAll('[data-vgn]'); ins[ins.length - 1].focus(); }
+        if (e.target.closest('#vgAdd')) { vg.push({ name: '', size: '' }); vgl.innerHTML = guestRows(); const ins = vgl.querySelectorAll('[data-vgn],[data-gn]'); if (ins.length) ins[ins.length - 1].focus(); }
       });
+      if (GS) GS.wire(vgl, { rows: () => vg, redraw: () => { vgl.innerHTML = guestRows(); }, add: () => (vg.length < maxG ? (vg.push({ name: '', size: '' }), vg[vg.length - 1]) : null), opts: gOpts });
     }
     // Feature modules add their parts to this page (what to wear, teams...).
     MODS().forEach(m => { if (m.oppView) { try { m.oppView({ d, form: f, refresh: () => vOpp(id) }); } catch (err) { console.error(err); } } });
@@ -1372,7 +1378,7 @@
         <div class="eyebrow">Volunteer résumé · Community National Bank</div><h1>${esc(m.first_name + ' ' + m.last_name)}</h1>
         <p class="muted" style="margin:0">${[m.title, m.branch, m.market].filter(Boolean).map(esc).join(' · ')}</p>
         <div class="kpis"><div class="kpi"><b>${n1(t.hours)}</b><span>Volunteer hours</span></div><div class="kpi"><b>${t.events}</b><span>Activities</span></div>
-          <div class="kpi"><b>${t.orgs}</b><span>Organizations served</span></div><div class="kpi"><b>${money(t.impact)}</b><span>Community impact</span><small>Community hours × $${t.rate}/hr</small></div></div>
+          <div class="kpi"><b>${t.orgs}</b><span>Organizations served</span></div><div class="kpi"><b>${money(t.impact)}</b><span>Community impact</span><small>Community hours × $${t.rate}/hr</small></div>${r.guests ? `<div class="kpi"><b>${r.guests.people}</b><span>${r.guests.people === 1 ? 'Guest' : 'Guests'} I Brought</span><small>${n1(r.guests.hours)} volunteer hours from family and friends</small></div>` : ''}</div>
         ${r.seats.length ? `<h2>Board and committee service</h2><ul class="rlist">${r.seats.map(x => `<li><b>${esc(x.title)}</b>, ${esc(x.org_name)} <span class="muted">· ${fmtDate(x.start_date, { month: 'short', year: 'numeric' })} – ${x.is_current ? 'present' : fmtDate(x.end_date, { month: 'short', year: 'numeric' })}</span></li>`).join('')}</ul>` : ''}
         ${r.years.length ? `<h2>By year</h2><div class="tablewrap"><table class="stbl tight"><thead><tr><th>Year</th><th class="num">Hours</th><th class="num">Activities</th></tr></thead><tbody>${r.years.map(y => `<tr><td>${y.year}</td><td class="num">${n1(y.hours)}</td><td class="num">${y.entries}</td></tr>`).join('')}</tbody></table></div>` : ''}
         <h2>Volunteer history</h2>${r.activity.length ? `<div class="tablewrap"><table class="stbl tight"><thead><tr><th>Date</th><th>Activity</th><th>Organization</th><th class="num">Hours</th></tr></thead><tbody>
