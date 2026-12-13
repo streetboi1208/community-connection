@@ -36,6 +36,7 @@
     try { data = await r.json(); } catch (e) { /* non-JSON */ }
     if (r.status === 401 && path !== '/login' && path !== '/me/password') { S.me = null; go('#/login'); throw new Error(data.error || 'Please sign in.'); }
     if (r.status === 403 && data.mustChange) { go('#/password'); throw new Error(data.error); }
+    if (r.status === 428 && data.terms) { S.me = null; go('#/terms'); throw new Error(data.error); }
     if (!r.ok) throw new Error(data.error || 'Something went wrong.');
     return data;
   }
@@ -154,7 +155,7 @@
     return items;
   }
   function paintChrome(hash) {
-    const signedIn = !!S.me && !S.me.must_change;
+    const signedIn = !!S.me && !S.me.must_change && !S.terms;
     $('#top').hidden = !signedIn;
     const tb = $('#tabbar');
     tb.hidden = !signedIn;
@@ -184,7 +185,8 @@
   const routes = [
     [/^#\/login$/, vLogin], [/^#\/password$/, vPassword], [/^#\/2step$/, vTwoStep],
     [/^#\/?$/, vHome], [/^#\/volunteer$/, vVolunteer], [/^#\/opp\/(\d+)$/, vOpp], [/^#\/activity$/, vActivity],
-    [/^#\/log$/, vLog], [/^#\/profile$/, vProfile], [/^#\/resume$/, vResume], [/^#\/points$/, vPoints],
+    [/^#\/log$/, vLog], [/^#\/log\/board(?:\/(\d+))?$/, vLogBoard], [/^#\/terms$/, vTerms], [/^#\/gallery$/, vGallery], [/^#\/gallery\/([a-z0-9-]+)$/, vGalleryAlbum],
+    [/^#\/admin\/terms$/, vAdminTerms], [/^#\/admin\/push$/, vAdminPush], [/^#\/profile$/, vProfile], [/^#\/resume$/, vResume], [/^#\/points$/, vPoints],
     [/^#\/play$/, vPlay], [/^#\/play\/([a-z]+)$/, vGame], [/^#\/more$/, vMore], [/^#\/admin\/more$/, () => go('#/more')],
     [/^#\/admin$/, vAdminHome], [/^#\/admin\/opps$/, vAdminOpps], [/^#\/admin\/opp\/(new|\d+)$/, vAdminOppEdit],
     [/^#\/admin\/roster\/(\d+)$/, vAdminRoster], [/^#\/admin\/approvals$/, vApprovals], [/^#\/admin\/people$/, vPeople],
@@ -200,12 +202,15 @@
       if (!S.me && hash !== '#/login') {
         const r = await get('/me');
         if (!r.user) return go('#/login');
-        S.me = r.user; S.perms = r.perms; S.checkin = r.checkin || null; S.hub = !!r.hub; S.asst = r.assistant || null;
+        S.me = r.user; S.perms = r.perms; S.checkin = r.checkin || null; S.hub = !!r.hub; S.asst = r.assistant || null; S.terms = r.terms || null;
       }
       if (S.me && S.me.must_change && hash !== '#/password') return go('#/password');
+      // Terms and disclosures come right after the password: nothing else opens until they're accepted.
+      if (S.me && !S.me.must_change && S.terms && hash !== '#/terms') return go('#/terms');
+      if (hash === '#/terms' && S.me && !S.terms) return go('#/');
       // Admin roles: the code step comes right after the password (it can be put off; admin tools stay off until then).
       if (S.me && !S.me.must_change && S.me.mfa && S.me.mfa.pending && !S.mfaLater && hash !== '#/2step') return go('#/2step');
-      if (S.me && !S.meta && !S.me.must_change) S.meta = await get('/meta');
+      if (S.me && !S.meta && !S.me.must_change && !S.terms) S.meta = await get('/meta');
       S.admin = hash.startsWith('#/admin');
       if (S.admin && !hasAdmin()) return go('#/');
       if (hash.startsWith('#/admin/approvals')) S.sum = null; // refresh the waiting count
@@ -285,6 +290,45 @@
     });
   }
 
+  // ================= terms and disclosures =================
+  // First sign-in (and each new version): read, agree to the terms and to texts, or decline.
+  async function vTerms() {
+    const t = S.terms; if (!t) return go('#/');
+    $('#top').hidden = true; $('#tabbar').hidden = true;
+    const paras = esc(t.text).split(/\n{2,}/).map(x => `<p>${x.replace(/\n/g, '<br>')}</p>`).join('');
+    main.innerHTML = `<form class="panel terms" id="tf" style="max-width:640px;margin:0 auto">
+      <img class="tlogo" src="/img/logo-navy.png" alt="Community National Bank">
+      <h1>Terms and disclosures</h1>
+      <p class="muted" style="margin:0">${t.declinedBefore ? 'Welcome back. ' : ''}Before you start, please read and agree to how Community Connection is used.${t.updated ? ` Updated ${fmtDate(t.updated, { month: 'long', day: 'numeric', year: 'numeric' })}.` : ''}</p>
+      <div class="tbody" tabindex="0" aria-label="Terms and disclosures">${paras}</div>
+      <label class="toggle tchk"><input type="checkbox" name="agree" required><span class="sw"></span><small><b>I agree to the terms and disclosures.</b> I'll use Community Connection for CNB purposes and won't share its information outside the bank.</small></label>
+      <label class="toggle tchk"><input type="checkbox" name="texts" required><span class="sw"></span><small><b>I agree to receive text messages</b> from Community National Bank about Community Connection at the mobile number below. Message and data rates may apply. Reply HELP for help, STOP to stop.</small></label>
+      <div class="field"><label for="tph">Mobile number</label><input class="input" id="tph" name="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="(432) 555-0100" value="${esc(S.me.phone || '')}" required><small>Only administrators see it. Never shown to coworkers.</small></div>
+      <p class="err" id="te" hidden></p>
+      <button class="btn red" type="submit">Agree and continue</button>
+      <button class="btn ghost" type="button" id="tno">I don't agree</button>
+      <small class="muted">Without agreeing you can't use Community Connection. If you choose "I don't agree", an administrator will reach out to talk it through, and you can sign in again any time to agree.</small>
+    </form>`;
+    $('#tf').addEventListener('submit', async e => {
+      e.preventDefault();
+      const f = e.target;
+      try {
+        await api('POST', '/terms/accept', { version: t.version, agree: f.agree.checked, texts: f.texts.checked, phone: f.phone.value });
+        S.terms = null; S.me = null; S.meta = null; toast('Thanks! You\'re all set.'); go('#/');
+      } catch (err) { showErr($('#te'), err); }
+    });
+    $('#tno').addEventListener('click', async () => {
+      if (!await ask('Leave without agreeing? You won\'t be able to use Community Connection until you agree.', { yes: "I don't agree", no: 'Go back' })) return;
+      try { await api('POST', '/terms/decline'); } catch (err) { /* signed out either way */ }
+      S.me = null; S.terms = null; S.meta = null;
+      $('#top').hidden = true; $('#tabbar').hidden = true;
+      main.innerHTML = `<div class="panel" style="max-width:520px;margin:0 auto"><h1>You're signed out</h1>
+        <p style="margin:0">Community Connection needs your agreement to the terms and to texts. An administrator has been told and will reach out to answer any questions.</p>
+        <p class="muted" style="margin:0">Changed your mind? Sign in again and choose "Agree and continue".</p>
+        <a class="btn red" href="#/login">Back to sign in</a></div>`;
+    });
+  }
+
   // ================= two-step sign-in (admin roles) =================
   async function vTwoStep() {
     const m = S.me && S.me.mfa;
@@ -336,9 +380,12 @@
         <div class="xtally"><strong>${n1(h.myHours)}</strong><span>hours you've given in ${h.year}</span></div>
         <a class="xptsln" href="#/points">${I.star}<b>${n2(h.myPoints || 0)}</b> points in ${h.year}${chev()}</a>
         <div class="xhz"></div>
-        <div class="xtwin"><div><b>${Math.round(h.marketHours).toLocaleString('en-US')}</b><small>${esc(h.market)} hours this year</small></div>
-          <div title="Community hours × $${h.impactRate} per hour"><b>${compact(h.marketImpact)}</b><small>Value to our communities</small></div></div>`)
+        <div class="xtwin"><div title="Community hours × $${h.impactRate} per hour"><b>${Math.round(h.marketHours).toLocaleString('en-US')}</b><small>${esc(h.market)} in ${h.year}</small><small class="xval">${compact(h.marketImpact)} value</small></div>
+          <div title="Community hours × $${h.impactRate} per hour"><b>${Math.round(h.cnbHours).toLocaleString('en-US')}</b><small>All of CNB in ${h.year}</small><small class="xval">${compact(h.cnbImpact)} value</small></div></div>`)
       + `<div class="xacts"><a class="btn red" href="#/volunteer">${I.heart}Find a way to help</a><a class="btn xout" href="#/log">${I.plus}Log hours</a></div>
+      ${h.boards ? `<a class="mrow xboardrow" href="#/log/board">${ic('org')}<span class="grow"><b>Log board hours</b><small>Board meetings and service for your ${h.boards > 1 ? h.boards + ' boards' : 'board'}. No photo needed.</small></span>${I.right}</a>` : ''}
+      ${h.markets ? marketBreakdown(h) : ''}
+      ${pushCard()}
       ${S.me.mfa && S.me.mfa.pending ? `<a class="mrow" href="#/2step"><span class="pill warn">Admin tools off</span><span class="grow">Finish two-step sign-in to use your admin tools</span>${I.right}</a>` : ''}
       <div id="instSlot">${installCard()}</div>
       ${askCard()}
@@ -351,8 +398,62 @@
       ${h.committeeMeeting ? `<section class="xsec"><div class="xsh"><h2>Next committee meeting</h2><a href="#/committee">All meetings</a></div>${meetingTicket(h.committeeMeeting, h.committeeMeeting.time_confirmed, '#/committee')}</section>` : ''}
       ${g ? `<section class="xsec"><div class="xsh"><h2>Game of the week</h2><a href="#/play">All games</a></div>${gameStrip(g)}${dailyLine(g)}</section>` : ''}
       <section class="xsec"><div class="xsh"><h2>Explore</h2><a href="#/more">See everything</a></div>
-        <div class="xgrid4">${EXPLORE.map(([v, l, icn]) => `<a href="/preview?view=${v}">${I[icn]}<span>${l}</span></a>`).join('')}</div>
-        <p class="xnote">Explore opens the full preview: sample data, nothing is saved.</p></section>`;
+        <div class="xgrid4">${EXPLORE.map(([v, l, icn]) => `<a href="${v === 'gallery' ? '#/gallery' : '/preview?view=' + v}">${I[icn]}<span>${l}</span></a>`).join('')}</div>
+        <p class="xnote">Photos are live. Events, Training and Rewards open the preview: sample data, nothing is saved.</p></section>`;
+    wirePushCard();
+  }
+  // Executives: all of CNB with each market broken out.
+  function marketBreakdown(h) {
+    const peak = Math.max(1, ...h.markets.map(m => m.hours));
+    return `<section class="xsec"><div class="xsh"><h2>Hours by market</h2><span class="muted">${h.year}, executive view</span></div>
+      <div class="panel xmk">${h.markets.map(m => `<div class="xmkrow${m.name === h.market ? ' me' : ''}"><div class="xmkhd"><b>${esc(m.name)}</b><span><b>${Math.round(m.hours).toLocaleString('en-US')}</b> hrs</span></div>
+        <div class="xmkbar"><i style="width:${Math.max(2, m.hours / peak * 100)}%"></i></div><small class="muted">${m.people} volunteer${m.people === 1 ? '' : 's'} · ${compact(m.impact)} value</small></div>`).join('')}
+        <div class="xmkrow tot"><div class="xmkhd"><b>All of CNB</b><span><b>${Math.round(h.cnbHours).toLocaleString('en-US')}</b> hrs</span></div><small class="muted">${h.cnbPeople} volunteers · ${compact(h.cnbImpact)} value to our communities</small></div></div></section>`;
+  }
+
+  // ---------- app notifications (push) ----------
+  const pushSupported = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+  function pushCard() {
+    if (localStorage.getItem('cc_push_hide') === '1') return '';
+    if (pushSupported() && Notification.permission === 'default') {
+      return `<div class="instcard" id="pushCard"><span class="xic">${I.bell || ''}</span><div class="grow"><b>Turn on reminders</b><small>Get a heads-up 24 hours before your shifts, plus news from the bank.</small></div>
+        <button class="btn sm red" data-pushon>Turn on</button><button class="iconbtn" data-pushhide aria-label="Hide this">${I.x}</button></div>`;
+    }
+    if (!pushSupported() && isIOS() && !standalone()) {
+      return `<div class="instcard" id="pushCard"><span class="xic">${I.bell || ''}</span><div class="grow"><b>Want shift reminders?</b><small>On iPhone, add the app to your Home Screen first, then turn on reminders.</small></div>
+        <button class="btn sm red" data-install>How</button><button class="iconbtn" data-pushhide aria-label="Hide this">${I.x}</button></div>`;
+    }
+    return '';
+  }
+  function wirePushCard() {
+    const c = $('#pushCard'); if (!c) return;
+    const on = c.querySelector('[data-pushon]');
+    if (on) on.addEventListener('click', async () => { if (await pushOn()) c.remove(); });
+    const hide = c.querySelector('[data-pushhide]');
+    if (hide) hide.addEventListener('click', () => { localStorage.setItem('cc_push_hide', '1'); c.remove(); });
+  }
+  const b64u = s0 => { const p = '='.repeat((4 - s0.length % 4) % 4); const raw = atob((s0 + p).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from([...raw].map(ch => ch.charCodeAt(0))); };
+  async function pushOn() {
+    if (!pushSupported()) { toast(isIOS() ? 'On iPhone, add the app to your Home Screen first (iOS 16.4 or later).' : "This browser can't show notifications."); return false; }
+    try {
+      const perm = await Notification.requestPermission();
+      if (perm !== 'granted') { toast('Notifications are blocked. You can allow them in your phone\'s settings.'); return false; }
+      const { publicKey } = await get('/push');
+      const reg = await navigator.serviceWorker.ready;
+      const sub = (await reg.pushManager.getSubscription()) || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64u(publicKey) });
+      const device = /iphone|ipad/i.test(navigator.userAgent) ? 'iPhone' : /android/i.test(navigator.userAgent) ? 'Android' : 'Computer';
+      await api('POST', '/push/subscribe', { subscription: sub.toJSON(), device });
+      toast('Reminders are on for this device.');
+      return true;
+    } catch (err) { toast('Could not turn on notifications: ' + err.message); return false; }
+  }
+  async function pushOff() {
+    try {
+      const reg = await navigator.serviceWorker.ready;
+      const sub = await reg.pushManager.getSubscription();
+      if (sub) { await api('POST', '/push/unsubscribe', { endpoint: sub.endpoint }); await sub.unsubscribe(); }
+      toast('Notifications are off for this device.');
+    } catch (err) { toast(err.message); }
   }
   // One line on Home for the daily puzzles, so Home still shows only one featured game.
   function dailyLine(g) {
@@ -878,7 +979,7 @@
     const body = group('Volunteer', [['#/volunteer', 'Find opportunities', '', 'heart'], ['#/log', 'Log outside volunteering', '', 'plus'], ['#/activity', 'My activity', '', 'cal'], ['#/resume', 'Volunteer résumé', '', 'doc']])
       + group('Play and learn', [['#/play', 'Games', '', 'game'], ['#/points', 'My points', '', 'star'], pv('training', 'Training', '', 'book'), pv('rewards', 'Rewards store', '', 'gift'), pv('leaders', 'Leaderboard and badges', '', 'trophy')])
       + (S.asst ? group('Help', [['#/ask', `Ask ${S.asst.name}`, '', 'chat', 'AI assistant']]) : '')
-      + group('Community', [pv('events', 'Events and tickets', '', 'ticket'), pv('gallery', 'Photo gallery', '', 'camera'),
+      + group('Community', [pv('events', 'Events and tickets', '', 'ticket'), ['#/gallery', 'Photo gallery', '', 'camera'],
         pv('inbox', 'Notifications', '', 'bell'), ...(isCommittee() ? [['#/committee', 'Culture Committee meetings', '', 'cal']] : []), pv('cc', 'Culture Committee hub', '', 'people'), ...(S.me.officer ? [pv('swag', 'Marketing swag', '', 'shirt')] : [])]);
     main.innerHTML = band(`<div class="xprof"><span class="avatar">${av}</span><div><b>${esc(S.me.first_name + ' ' + S.me.last_name)}</b><small>${esc(S.me.market)}${S.me.branch ? ', ' + esc(S.me.branch) : ''}</small></div></div>
         <a class="btn sm xghost" href="#/profile">Edit profile</a>`)
@@ -992,19 +1093,20 @@
   async function vActivity() {
     const { upcoming, hours, waiting = [] } = await get('/activity');
     const year = S.meta.today.slice(0, 4);
-    const ok = hours.filter(h => h.status === 'approved');
+    const ok = hours.filter(h => h.status === 'approved' && !h.board);
     const yr = ok.filter(h => String(h.date).startsWith(year));
     const tot = yr.reduce((a, h) => a + h.minutes, 0);
     const months = Array.from({ length: 12 }, (_, i) => yr.filter(h => Number(String(h.date).slice(5, 7)) === i + 1).reduce((a, h) => a + h.minutes, 0) / 60);
     const peak = Math.max(1, ...months);
     const items = [...upcoming.map(u => ({ ...u, k: 'up' })), ...waiting.map(w => ({ ...w, k: 'wait' }))].sort((a, b) => String(a.date + a.start).localeCompare(String(b.date + b.start)));
     const LIMIT = 8;
-    const hrow = h => `<div><span class="xtx"><b>${esc(h.what || 'Volunteering')}</b><small>${fmtDate(h.date, { month: 'short', day: 'numeric', year: 'numeric' })}, ${hrs(h.minutes)} hrs${h.decision_note ? ' · ' + esc(h.decision_note) : ''}</small></span>
+    const hrow = h => `<div><span class="xtx"><b>${esc(h.what || 'Volunteering')}${h.board ? ' <span class="xchip ro" style="margin-left:4px">Board</span>' : ''}</b><small>${fmtDate(h.date, { month: 'short', day: 'numeric', year: 'numeric' })}, ${hrs(h.minutes)} hrs${h.photos ? ` · ${h.photos} photo${h.photos > 1 ? 's' : ''}` : ''}${h.decision_note ? ' · ' + esc(h.decision_note) : ''}</small></span>
       ${h.status === 'approved' ? '<span class="xchip n">Approved</span>' : h.status === 'pending' ? `<span class="xchip">${I.clock}In review</span>` : '<span class="xchip ro">Not approved</span>'}</div>`;
     main.innerHTML = band(`<h1>My activity</h1>
         <div class="xtally" style="margin-top:8px"><strong style="font-size:3.4rem">${hrs(tot)}</strong><span>approved hours in ${year}</span></div>
         <div class="xbars" role="img" aria-label="Approved hours by month in ${year}">${months.map((m, i) => `<div><i class="${m ? '' : 'z'}" style="height:${m ? Math.max(4, m / peak * 64) : 2}px"></i><span>${'JFMAMJJASOND'[i]}</span></div>`).join('')}</div>`)
       + `<div class="xacts"><a class="btn red" href="#/log">${I.plus}Log hours</a><a class="btn xout" href="#/resume">${I.doc}Volunteer résumé</a></div>
+      ${hours.some(h => h.board) ? `<p class="xnote" style="margin:0 0 4px">Board hours are tracked on their own and aren't in the volunteer total above.</p>` : ''}
       <section class="xsec"><div class="xsh"><h2>Coming up</h2></div>
         ${items.length ? `<div class="xtl">${items.map(u => `<div class="xit"><b><a href="#/opp/${u.opp_id}">${esc(u.title)}</a></b>
           <span class="xmeta">${I.cal}${fmtDate(u.date)}, ${fmtT(u.start)} to ${fmtT(u.end)}</span><span class="xmeta">${I.pin}${esc(u.location)}</span>
@@ -1027,25 +1129,96 @@
     }));
   }
 
-  function vLog() {
+  // Outside volunteering needs at least one photo of the employee at the event (Eddie, Dec 13 2026).
+  // Board service is logged on its own page and needs no photo.
+  async function vLog() {
+    const { seats } = await get('/my-boards').catch(() => ({ seats: [] }));
+    const shots = []; // { full, thumb, url }
     main.innerHTML = `<a class="back" href="#/activity">${I.left}My activity</a>
+      ${seats.length ? `<div class="xseg" role="tablist"><a role="tab" aria-selected="true" href="#/log">Volunteering</a><a role="tab" aria-selected="false" href="#/log/board">Board service</a></div>` : ''}
       <form class="panel" id="hf" style="max-width:640px"><h1>Log volunteering</h1>
-      <p class="muted" style="margin:0">For volunteering you did on your own. A coordinator reviews it before it counts.</p>
+      <p class="muted" style="margin:0">For volunteering you did on your own. Add a photo of you at the event (or tell us why there isn't one); a coordinator reviews it before it counts.</p>
       <div class="formgrid">
         <div class="field"><label for="hd">Date</label><input class="input" type="date" id="hd" name="date" min="${(Number(S.meta.today.slice(0, 4)) - 1) + S.meta.today.slice(4)}" max="${S.meta.today}" required><small>Within the last 12 months.</small></div>
         <div class="field"><label for="hh">Hours</label><input class="input" type="number" id="hh" name="hours" min="0.25" max="12" step="0.25" required></div>
         <div class="field span"><label for="ho">Organization</label><input class="input" id="ho" name="org_name" maxlength="120" required></div>
         <div class="field span"><label for="ht">What you did</label><textarea class="input" id="ht" name="details" maxlength="1000" required></textarea></div>
       </div>
+      <fieldset class="hphotos"><legend>Photo of you at the event <span class="req">Required</span></legend>
+        <small class="muted">At least 1, up to 4. A selfie at the event or a photo a teammate took works. Only you and the coordinators who approve hours see these.</small>
+        <div class="hpgrid" id="hpgrid"></div>
+        <label class="btn ghost hpadd" id="hpadd">${I.camera || ''}Add a photo<input type="file" id="hpin" accept="image/*" multiple hidden></label>
+        <label class="toggle" id="npT"><input type="checkbox" id="npC"><span class="sw"></span><small>I don't have a photo from this event</small></label>
+        <div class="field" id="npF" hidden><label for="npR">Why is there no photo?</label><textarea class="input" id="npR" name="no_photo_reason" maxlength="500" rows="2" placeholder="My phone died, and the organizer didn't allow photos at the shelter."></textarea><small>Required without a photo. The coordinator reviewing your hours sees this.</small></div>
+      </fieldset>
+      ${seats.length ? `<p class="xnote" style="margin:0">Logging a board meeting? Use <a href="#/log/board">Board service</a> instead. No photo needed.</p>` : ''}
       <fieldset class="craq"><legend>CRA questions</legend><small class="muted">Answer what you know. Compliance confirms what counts for CRA.</small>
         <label class="toggle"><input type="checkbox" name="cra_lmi" ><span class="sw"></span><small>It mainly served low- to moderate-income people or neighborhoods</small></label>
         <label class="toggle"><input type="checkbox" name="cra_finance" ><span class="sw"></span><small>It used financial knowledge (budgeting, banking, lending, a finance or treasurer role)</small></label></fieldset>
       <p class="err" id="he" hidden></p>
       <div class="btnrow"><button class="btn red" type="submit">Submit for approval</button><a class="btn ghost" href="#/activity">Cancel</a></div></form>`;
+    const paint = () => {
+      $('#hpgrid').innerHTML = shots.map((x, i) => `<div class="hp"><img src="${x.url}" alt="Photo ${i + 1}"><button type="button" class="iconbtn" data-rm="${i}" aria-label="Remove photo ${i + 1}">${I.x}</button></div>`).join('');
+      $('#hpadd').hidden = shots.length >= 4;
+      $('#npT').hidden = shots.length > 0;
+      if (shots.length) { $('#npC').checked = false; $('#npF').hidden = true; }
+    };
+    $('#npC').addEventListener('change', e => { $('#npF').hidden = !e.target.checked; $('#npR').required = e.target.checked; if (e.target.checked) $('#npR').focus(); });
+    $('#hpgrid').addEventListener('click', e => { const b = e.target.closest('[data-rm]'); if (b) { shots.splice(Number(b.dataset.rm), 1); paint(); } });
+    $('#hpin').addEventListener('change', async e => {
+      const files = [...e.target.files].slice(0, 4 - shots.length);
+      e.target.value = '';
+      for (const f of files) {
+        try {
+          const img = await decode(f);
+          const full = await toJpeg(img, 1280, 0.8), th = await toJpeg(img, 360, 0.75);
+          const thumb = await fileB64(th.blob);
+          shots.push({ full: await fileB64(full.blob), thumb, url: 'data:image/jpeg;base64,' + thumb });
+        } catch (err) { toast("That photo couldn't be read. Try a different one."); }
+      }
+      paint();
+    });
+    paint();
     $('#hf').addEventListener('submit', async e => {
       e.preventDefault();
       const f = e.target;
-      try { await api('POST', '/hours', { ...formData(f), cra_lmi: f.cra_lmi.checked, cra_finance: f.cra_finance.checked }); toast('Sent for approval.'); go('#/activity'); } catch (err) { showErr($('#he'), err); }
+      const why = $('#npC').checked ? $('#npR').value.trim() : '';
+      if (!shots.length && !why) return showErr($('#he'), new Error('Add at least one photo of you at the event, or tell us why there is no photo.'));
+      const btn = f.querySelector('button[type=submit]'); btn.disabled = true;
+      try {
+        await api('POST', '/hours', { ...formData(f), no_photo_reason: shots.length ? undefined : why, cra_lmi: f.cra_lmi.checked, cra_finance: f.cra_finance.checked, photos: shots.map(x => ({ full: x.full, thumb: x.thumb })) });
+        toast('Sent for approval.'); go('#/activity');
+      } catch (err) { showErr($('#he'), err); btn.disabled = false; }
+    });
+  }
+
+  // Board members log hours against their board every time: pick the board, date and hours. No photo.
+  async function vLogBoard(seatId) {
+    const { seats } = await get('/my-boards');
+    if (!seats.length) {
+      main.innerHTML = `<a class="back" href="#/log">${I.left}Log hours</a><div class="panel" style="max-width:640px"><h1>Board service</h1>
+        <p style="margin:0">You're not listed on a board yet. Add your board seat on your profile; once a coordinator approves it, you can log board hours here.</p>
+        <a class="btn red" href="#/profile">Add a board seat</a></div>`;
+      return;
+    }
+    const pick = Number(seatId) || (seats.length === 1 ? seats[0].id : null);
+    main.innerHTML = `<a class="back" href="#/activity">${I.left}My activity</a>
+      <div class="xseg" role="tablist"><a role="tab" aria-selected="false" href="#/log">Volunteering</a><a role="tab" aria-selected="true" href="#/log/board">Board service</a></div>
+      <form class="panel" id="bhf" style="max-width:640px"><h1>Log board hours</h1>
+      <p class="muted" style="margin:0">Board meetings, committee work and other service for a board you're on. No photo needed. A coordinator confirms it before it counts.</p>
+      <fieldset class="bpick"><legend class="flabel">Which board?</legend>
+        ${seats.map(x => `<label class="bopt"><input type="radio" name="board_seat_id" value="${x.id}" ${x.id === pick ? 'checked' : ''} required><span><b>${esc(x.org_name)}</b><small>${esc(x.title)} · ${n1(x.hours_ytd || 0)} hrs this year${x.last_logged ? ` · last logged ${fmtDate(x.last_logged, { month: 'short', day: 'numeric' })}` : ''}</small></span></label>`).join('')}
+      </fieldset>
+      <div class="formgrid">
+        <div class="field"><label for="bhd">Date</label><input class="input" type="date" id="bhd" name="date" value="${S.meta.today}" min="${(Number(S.meta.today.slice(0, 4)) - 1) + S.meta.today.slice(4)}" max="${S.meta.today}" required></div>
+        <div class="field"><label for="bhh">Hours</label><input class="input" type="number" id="bhh" name="hours" min="0.25" max="12" step="0.25" required></div>
+        <div class="field span"><label for="bht">What it was for (optional)</label><input class="input" id="bht" name="details" maxlength="300" placeholder="Monthly board meeting"></div>
+      </div>
+      <p class="err" id="bhe" hidden></p>
+      <div class="btnrow"><button class="btn red" type="submit">Log board hours</button><a class="btn ghost" href="#/activity">Cancel</a></div></form>`;
+    $('#bhf').addEventListener('submit', async e => {
+      e.preventDefault();
+      try { await api('POST', '/board-hours', formData(e.target)); toast('Board hours logged. A coordinator will confirm them.'); go('#/activity'); } catch (err) { showErr($('#bhe'), err); }
     });
   }
 
@@ -1061,16 +1234,19 @@
           : '<button class="btn ghost sm" id="fixInfo" type="button">Something wrong? Request a change</button>'}
         ${p.mfa ? `<div class="note">${p.mfa.pending ? `<b>Two-step sign-in:</b> not finished, so your admin tools are off. <a href="#/2step">Finish now</a>` : `<b>Two-step sign-in is on.</b> <button class="btn ghost sm" type="button" id="newRc">New recovery codes</button>`}</div>` : ''}
         <div class="btnrow"><a class="btn ghost" href="#/resume">Volunteer résumé</a><a class="btn ghost" href="#/password">Change password</a><button class="btn ghost" id="so">Sign out</button></div></div>
-      <form class="panel" id="prf"><h2>Contact and preferences</h2>
-        <div class="field"><label for="pp">Mobile number (optional)</label><input class="input" id="pp" name="phone" type="tel" value="${esc(p.phone || '')}" autocomplete="tel"><small>Only admins see it. Never shown to coworkers.</small></div>
-        <label class="toggle" style="align-items:flex-start"><input type="checkbox" name="text_consent" ${p.text_consent_at ? 'checked' : ''}><span class="sw"></span><small>Text me reminders about my shifts from CNB Community Connection. Up to 1 text a day, never late at night. Message and data rates may apply. Reply HELP for help or STOP to end at any time. Agreeing is not required to volunteer.</small></label>
+      <form class="panel" id="prf"><h2>How we reach you</h2>
+        <p class="muted" style="margin:0">CNB reaches everyone by text and email about events you signed up for and program news, never work. Messages go out 8 AM to 5 PM on weekdays; the only exception is a day-of update from an event you're at.</p>
+        <div class="field"><label for="pp">Mobile number</label><input class="input" id="pp" name="phone" type="tel" value="${esc(p.phone || '')}" autocomplete="tel"><small>Only admins see it. Never shown to coworkers.</small></div>
+        <label class="toggle" style="align-items:flex-start"><input type="checkbox" name="text_consent" ${p.text_consent_at ? 'checked' : ''}><span class="sw"></span><small><b>Texts</b> (on for everyone). Turn off to opt out. Message and data rates may apply. Reply HELP for help or STOP to stop.</small></label>
+        <div id="emailpref" hidden></div>
+        <div class="field"><label>App notifications on this device</label><div class="btnrow" id="pushRow"><span class="muted">Checking…</span></div></div>
         ${p.personal_email ? `<div class="field"><label>Personal email</label><p style="margin:0">${esc(p.personal_email)} <button class="btn ghost sm" type="button" id="rmPe">Remove</button></p><small>We no longer collect personal email. You can remove the one on file.</small></div>` : ''}
         <div class="field"><label for="ps">Shirt size</label><select class="input" id="ps" name="shirt_size"><option value="">Not set</option>${S.meta.sizes.map(z => `<option ${p.shirt_size === z ? 'selected' : ''}>${z}</option>`).join('')}</select></div>
         <label class="toggle"><input type="checkbox" name="show_name" ${p.show_name ? 'checked' : ''}><span class="sw"></span><small>Show my name on "Who's going" lists</small></label>
         <p class="err" id="pre" hidden></p>
         <button class="btn red" type="submit">Save</button></form></div>
-      <div class="panel" id="seats"></div><div class="panel" id="emailpref" hidden></div>`;
-    boardSeats(); emailPrefs();
+      <div class="panel" id="seats"></div>`;
+    boardSeats(); emailPrefs(); pushRow();
     $('#so').addEventListener('click', signOut);
     if ($('#fixInfo')) $('#fixInfo').addEventListener('click', () => checkinModal(true));
     if ($('#rmPe')) $('#rmPe').addEventListener('click', async () => { try { await api('PATCH', '/me', { personal_email: '' }); S.me = null; toast('Removed.'); route(); } catch (err) { toast(err.message); } });
@@ -1111,8 +1287,9 @@
     box.innerHTML = `<div class="btnrow" style="justify-content:space-between"><h2>Board and committee seats</h2>${edit ? '' : '<button class="btn sm ghost" id="bsa" type="button">Add a seat</button>'}</div>
       <p class="muted" style="margin:0">Nonprofit boards, committees and advisory roles you serve on. A coordinator reviews each one; approved seats show on your volunteer résumé and in CRA reports.</p>
       ${edit === 'new' ? form({}) : ''}
+      ${rows.some(x => x.status === 'approved' && x.is_current) ? `<div class="note ok"><span class="pill ok">Board member</span> Log your board meetings any time from Home or with <b>Log hours</b> below. No photo needed.</div>` : ''}
       ${rows.length ? `<div class="list">${rows.map(x => edit === x.id ? form(x) : `<div class="row"><div class="grow"><h3>${esc(x.title)}, ${esc(x.org_name)}</h3><small class="muted">${when(x)}</small><br>${ST[x.status]}${x.cra_lmi && x.cra_finance ? ' <span class="pill">CRA</span>' : ''}${x.decision_note ? `<br><small class="muted">${esc(x.decision_note)}</small>` : ''}</div>
-        ${edit ? '' : `<button class="btn sm ghost" data-ed="${x.id}" type="button">Edit</button><button class="iconbtn" data-del="${x.id}" type="button" title="Remove">${I.x}</button>`}</div>`).join('')}</div>` : (edit ? '' : '<p class="muted">None added yet.</p>')}`;
+        ${edit ? '' : `${x.status === 'approved' && x.is_current ? `<a class="btn sm red" href="#/log/board/${x.id}">Log hours</a>` : ''}<button class="btn sm ghost" data-ed="${x.id}" type="button">Edit</button><button class="iconbtn" data-del="${x.id}" type="button" title="Remove">${I.x}</button>`}</div>`).join('')}</div>` : (edit ? '' : '<p class="muted">None added yet. On a nonprofit board? Add it here; once a coordinator approves it, you can log board hours in a couple of taps.</p>')}`;
     const f = $('#bsf');
     if (f) {
       const sync = () => { $('#bef').hidden = f.is_current.checked; f.end_date.required = !f.is_current.checked; };
@@ -1227,11 +1404,13 @@
       ['email.draft', '#/admin/email', 'mail', 'Email from the bank'],
       ['email.send', '#/admin/email', 'mail', 'Email from the bank'],
       ['meetings.manage', '#/committee', 'cal', 'Committee meetings'],
+      ['settings.edit', '#/admin/push', 'bell', 'App notifications'],
+      ['settings.edit', '#/admin/terms', 'doc', 'Terms and disclosures'],
       ['settings.edit', '#/admin/settings', 'gear', 'Settings and audit log'],
       ['security.view', '#/admin/security', 'lock', 'Security and contact list']
     ].filter(t => can(t[0]) && !seen.has(t[3]) && seen.add(t[3]));
   }
-  const NEED = [['hours', 'Hours to approve'], ['profiles', 'Profile changes'], ['seats', 'Board seats'], ['content', 'Content to review', '#/admin/content']];
+  const NEED = [['hours', 'Hours to approve'], ['profiles', 'Profile changes'], ['seats', 'Board seats'], ['terms', 'Declined terms'], ['content', 'Content to review', '#/admin/content']];
   const waitingTotal = () => (S.sum ? NEED.reduce((a, [k]) => a + (S.sum[k] || 0), 0) : 0);
   const needTiles = sum => { const n = NEED.filter(([k]) => sum[k] != null); return n.length ? `<div class="xneed">${n.map(([k, l, href]) => `<a href="${href || '#/admin/approvals'}" class="${sum[k] ? '' : 'zero'}"><b>${sum[k]}</b><small>${l}</small></a>`).join('')}</div>` : ''; };
   // Home section for people with a role: what's waiting, then their first few tools.
@@ -1358,14 +1537,39 @@
         ${people.length ? `<div class="tablewrap"><table class="stbl tight"><thead><tr><th>Name</th><th>Branch</th><th>Shirt</th></tr></thead><tbody>${people.map(p => `<tr><td>${esc(p.first_name + ' ' + p.last_name)}</td><td>${esc(p.branch || '')}</td><td>${esc(p.shirt_size || '')}</td></tr>${(p.guests || []).map(g => `<tr class="guestrow"><td>${esc(g.name)} <span class="pill">Guest of ${esc(p.first_name)}</span></td><td></td><td>${esc(g.size || '')}</td></tr>`).join('')}`).join('')}</tbody></table></div>` : ''}
         ${(w => w.length ? `<p style="margin:0"><b>Waitlist</b> <small class="muted">(moves up automatically, in this order)</small><br>${w.map((x, i) => `${i + 1}. ${esc(x.first_name + ' ' + x.last_name)}${x.guests ? ` +${x.guests} guest${x.guests > 1 ? 's' : ''}` : ''}`).join('<br>')}</p>` : '')(waiting.filter(x => x.shift_id === s.shift_id))}</div>`).join('')}`;
     $('#csv').addEventListener('click', () => download(`/admin/opps/${id}/roster?format=csv`, `roster-${id}.csv`));
+    dayOfPanel(id);
+  }
+  // Event day only: the organizer can text and notify everyone signed up, any time of day.
+  async function dayOfPanel(id) {
+    const d = await get(`/admin/opps/${id}/day-of`).catch(() => null);
+    if (!d || !d.eventDay) return;
+    const box = document.createElement('form');
+    box.className = 'panel dayof'; box.id = 'dof';
+    box.innerHTML = `<h2>${I.bell}Day-of update</h2>
+      <p class="muted" style="margin:0">It's event day. Send a quick text and app notification to the ${d.people} ${d.people === 1 ? 'person' : 'people'} signed up for today, any time (for example, a parking or meeting-spot change). Only for this event's logistics.</p>
+      ${d.shifts.length > 1 ? `<div class="field"><label for="dofs">Who</label><select class="input" id="dofs" name="shift_id"><option value="">Everyone signed up today</option>${d.shifts.map(x => `<option value="${x.id}">${fmtT(x.start)} shift${x.label ? ' · ' + esc(x.label) : ''}</option>`).join('')}</select></div>` : ''}
+      <div class="field"><label for="dofm">Message</label><textarea class="input" id="dofm" name="message" maxlength="300" rows="3" placeholder="Good morning! Please park in lot C, not lot B. See you soon." required></textarea><small>Starts with the event name. "Reply STOP to opt out" is added to texts.</small></div>
+      <p class="err" id="dofe" hidden></p>
+      <button class="btn red" type="submit">Send to today's volunteers</button>
+      ${d.sent.length ? `<div class="list">${d.sent.map(x => `<div class="row"><div class="grow"><small class="muted">${new Date(x.created_at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })} · ${esc(x.sender || '')} · ${x.total} people</small><br>${esc(x.body)}</div></div>`).join('')}</div>` : ''}`;
+    main.insertBefore(box, main.children[2] || null);
+    box.addEventListener('submit', async e => {
+      e.preventDefault();
+      const f = e.target;
+      if (!await ask(`Send this to ${d.people} ${d.people === 1 ? 'person' : 'people'} now?`, { yes: 'Send now', danger: false })) return;
+      try { const r = await api('POST', `/admin/opps/${id}/day-of`, { message: f.message.value, shift_id: f.shift_id ? f.shift_id.value || null : null }); toast(`Sent to ${r.people} ${r.people === 1 ? 'person' : 'people'}.`); vAdminRoster(id); } catch (err) { showErr($('#dofe'), err); }
+    });
   }
 
   async function vApprovals() {
-    const [{ rows }, pr, bs] = await Promise.all([can('hours.approve') ? get('/admin/approvals') : { rows: [] }, can('people.edit') ? get('/admin/profile-requests') : { rows: [] },
-      can('hours.approve') ? get('/admin/board-seats?status=pending') : { rows: [] }]);
+    const [{ rows, board = [] }, pr, bs, td] = await Promise.all([can('hours.approve') ? get('/admin/approvals') : { rows: [] }, can('people.edit') ? get('/admin/profile-requests') : { rows: [] },
+      can('hours.approve') ? get('/admin/board-seats?status=pending') : { rows: [] }, can('people.view') ? get('/admin/terms/declined') : { rows: [] }]);
     const craPills = x => `${x.cra_lmi ? '<span class="pill">Serves LMI</span> ' : ''}${x.cra_finance ? '<span class="pill">Financial knowledge</span> ' : ''}${x.cra_lmi && x.cra_finance ? '<span class="pill ok">CRA qualifying</span>' : ''}`;
     const chg = (label, from, to) => to ? `<tr><td>${label}</td><td>${esc(from || '—')}</td><td><b>${esc(to)}</b></td></tr>` : '';
     main.innerHTML = `<h1>Approvals</h1>
+      ${td.rows.length ? `<h2>Declined the terms</h2><p class="muted" style="margin:0">These people chose "I don't agree" at sign-in, so they can't use the app. Reach out, explain what Community Connection is for, and ask them to sign in again and agree. Mark them once you've talked.</p>
+      ${td.rows.map(x => `<div class="panel" data-td="${x.id}"><div class="btnrow" style="justify-content:space-between"><b>${esc(x.first_name + ' ' + x.last_name)}</b><small class="muted">#${esc(x.emp_no)} · ${esc(x.branch || '')} · ${esc(x.market)} · declined ${new Date(x.terms_declined_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}</small></div>
+        <div class="btnrow"><input class="input" style="flex:1;min-width:160px" placeholder="Note (optional)" maxlength="300" data-note><button class="btn sm ghost" data-ok>We talked</button></div></div>`).join('')}` : ''}
       ${can('people.edit') ? `<h2>Profile changes</h2><p class="muted" style="margin:0">Corrections employees sent from their yearly check-in or profile. Approving updates their profile. Also update the HR system, or the next roster import will undo it.</p>
       ${pr.rows.length ? pr.rows.map(x => `<div class="panel" data-pr="${x.id}"><div class="btnrow" style="justify-content:space-between"><b>${esc(x.first_name + ' ' + x.last_name)}</b><small class="muted">#${esc(x.emp_no)} · ${esc(x.market)} · sent ${new Date(x.created_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}</small></div>
         ${x.new_branch || x.new_department || x.new_title || x.new_manager ? `<div class="tablewrap"><table class="stbl tight"><thead><tr><th></th><th>Now</th><th>Change to</th></tr></thead><tbody>
@@ -1376,12 +1580,29 @@
       ${rows.length ? rows.map(h => `<div class="panel" data-h="${h.id}"><div class="btnrow" style="justify-content:space-between"><b>${esc(h.first_name + ' ' + h.last_name)}</b><small class="muted">${esc(h.branch || '')} · ${esc(h.market)}</small></div>
         <div>${fmtDate(h.date, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })} · <b>${hrs(h.minutes)} hours</b> · ${esc(h.org_name || '')}</div>
         <p class="muted" style="margin:0">${esc(h.details || '')}</p>${craPills(h) ? `<div>${craPills(h)}</div>` : ''}
+        ${h.photos && h.photos.length ? `<div class="hpgrid">${h.photos.map((pid, i) => `<a class="hp" href="/api/hours/${h.id}/photos/${pid}" target="_blank" rel="noopener"><img src="/api/hours/${h.id}/photos/${pid}?size=t" alt="Proof photo ${i + 1}" loading="lazy"></a>`).join('')}</div>`
+          : h.no_photo_reason ? `<div class="note"><span class="pill warn">No photo</span> <b>Why:</b> ${esc(h.no_photo_reason)}</div>` : '<p class="muted" style="margin:0"><span class="pill warn">No photo</span> Logged before photos were required.</p>'}
         <div class="btnrow"><button class="btn sm red" data-ok>Approve</button><input class="input" style="flex:1;min-width:160px" placeholder="Reason (needed to decline)" maxlength="300" data-note><button class="btn sm ghost" data-no>Decline</button></div></div>`).join('') : '<div class="panel empty">All caught up. Nothing waiting.</div>'}` : ''}
+      ${can('hours.approve') && board.length ? `<h2>Board hours</h2><p class="muted" style="margin:0">Board members logging service for an approved board seat. No photo needed.</p>
+      ${board.map(h => `<div class="panel" data-bh="${h.id}"><div class="btnrow" style="justify-content:space-between"><b>${esc(h.first_name + ' ' + h.last_name)}</b><small class="muted">${esc(h.branch || '')} · ${esc(h.market)}</small></div>
+        <div>${fmtDate(h.date, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })} · <b>${hrs(h.minutes)} hours</b> · ${esc(h.title)}, ${esc(h.org_name)}</div>
+        <p class="muted" style="margin:0">${esc(h.details || '')}</p>
+        <div class="btnrow"><button class="btn sm red" data-ok>Approve</button><input class="input" style="flex:1;min-width:160px" placeholder="Reason (needed to decline)" maxlength="300" data-note><button class="btn sm ghost" data-no>Decline</button></div></div>`).join('')}` : ''}
       ${can('hours.approve') ? `<h2>Board seats</h2><p class="muted" style="margin:0">Nonprofit boards and committees employees serve on. Approved seats go on the CRA board seat export.</p>
       ${bs.rows.length ? bs.rows.map(x => `<div class="panel" data-bs="${x.id}"><div class="btnrow" style="justify-content:space-between"><b>${esc(x.first_name + ' ' + x.last_name)}</b><small class="muted">${esc(x.branch || '')} · ${esc(x.market)}</small></div>
         <div><b>${esc(x.title)}</b>, ${esc(x.org_name)} · ${fmtDate(x.start_date, { month: 'short', year: 'numeric' })} – ${x.is_current ? 'present' : fmtDate(x.end_date, { month: 'short', year: 'numeric' })}</div>
         <p class="muted" style="margin:0">${esc(x.description || '')}</p>${craPills(x) ? `<div>${craPills(x)}</div>` : ''}
         <div class="btnrow"><button class="btn sm red" data-ok>Approve</button><input class="input" style="flex:1;min-width:160px" placeholder="Reason (needed to decline)" maxlength="300" data-note><button class="btn sm ghost" data-no>Decline</button></div></div>`).join('') : '<div class="panel empty">No board seats waiting.</div>'}` : ''}`;
+    main.querySelectorAll('[data-td]').forEach(p => p.querySelector('[data-ok]').addEventListener('click', async () => {
+      try { await api('POST', `/admin/terms/declined/${p.dataset.td}/followed-up`, { note: p.querySelector('[data-note]').value }); toast('Marked. They still need to sign in and agree.'); vApprovals(); } catch (err) { toast(err.message); }
+    }));
+    main.querySelectorAll('[data-bh]').forEach(p => {
+      const act = async decision => {
+        try { await api('POST', `/admin/board-hours/${p.dataset.bh}/decide`, { decision, note: p.querySelector('[data-note]').value }); toast(decision === 'approved' ? 'Approved.' : 'Declined.'); vApprovals(); } catch (err) { toast(err.message); }
+      };
+      p.querySelector('[data-ok]').addEventListener('click', () => act('approved'));
+      p.querySelector('[data-no]').addEventListener('click', () => act('rejected'));
+    });
     main.querySelectorAll('[data-bs]').forEach(p => {
       const id = p.dataset.bs;
       const act = async decision => {
@@ -1420,7 +1641,7 @@
   }
 
   async function vPerson(id) {
-    const { person: p, hours, limited } = await get('/admin/people/' + id);
+    const { person: p, hours, limited, seats = [] } = await get('/admin/people/' + id);
     if (limited) return vPersonReset(id, p);
     const isAdmin = roles().includes('admin');
     const brs = S.meta.branches.filter(b => b.market_id === p.market_id);
@@ -1437,6 +1658,7 @@
         </div>
         <small class="muted">Info last confirmed by employee: ${p.info_confirmed_at ? new Date(p.info_confirmed_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : 'never'}</small>
         <label class="toggle"><input type="checkbox" name="officer" ${p.officer ? 'checked' : ''}><span class="sw"></span><small>Bank officer</small></label>
+        ${isAdmin ? `<label class="toggle"><input type="checkbox" name="executive" ${p.executive || p.exec_by_title ? 'checked' : ''} ${p.exec_by_title ? 'disabled' : ''}><span class="sw"></span><small>Executive: sees hours for every market on Home${p.exec_by_title ? ` (automatic from officer title ${esc(p.officer_title)})` : ''}</small></label>` : ''}
         <label class="toggle"><input type="checkbox" name="active" ${p.active ? 'checked' : ''}><span class="sw"></span><small>Active employee (turning off signs them out)</small></label>
         ${isAdmin ? `<fieldset style="border:0;padding:0;margin:0"><legend class="flabel">Roles</legend>${Object.entries(ROLE).map(([k, l]) => `<label class="toggle"><input type="checkbox" name="role" value="${k}" ${p.roles.includes(k) ? 'checked' : ''}><span class="sw"></span><small>${l}</small></label>`).join('')}<small class="muted">Market admins manage only the market on this person's profile.</small></fieldset>` : ''}
         ${isAdmin && (p.phone || p.personal_email || p.work_email) ? `<div id="ctc"><small class="muted">Work email: ${esc(p.work_email || '—')} · Mobile: ${esc(p.phone || '—')}${p.personal_email ? ` · Personal email: ${esc(p.personal_email)}` : ''}</small> <button class="btn ghost sm" type="button" id="ctcShow">Show (logged)</button></div>` : ''}
@@ -1451,17 +1673,33 @@
           <div class="field"><label>Hours</label><input class="input" type="number" name="hours" min="0.25" max="16" step="0.25" required></div>
           <div class="field span"><label>Organization</label><input class="input" name="org_name" maxlength="120" required></div></div>
           <p class="err" id="ahe" hidden></p><button class="btn ghost" type="submit">Add approved hours</button></form>` : ''}
+        ${can('hours.approve') ? `<div class="panel" id="pseats"><h2>Board seats</h2>
+          <p class="muted" style="margin:0">Mark someone as a board member by adding their seat here (approved right away). They can then log board hours, tied to that board, from Home.</p>
+          ${seats.length ? `<div class="list">${seats.map(x => `<div class="row"><div class="grow"><b>${esc(x.title)}, ${esc(x.org_name)}</b><br><small class="muted">${fmtDate(x.start_date, { month: 'short', year: 'numeric' })} – ${x.is_current ? 'present' : fmtDate(x.end_date, { month: 'short', year: 'numeric' })}</small> ${STATUS[x.status] || ''}${x.status === 'approved' && x.is_current ? ' <span class="pill ok">Board member</span>' : ''}</div>${x.is_current ? `<button class="btn ghost sm" type="button" data-endseat="${x.id}">Ended</button>` : ''}</div>`).join('')}</div>` : ''}
+          <form id="psf" class="formgrid"><div class="field"><label for="pso">Organization</label><input class="input" id="pso" name="org_name" maxlength="120" required></div>
+            <div class="field"><label for="pst">Title</label><input class="input" id="pst" name="title" maxlength="80" placeholder="Board member, treasurer…" required></div>
+            <div class="field"><label for="psd">Since</label><input class="input" type="date" id="psd" name="start_date" max="${S.meta.today}" required></div>
+            <div class="field" style="align-self:end"><button class="btn ghost" type="submit">${I.plus}Add board seat</button></div></form><p class="err" id="pse" hidden></p></div>` : ''}
         <div class="panel"><h2>Hours</h2>${hours.length ? `<div class="tablewrap"><table class="stbl tight"><tbody>${hours.map(h => `<tr><td>${fmtDate(h.date, { month: 'short', day: 'numeric', year: 'numeric' })}</td><td>${esc(h.what || '')}</td><td class="num">${hrs(h.minutes)}</td><td>${STATUS[h.status]}</td></tr>`).join('')}</tbody></table></div>` : '<p class="muted" style="margin:0">None yet.</p>'}</div>
       </div></div>`;
     $('#ef').addEventListener('submit', async e => {
       e.preventDefault();
       const f = e.target;
       const body = { first_name: f.first_name.value, last_name: f.last_name.value, title: f.title.value, manager_name: f.manager_name.value, officer: f.officer.checked, active: f.active.checked,
+        ...(f.executive && !f.executive.disabled ? { executive: f.executive.checked } : {}),
         branch_id: f.branch_id.value || null, department_id: f.department_id.value || null };
       if (isAdmin) { body.market_id = Number(f.market_id.value); body.roles = [...f.querySelectorAll('[name=role]:checked')].map(x => x.value); }
       if (isAdmin && body.market_id !== p.market_id) body.branch_id = null;
       try { await api('PATCH', '/admin/people/' + id, body); toast('Saved.'); vPerson(id); } catch (err) { showErr($('#ee'), err); }
     });
+    if ($('#psf')) $('#psf').addEventListener('submit', async e => {
+      e.preventDefault();
+      try { await api('POST', `/admin/people/${id}/board-seats`, formData(e.target)); toast('Board seat added.'); vPerson(id); } catch (err) { showErr($('#pse'), err); }
+    });
+    main.querySelectorAll('[data-endseat]').forEach(b => b.addEventListener('click', async () => {
+      if (!await ask('Mark this board seat as ended today?', { yes: 'Mark ended', danger: false })) return;
+      try { await api('POST', `/admin/people/${id}/board-seats/${b.dataset.endseat}/end`); toast('Updated.'); vPerson(id); } catch (err) { toast(err.message); }
+    }));
     const cs = $('#ctcShow');
     if (cs) cs.addEventListener('click', async () => {
       try {
@@ -2263,7 +2501,7 @@
       ready: ['<span class="pill warn">Waiting for approval</span>', 'Twilio keys are saved. Texts are logged, not sent, until carriers approve the campaign and SMS_LIVE is set to true in Render. The test button below does try a real text.'],
       live: ['<span class="pill ok">Live</span>', 'Texts are sending.']
     }[st.mode];
-    const STS = { logged: 'Logged only', queued: 'Held (quiet hours)', sending: 'Sending', sent: 'Sent', delivered: 'Delivered', undelivered: 'Not delivered', failed: 'Failed', skipped: 'Skipped' };
+    const STS = { logged: 'Logged only', queued: 'Waiting for business hours', sending: 'Sending', sent: 'Sent', delivered: 'Delivered', undelivered: 'Not delivered', failed: 'Failed', skipped: 'Skipped' };
     const WHY = { no_consent: 'No text consent', no_phone: 'No mobile number', opted_out: 'Replied STOP', daily_cap: 'Daily limit reached', not_active: 'Inactive' };
     const KIND = { shift_reminder: 'Shift reminder', test: 'Test', general: 'Message' };
     const when = t => t ? new Date(t).toLocaleString('en-US', { dateStyle: 'short', timeStyle: 'short' }) : '';
@@ -2286,15 +2524,14 @@
         ${cp.sent.map(b => `<tr><td>${when(b.created_at)}<br><small>${esc(b.sender || '')}</small></td><td>${esc(b.label)}${b.urgent ? ' <span class="pill warn">Urgent</span>' : ''}</td><td><small>${esc(b.body)}</small></td><td><small>${b.total} people: ${Object.entries(b.results || {}).map(([k, v]) => `${v} ${RES[k] || esc(k)}`).join(', ') || 'none'}</small></td></tr>`).join('')}</tbody></table></div></div>` : ''}
       <div class="panel"><h2>Status ${MODE[0]}</h2><p>${MODE[1]}</p>
         <dl class="facts"><dt>${I.bell}Sends from</dt><dd>${esc(st.sender || 'Not set')}</dd><dt>${I.key}Twilio account</dt><dd>${esc(st.account || 'Not set')}${st.account && !st.has_token ? ' (auth token missing)' : ''}</dd></dl>
-        <div class="kpis"><div class="kpi"><b>${c.consented}</b><span>Agreed to texts</span><small>of ${c.with_phone} with a mobile number</small></div><div class="kpi"><b>${c.opted_out}</b><span>Replied STOP</span></div><div class="kpi"><b>${c.sent30}</b><span>Sent in 30 days</span>${c.logged30 ? `<small>${c.logged30} logged only</small>` : ''}</div><div class="kpi"><b>${c.held}</b><span>Held for quiet hours</span></div></div>
+        <div class="kpis"><div class="kpi"><b>${c.consented}</b><span>Agreed to texts</span><small>of ${c.with_phone} with a mobile number</small></div><div class="kpi"><b>${c.opted_out}</b><span>Replied STOP</span></div><div class="kpi"><b>${c.sent30}</b><span>Sent in 30 days</span>${c.logged30 ? `<small>${c.logged30} logged only</small>` : ''}</div><div class="kpi"><b>${c.held}</b><span>Waiting for business hours</span></div></div>
         <div class="btnrow"><button class="btn ghost" id="smsTest" type="button">Text me a test</button><small>${d.me.phone ? `Goes to your number ${esc(d.me.phone)}.` : 'Add your mobile number in your profile first.'}${d.me.phone && !d.me.consent ? ' Turn on "Text me" in your profile first.' : ''}</small></div></div>
       <form class="panel" id="smsf" style="max-width:520px"><h2>Rules</h2>
-        <div class="formgrid"><div class="field"><label for="qs">Quiet hours start</label><input class="input" id="qs" name="sms_quiet_start" type="time" value="${esc(s.sms_quiet_start)}"></div>
-        <div class="field"><label for="qe">Quiet hours end</label><input class="input" id="qe" name="sms_quiet_end" type="time" value="${esc(s.sms_quiet_end)}"></div></div>
-        <small>Central time. Texts that come up during quiet hours wait until they end.</small>
+        <input type="hidden" name="sms_quiet_start" value="${esc(s.sms_quiet_start)}"><input type="hidden" name="sms_quiet_end" value="${esc(s.sms_quiet_end)}">
+        <div class="note"><b>When texts go out:</b> 8 AM to 5 PM Central, Monday to Friday, never on Federal Reserve holidays. Anything that comes up outside those hours waits for the next business morning. The only exception is a day-of update an event's organizer sends to that event's sign-ups. Holidays and extra closed days are under <a href="#/admin/push">App notifications</a>.</div>
         <div class="field"><label for="cap">Texts per person per day</label><input class="input" id="cap" name="sms_daily_cap" type="number" min="1" max="5" value="${s.sms_daily_cap}"><small>Test texts don't count.</small></div>
-        <label class="toggle"><input type="checkbox" name="sms_shift_reminders" ${s.sms_shift_reminders ? 'checked' : ''}><span class="sw"></span><small>Text a reminder the day before each shift</small></label>
-        <div class="field"><label for="rt">Send reminders at</label><input class="input" id="rt" name="sms_reminder_time" type="time" value="${esc(s.sms_reminder_time)}"></div>
+        <label class="toggle"><input type="checkbox" name="sms_shift_reminders" ${s.sms_shift_reminders ? 'checked' : ''}><span class="sw"></span><small>Text a reminder about 24 hours before each shift (weekend and holiday events get theirs the business day before, at 3 PM)</small></label>
+        <input type="hidden" name="sms_reminder_time" value="${esc(s.sms_reminder_time)}">
         <button class="btn red">Save</button></form>
       <div class="panel"><div class="btnrow" style="justify-content:space-between"><h2>Message log (latest 100)</h2><button class="btn ghost sm" id="smsCsv" type="button">${I.download}CSV</button></div>
         ${d.rows.length ? `<div class="tablewrap"><table class="stbl tight"><thead><tr><th>When</th><th>To</th><th>Type</th><th>Status</th><th>Message</th></tr></thead><tbody>
@@ -2513,15 +2750,139 @@
   }
 
   // Profile: turn Community Connection emails on or off.
+  async function pushRow() {
+    const box = $('#pushRow'); if (!box) return;
+    if (!pushSupported()) { box.innerHTML = `<small class="muted">${isIOS() && !standalone() ? 'On iPhone, add the app to your Home Screen first (Share, then Add to Home Screen), then turn them on here.' : "This browser doesn't support app notifications."}</small>`; return; }
+    const reg = await navigator.serviceWorker.ready.catch(() => null);
+    const sub = reg ? await reg.pushManager.getSubscription().catch(() => null) : null;
+    const on = !!sub && Notification.permission === 'granted';
+    box.innerHTML = on ? `<span class="pill ok">On</span><button class="btn ghost sm" type="button" id="pTest">Send me a test</button><button class="btn ghost sm" type="button" id="pOff">Turn off</button>`
+      : `<button class="btn ghost sm" type="button" id="pOn">${I.bell}Turn on reminders</button><small class="muted">A heads-up 24 hours before your shifts.</small>`;
+    if ($('#pOn')) $('#pOn').addEventListener('click', async () => { await pushOn(); pushRow(); });
+    if ($('#pOff')) $('#pOff').addEventListener('click', async () => { await pushOff(); pushRow(); });
+    if ($('#pTest')) $('#pTest').addEventListener('click', async () => { try { const r = await api('POST', '/push/test'); toast(r.delivered ? 'Sent. It should pop up in a moment.' : 'Not delivered. Try turning notifications off and on.'); } catch (err) { toast(err.message); } });
+  }
   async function emailPrefs() {
     const box = $('#emailpref'); if (!box) return;
     const p = await get('/email-prefs').catch(() => null);
     if (!p || !p.hasWorkEmail) return;
     box.hidden = false;
-    box.innerHTML = `<h2>Email</h2><label class="toggle" style="align-items:flex-start"><input type="checkbox" id="emon" ${p.on ? 'checked' : ''}><span class="sw"></span><small>Send Community Connection news from ${esc(p.from)} to my CNB work email</small></label>`;
+    box.innerHTML = `<label class="toggle" style="align-items:flex-start"><input type="checkbox" id="emon" ${p.on ? 'checked' : ''}><span class="sw"></span><small><b>Email</b> to my CNB work email from ${esc(p.from)} (on for everyone). Turn off to opt out.</small></label>`;
     $('#emon').addEventListener('change', async e => {
       try { await api('PUT', '/email-prefs', { on: e.target.checked }); toast(e.target.checked ? 'Emails are on.' : 'Emails are off.'); } catch (err) { e.target.checked = !e.target.checked; toast(err.message); }
     });
+  }
+
+  // ================= photo gallery (live) =================
+  async function vGallery() {
+    const { albums, market } = await get('/gallery');
+    const pick = sessionStorage.getItem('cc_galm') || 'all';
+    const markets = [...new Set(albums.map(a => a.market))];
+    const list = pick === 'mine' ? albums.filter(a => a.market === market) : albums;
+    const total = list.reduce((a, x) => a + x.count, 0);
+    main.innerHTML = band(`<h1>Photo gallery</h1><p>${total.toLocaleString('en-US')} photos from ${list.length} CNB events${pick === 'mine' ? ' in ' + esc(market) : ''}.</p>`)
+      + `${markets.length > 1 || pick === 'mine' ? `<div class="xseg" role="tablist"><a role="tab" href="#" data-gm="mine" aria-selected="${pick === 'mine'}">${esc(market)}</a><a role="tab" href="#" data-gm="all" aria-selected="${pick !== 'mine'}">All of CNB</a></div>` : ''}
+      ${list.length ? `<div class="galgrid">${list.map(a => `<a class="galbum" href="#/gallery/${esc(a.id)}"><img src="${esc(a.cover)}" alt="" loading="lazy"><span><b>${esc(a.title)}</b><small>${a.date ? fmtDate(a.date, { month: 'short', day: 'numeric', year: 'numeric' }) + ' · ' : ''}${a.count} photo${a.count === 1 ? '' : 's'}</small></span></a>`).join('')}</div>`
+        : '<div class="panel empty">No albums yet.</div>'}`;
+    main.querySelectorAll('[data-gm]').forEach(b => b.addEventListener('click', e => { e.preventDefault(); sessionStorage.setItem('cc_galm', b.dataset.gm); vGallery(); }));
+  }
+  async function vGalleryAlbum(id) {
+    const { album: a } = await get('/gallery/' + encodeURIComponent(id));
+    main.innerHTML = `<a class="back" href="#/gallery">${I.left}Photo gallery</a><h1>${esc(a.title)}</h1>
+      <p class="muted" style="margin:0 0 12px">${a.date ? fmtDate(a.date, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }) + ' · ' : ''}${esc(a.market)} · ${a.count} photos</p>
+      <div class="galthumbs">${a.photos.map((p, i) => `<button type="button" data-ph="${i}" aria-label="Open photo ${i + 1}"><img src="${esc(p.th)}" alt="" loading="lazy"></button>`).join('')}</div>`;
+    const open = i => {
+      const wrap = document.createElement('div');
+      wrap.className = 'ccmodal gallight'; wrap.setAttribute('role', 'dialog'); wrap.setAttribute('aria-modal', 'true'); wrap.setAttribute('aria-label', 'Photo viewer');
+      const paint = () => { wrap.innerHTML = `<div class="glbox"><img src="${esc(a.photos[i].src)}" alt="Photo ${i + 1} of ${a.count}, ${esc(a.title)}">
+        <div class="glbar"><button type="button" class="btn ghost sm" data-g="-1" ${i === 0 ? 'disabled' : ''}>${I.left}Back</button><span>${i + 1} of ${a.count}</span>
+        <a class="btn ghost sm" href="${esc(a.photos[i].src)}" download="${esc(a.title.replace(/[^a-z0-9]+/gi, '-'))}-${i + 1}.jpg">${I.download}Save</a>
+        <button type="button" class="btn ghost sm" data-g="1" ${i === a.count - 1 ? 'disabled' : ''}>Next${I.right}</button><button type="button" class="iconbtn" data-x aria-label="Close">${I.x}</button></div></div>`; };
+      paint();
+      document.body.appendChild(wrap);
+      let restore;
+      const close = () => { wrap.remove(); restore(); document.removeEventListener('keydown', key); };
+      const key = e => { if (e.key === 'ArrowRight' && i < a.count - 1) { i++; paint(); } if (e.key === 'ArrowLeft' && i > 0) { i--; paint(); } };
+      document.addEventListener('keydown', key);
+      restore = trapFocus(wrap, close);
+      wrap.addEventListener('click', e => {
+        if (e.target === wrap || e.target.closest('[data-x]')) return close();
+        const g = e.target.closest('[data-g]'); if (g) { i = Math.min(a.count - 1, Math.max(0, i + Number(g.dataset.g))); paint(); }
+      });
+    };
+    main.querySelectorAll('[data-ph]').forEach(b => b.addEventListener('click', () => open(Number(b.dataset.ph))));
+  }
+
+  // ================= admin: terms and disclosures =================
+  async function vAdminTerms() {
+    const t = await get('/admin/terms');
+    main.innerHTML = `<a class="back" href="#/admin">${I.left}Your tools</a><h1>Terms and disclosures</h1>
+      <div class="kpis"><div class="kpi"><b>${t.counts.accepted}</b><span>Accepted version ${t.version}</span></div><div class="kpi"><b>${t.counts.declined}</b><span>Declined</span><small><a href="#/admin/approvals">Follow up</a></small></div><div class="kpi"><b>${t.counts.with_signin}</b><span>People with a sign-in</span></div></div>
+      <div class="note"><b>Everyone sees these the first time they sign in</b>, and again after you publish a new version. Agreeing includes agreeing to texts (with a mobile number). "I don't agree" signs them out and lists them under Approvals so someone can reach out.${t.isDefault ? ' <b>This is the draft wording.</b> Have Compliance and HR review it before employees start signing in.' : ''}</div>
+      <form class="panel" id="tmf"><h2>Wording</h2>
+        <textarea class="input" name="text" rows="22" style="font:inherit;line-height:1.5">${esc(t.text)}</textarea>
+        <small class="muted">Plain text. A blank line starts a new paragraph. Version ${t.version}${t.updated ? `, published ${fmtDate(t.updated, { month: 'short', day: 'numeric', year: 'numeric' })}` : ''}.</small>
+        <p class="err" id="tme" hidden></p>
+        <button class="btn red" type="submit">Publish as version ${t.version + 1}</button></form>`;
+    $('#tmf').addEventListener('submit', async e => {
+      e.preventDefault();
+      if (!await ask(`Publish version ${t.version + 1}? Everyone will be asked to agree again at their next sign-in.`, { yes: 'Publish', danger: false })) return;
+      try { await api('PUT', '/admin/terms', { text: e.target.text.value }); toast('Published.'); vAdminTerms(); } catch (err) { showErr($('#tme'), err); }
+    });
+  }
+
+  // ================= admin: app notifications (push) and sending rules =================
+  async function vAdminPush() {
+    const [d, w] = await Promise.all([get('/admin/push'), get('/admin/send-window')]);
+    const st = d.stats, set = d.settings;
+    const when = x => x ? new Date(x).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '—';
+    const REP = { none: 'Once', weekly: 'Every week', monthly: 'Every month' };
+    const KIND = { shift_reminder: 'Shift reminder', campaign: 'Scheduled message', day_of: 'Day-of update' };
+    main.innerHTML = `<a class="back" href="#/admin">${I.left}Your tools</a><h1>App notifications</h1>
+      <div class="kpis"><div class="kpi"><b>${st.people}</b><span>People with notifications on</span><small>of ${st.employees} employees</small></div><div class="kpi"><b>${st.devices}</b><span>Devices</span></div><div class="kpi"><b>${w.openNow ? 'Open' : 'Closed'}</b><span>Sending window now</span><small>${w.openNow ? 'Until 5 PM Central' : 'Next: ' + when(w.nextOpen)}</small></div></div>
+      <div class="note"><b>When anything goes out</b> (texts, notifications, emails): 8 AM to 5 PM Central, Monday to Friday, never on Federal Reserve holidays or the extra closed days below. Shift reminders go about ${set.push_reminder_hours} hours ahead; a weekend or holiday event gets its reminder the business day before, at 3 PM. The only exception is a day-of update an event's organizer sends from the event's sign-up list. iPhones need the app added to the Home Screen (iOS 16.4 or later) to get notifications.</div>
+      <form class="panel" id="psf2" style="max-width:560px"><h2>Shift reminders</h2>
+        <label class="toggle"><input type="checkbox" name="push_shift_reminders" ${set.push_shift_reminders ? 'checked' : ''}><span class="sw"></span><small>Remind people before each shift they signed up for</small></label>
+        <div class="field"><label for="prh">Hours before</label><input class="input" id="prh" name="push_reminder_hours" type="number" min="1" max="72" value="${set.push_reminder_hours}"><small>Also used for text reminders.</small></div>
+        <button class="btn red">Save</button></form>
+      <form class="panel" id="pcf" style="max-width:640px"><h2>Schedule a message</h2>
+        <p class="muted" style="margin:0">For program news like "New volunteer opportunities are up." Goes to everyone who turned on notifications.</p>
+        <div class="formgrid"><div class="field span"><label for="pct">Title</label><input class="input" id="pct" name="title" maxlength="60" required placeholder="New ways to help this month"></div>
+          <div class="field span"><label for="pcb">Message</label><textarea class="input" id="pcb" name="body" maxlength="200" rows="2" required placeholder="Check out the new volunteer opportunities in your market."></textarea></div>
+          <div class="field"><label for="pcu">Opens</label><select class="input" id="pcu" name="url"><option value="/#/volunteer">Volunteer</option><option value="/#/">Home</option><option value="/#/play">Play</option><option value="/#/gallery">Photo gallery</option></select></div>
+          <div class="field"><label for="pcm">Who</label><select class="input" id="pcm" name="market_id"><option value="">Everyone</option>${S.meta.markets.map(m => `<option value="${m.id}">${esc(m.name)}</option>`).join('')}</select></div>
+          <div class="field"><label for="pcn">First send</label><input class="input" id="pcn" name="next_at" type="datetime-local" required></div>
+          <div class="field"><label for="pcr">Repeat</label><select class="input" id="pcr" name="repeat"><option value="none">Once</option><option value="monthly">Every month</option><option value="weekly">Every week</option></select></div></div>
+        <small class="muted">If the time falls outside business hours, it goes out when the window next opens.</small>
+        <p class="err" id="pce" hidden></p>
+        <div class="btnrow"><button class="btn red" type="submit">Schedule</button></div></form>
+      <div class="panel"><h2>Scheduled</h2>${d.campaigns.length ? `<div class="list">${d.campaigns.map(c => `<div class="row"><div class="grow"><b>${esc(c.title)}</b> <span class="pill ${c.status === 'scheduled' ? 'ok' : ''}">${esc(c.status)}</span><br><small class="muted">${esc(c.body)}</small><br>
+          <small>${REP[c.repeat]} · ${esc(c.market || 'Everyone')} · next ${when(c.next_at)}${c.sends ? ` · sent ${c.sends}×` : ''}</small></div>
+          <button class="btn ghost sm" data-pc="${c.id}" data-a="test" type="button">Send me a test</button>${c.status === 'scheduled' ? `<button class="btn ghost sm" data-pc="${c.id}" data-a="pause" type="button">Pause</button>` : c.status === 'paused' ? `<button class="btn ghost sm" data-pc="${c.id}" data-a="resume" type="button">Resume</button>` : ''}${['scheduled', 'paused'].includes(c.status) ? `<button class="iconbtn" data-pc="${c.id}" data-a="cancel" type="button" title="Cancel">${I.x}</button>` : ''}</div>`).join('')}</div>` : '<p class="muted">Nothing scheduled.</p>'}</div>
+      <form class="panel" id="swf" style="max-width:640px"><h2>Holidays and closed days</h2>
+        <p class="muted" style="margin:0">Nothing goes out on these upcoming Federal Reserve holidays (built in, updated automatically each year):</p>
+        <ul class="hol">${w.holidays.map(h => `<li>${fmtDate(h.date, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })} · ${esc(h.name)}</li>`).join('')}</ul>
+        <div class="field"><label for="swx">Extra closed days (one date per line, like 2026-12-24)</label><textarea class="input" id="swx" name="extra" rows="3">${esc(w.extra.join('\n'))}</textarea></div>
+        <button class="btn red">Save closed days</button></form>
+      <div class="panel"><h2>Sent (latest 50)</h2>${d.log.length ? `<div class="tablewrap"><table class="stbl tight"><thead><tr><th>When</th><th>Type</th><th>Title</th><th class="num">People</th><th class="num">Delivered</th></tr></thead><tbody>
+        ${d.log.map(x => `<tr><td>${when(x.at)}</td><td>${KIND[x.kind] || esc(x.kind)}</td><td>${esc(x.title)}</td><td class="num">${x.people}</td><td class="num">${x.delivered}</td></tr>`).join('')}</tbody></table></div>` : '<p class="muted">Nothing sent yet.</p>'}</div>`;
+    $('#psf2').addEventListener('submit', async e => {
+      e.preventDefault(); const f = e.target;
+      try { await api('PUT', '/admin/push/settings', { push_shift_reminders: f.push_shift_reminders.checked, push_reminder_hours: Number(f.push_reminder_hours.value) }); toast('Saved.'); } catch (err) { toast(err.message); }
+    });
+    $('#pcf').addEventListener('submit', async e => {
+      e.preventDefault(); const f = formData(e.target);
+      try { await api('POST', '/admin/push/campaigns', { ...f, next_at: new Date(f.next_at).toISOString() }); toast('Scheduled.'); vAdminPush(); } catch (err) { showErr($('#pce'), err); }
+    });
+    $('#swf').addEventListener('submit', async e => {
+      e.preventDefault();
+      const extra = e.target.extra.value.split(/[\s,]+/).map(x => x.trim()).filter(Boolean);
+      try { await api('PUT', '/admin/send-window', { extra }); toast('Saved.'); vAdminPush(); } catch (err) { toast(err.message); }
+    });
+    main.querySelectorAll('[data-pc]').forEach(b => b.addEventListener('click', async () => {
+      if (b.dataset.a === 'cancel' && !await ask('Cancel this scheduled message?')) return;
+      try { const r = await api('POST', `/admin/push/campaigns/${b.dataset.pc}/${b.dataset.a}`); toast(b.dataset.a === 'test' ? (r.delivered ? 'Test sent to your devices.' : 'Turn on notifications on your profile first.') : 'Updated.'); if (b.dataset.a !== 'test') vAdminPush(); } catch (err) { toast(err.message); }
+    }));
   }
 
   // ---------- start ----------

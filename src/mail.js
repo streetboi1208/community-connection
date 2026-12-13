@@ -1,4 +1,5 @@
 'use strict';
+const SW = require('./sendwindow');
 // Email from the bank (Eddie, Dec 12 2026): admins write an email in the app and it goes out from
 // culture@cnbtx.com to employees' CNB work email.
 //
@@ -200,6 +201,9 @@ async function work() {
     for (;;) {
       const c = config();
       if (!c.live) break;
+      // Emails go out 8 AM to 5 PM Central on business days only; the rest wait (src/sendwindow.js).
+      await SW.loadExtra();
+      if (!SW.isOpen()) break;
       const row = await one(`SELECT r.id, r.message_id, r.employee_id, m.subject, m.body, m.button_label, m.button_url, e.first_name, e.work_email, e.email_optout_at
           FROM email_recipients r JOIN email_messages m ON m.id=r.message_id JOIN employees e ON e.id=r.employee_id
          WHERE r.status='pending' AND m.status='sending' ORDER BY r.id LIMIT 1`);

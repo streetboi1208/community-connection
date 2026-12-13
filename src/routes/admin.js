@@ -158,11 +158,19 @@ r.get('/opps/:id/roster', A.requirePerm('rosters.view', 'kiosk.run'), async (req
 r.get('/approvals', A.requirePerm('hours.approve'), async (req, res) => {
   const m = A.marketScope(req.user);
   const rows = await many(
-    `SELECT h.id, h.date, h.minutes, h.otype, h.org_name, h.details, h.created_at, h.cra_lmi, h.cra_finance, e.id AS employee_id, e.first_name, e.last_name,
-            mk.name AS market, b.name AS branch
+    `SELECT h.id, h.date, h.minutes, h.otype, h.org_name, h.details, h.created_at, h.cra_lmi, h.cra_finance, h.no_photo_reason, h.source, e.id AS employee_id, e.first_name, e.last_name,
+            mk.name AS market, b.name AS branch,
+            COALESCE((SELECT array_agg(hp.id ORDER BY hp.id) FROM hours_photos hp WHERE hp.hours_id=h.id), '{}') AS photos
        FROM hours h JOIN employees e ON e.id=h.employee_id JOIN markets mk ON mk.id=e.market_id LEFT JOIN branches b ON b.id=e.branch_id
       WHERE h.status='pending' AND ($1::int IS NULL OR e.market_id=$1) ORDER BY h.created_at`, [m]);
-  res.json({ rows });
+  // Board service hours members logged against an approved seat (no photo needed).
+  const board = await many(
+    `SELECT bh.id, bh.date, bh.minutes, bh.details, bh.created_at, bs.org_name, bs.title, e.id AS employee_id, e.first_name, e.last_name,
+            mk.name AS market, b.name AS branch
+       FROM board_hours bh JOIN board_seats bs ON bs.id=bh.board_seat_id JOIN employees e ON e.id=bh.employee_id
+       JOIN markets mk ON mk.id=e.market_id LEFT JOIN branches b ON b.id=e.branch_id
+      WHERE bh.status='pending' AND ($1::int IS NULL OR e.market_id=$1) ORDER BY bh.created_at`, [m]);
+  res.json({ rows, board });
 });
 
 r.post('/hours/:id/decide', A.requirePerm('hours.approve'), async (req, res) => {
@@ -176,6 +184,20 @@ r.post('/hours/:id/decide', A.requirePerm('hours.approve'), async (req, res) => 
   if (h.status !== 'pending') throw new Bad('That entry was already decided.', 409);
   await q('UPDATE hours SET status=$2, decided_by=$3, decided_at=now(), decision_note=$4 WHERE id=$1', [id, decision, req.user.id, note]);
   await audit(req.user.id, `hours.${decision}`, `hours:${id}`, { note });
+  res.json({ ok: true });
+});
+
+r.post('/board-hours/:id/decide', A.requirePerm('hours.approve'), async (req, res) => {
+  const id = int(req.params.id, 'id', { min: 1 });
+  const decision = oneOf(req.body?.decision, 'Decision', ['approved', 'rejected']);
+  const note = str(req.body?.note, 'Note', { max: 300, required: decision === 'rejected' });
+  const h = await one('SELECT bh.id, bh.status, bh.employee_id, e.market_id FROM board_hours bh JOIN employees e ON e.id=bh.employee_id WHERE bh.id=$1', [id]);
+  if (!h) throw new Bad('Not found.', 404);
+  assertMarket(req.user, h.market_id);
+  if (h.employee_id === req.user.id) throw new Bad("You can't approve your own hours.", 403);
+  if (h.status !== 'pending') throw new Bad('That entry was already decided.', 409);
+  await q('UPDATE board_hours SET status=$2, decided_by=$3, decided_at=now(), decision_note=$4 WHERE id=$1', [id, decision, req.user.id, note]);
+  await audit(req.user.id, `board_hours.${decision}`, `board_hours:${id}`, { note });
   res.json({ ok: true });
 });
 
@@ -227,8 +249,9 @@ r.get('/people/:id', A.requirePerm('people.view', 'accounts.reset'), async (req,
             e.market_id, e.branch_id, e.department_id, e.manager_name, e.info_confirmed_at, e.shirt_size, e.must_change, e.locked_until,
             (e.pass_hash IS NOT NULL) AS has_account, (e.totp_enabled_at IS NOT NULL) AS mfa_enrolled,
             CASE WHEN $2 THEN e.phone END AS phone, CASE WHEN $2 THEN e.personal_email END AS personal_email,
-            CASE WHEN $2 THEN e.work_email END AS work_email
+            CASE WHEN $2 THEN e.work_email END AS work_email, e.executive, e.officer_title
        FROM employees e WHERE e.id=$1`, [e0.id, req.user.roles.includes('admin')]);
+  e.exec_by_title = A.EXEC_TITLE.test(e.officer_title || '');
   // Contact details are shown masked. The full value is one logged click away (POST /people/:id/contact).
   e.phone = pii.maskPhone(pii.decrypt(e.phone));
   e.personal_email = pii.maskEmail(pii.decrypt(e.personal_email));
@@ -236,7 +259,30 @@ r.get('/people/:id', A.requirePerm('people.view', 'accounts.reset'), async (req,
   const hours = await many(
     `SELECT h.id, h.date, h.minutes, h.status, h.source, COALESCE(o.title, h.org_name) AS what
        FROM hours h LEFT JOIN opportunities o ON o.id=h.opp_id WHERE h.employee_id=$1 ORDER BY h.date DESC LIMIT 100`, [e0.id]);
-  res.json({ person: e, hours });
+  const seats = await many(`SELECT id, org_name, title, is_current, start_date, end_date, status FROM board_seats WHERE employee_id=$1 ORDER BY is_current DESC, start_date DESC`, [e0.id]);
+  res.json({ person: e, hours, seats });
+});
+
+// A coordinator marks someone as a board member by adding the seat for them (approved right away).
+r.post('/people/:id/board-seats', A.requirePerm('hours.approve'), async (req, res) => {
+  const e = await employeeInScope(req.user, int(req.params.id, 'id', { min: 1 }));
+  const b = req.body || {};
+  const org = str(b.org_name, 'Organization', { max: 120 });
+  const title = str(b.title, 'Title', { max: 80 });
+  const start = isoDate(b.start_date, 'Start date');
+  const row = await one(`INSERT INTO board_seats (employee_id, org_name, title, is_current, start_date, description, cra_lmi, cra_finance, status, decided_by, decided_at, added_by)
+    VALUES ($1,$2,$3,true,$4,$5,$6,$7,'approved',$8,now(),$8) RETURNING id`,
+  [e.id, org, title, start, str(b.description, 'Description', { max: 1000, required: false }) || '', bool(b.cra_lmi), bool(b.cra_finance), req.user.id]);
+  await audit(req.user.id, 'board_seat.added_for', `board_seat:${row.id}`, { employee: e.id, org });
+  res.json({ ok: true, id: row.id });
+});
+r.post('/people/:id/board-seats/:sid/end', A.requirePerm('hours.approve'), async (req, res) => {
+  const e = await employeeInScope(req.user, int(req.params.id, 'id', { min: 1 }));
+  const sid = int(req.params.sid, 'seat', { min: 1 });
+  const u = await q(`UPDATE board_seats SET is_current=false, end_date=GREATEST(start_date, CURRENT_DATE), updated_at=now() WHERE id=$1 AND employee_id=$2 AND is_current`, [sid, e.id]);
+  if (!u.rowCount) throw new Bad('Not found.', 404);
+  await audit(req.user.id, 'board_seat.ended', `board_seat:${sid}`, { employee: e.id });
+  res.json({ ok: true });
 });
 
 r.patch('/people/:id', A.requirePerm('people.edit'), async (req, res) => {
@@ -249,6 +295,10 @@ r.patch('/people/:id', A.requirePerm('people.edit'), async (req, res) => {
   if (b.title !== undefined) set.title = str(b.title, 'Title', { max: 80, required: false });
   if (b.manager_name !== undefined) set.manager_name = str(b.manager_name, 'Manager', { max: 120, required: false }) || null;
   if (b.officer !== undefined) set.officer = bool(b.officer);
+  if (b.executive !== undefined) {
+    if (!isAdmin) throw new Bad('Only Administrators can mark someone as an executive.', 403);
+    set.executive = bool(b.executive);
+  }
   if (b.active !== undefined) set.active = bool(b.active);
   if (b.branch_id !== undefined) set.branch_id = b.branch_id ? int(b.branch_id, 'Branch', { min: 1 }) : null;
   if (b.department_id !== undefined) set.department_id = b.department_id ? int(b.department_id, 'Department', { min: 1 }) : null;
@@ -421,8 +471,12 @@ r.get('/summary', async (req, res) => {
   const m = A.marketScope(req.user);
   const out = {};
   if (A.can(req.user, 'hours.approve')) {
-    out.hours = (await one(`SELECT count(*)::int AS n FROM hours h JOIN employees e ON e.id=h.employee_id WHERE h.status='pending' AND ($1::int IS NULL OR e.market_id=$1)`, [m])).n;
+    out.hours = (await one(`SELECT (SELECT count(*) FROM hours h JOIN employees e ON e.id=h.employee_id WHERE h.status='pending' AND ($1::int IS NULL OR e.market_id=$1))::int
+        + (SELECT count(*) FROM board_hours h JOIN employees e ON e.id=h.employee_id WHERE h.status='pending' AND ($1::int IS NULL OR e.market_id=$1))::int AS n`, [m])).n;
     out.seats = (await one(`SELECT count(*)::int AS n FROM board_seats bs JOIN employees e ON e.id=bs.employee_id WHERE bs.status='pending' AND ($1::int IS NULL OR e.market_id=$1)`, [m])).n;
+  }
+  if (A.can(req.user, 'people.view')) {
+    out.terms = (await require('../terms').declined(m)).length;
   }
   if (A.can(req.user, 'people.edit')) {
     out.profiles = (await one(`SELECT count(*)::int AS n FROM profile_requests r JOIN employees e ON e.id=r.employee_id WHERE r.status='pending' AND ($1::int IS NULL OR e.market_id=$1)`, [m])).n;
@@ -679,6 +733,137 @@ r.post('/contacts/export', A.requirePerm('contacts.export'), async (req, res) =>
   res.type('text/csv').attachment(`contact-list-${today()}.csv`);
   res.send(toCsv(['Employee #', 'First', 'Last', 'Market', 'Branch', 'Department',
     ...(which !== 'phone' ? ['Work email', 'Personal email'] : []), ...(which !== 'work_email' ? ['Mobile', 'OK to text'] : [])], out));
+});
+
+// ================= Terms and disclosures =================
+const Terms = require('../terms');
+r.get('/terms/declined', A.requirePerm('people.view'), async (req, res) => {
+  res.json({ rows: await Terms.declined(A.marketScope(req.user)) });
+});
+// After reaching out: takes the person off the list. They still have to sign in and agree to use the app.
+r.post('/terms/declined/:id/followed-up', A.requirePerm('people.view'), async (req, res) => {
+  const e = await employeeInScope(req.user, int(req.params.id, 'id', { min: 1 }));
+  await q('UPDATE employees SET terms_followup_at=now(), terms_followup_by=$2 WHERE id=$1', [e.id, req.user.id]);
+  await audit(req.user.id, 'terms.followed_up', `employee:${e.id}`, { note: str(req.body?.note, 'Note', { max: 300, required: false }) || null });
+  res.json({ ok: true });
+});
+r.get('/terms', A.requirePerm('settings.edit'), async (req, res) => {
+  const c = await Terms.current();
+  const counts = await one(`SELECT count(*) FILTER (WHERE active AND terms_version >= $1)::int AS accepted,
+      count(*) FILTER (WHERE active AND terms_declined_at IS NOT NULL AND terms_version < $1)::int AS declined,
+      count(*) FILTER (WHERE active AND pass_hash IS NOT NULL)::int AS with_signin FROM employees`, [c.version]);
+  res.json({ ...c, isDefault: c.text === Terms.DEFAULT_TEXT, counts });
+});
+// Publishing a new version asks everyone to accept again at their next sign-in.
+r.put('/terms', A.requirePerm('settings.edit'), async (req, res) => {
+  const text = str(req.body?.text, 'Terms', { max: 20000 });
+  if (text.length < 200) throw new Bad('The terms look too short.');
+  const c = await Terms.current();
+  const version = c.version + 1;
+  await smsSet('terms_text', text); await smsSet('terms_version', version); await smsSet('terms_updated_on', today());
+  await audit(req.user.id, 'terms.published', 'settings', { version });
+  res.json({ ok: true, version });
+});
+
+// ================= App notifications (push) =================
+const Push = require('../push');
+const pushPerm = A.requirePerm('settings.edit');
+r.get('/push', pushPerm, async (req, res) => {
+  const [stats, campaigns, log] = await Promise.all([
+    one(`SELECT count(DISTINCT s.employee_id)::int AS people, count(*)::int AS devices,
+        (SELECT count(*)::int FROM employees WHERE active) AS employees
+        FROM push_subscriptions s JOIN employees e ON e.id=s.employee_id WHERE e.active`),
+    many(`SELECT c.*, m.name AS market FROM push_campaigns c LEFT JOIN markets m ON m.id=c.market_id
+           WHERE c.status IN ('scheduled','paused') OR c.created_at > now() - interval '90 days' ORDER BY c.status='scheduled' DESC, c.next_at NULLS LAST, c.id DESC LIMIT 50`),
+    many(`SELECT kind, title, people, devices, delivered, at FROM push_log ORDER BY id DESC LIMIT 50`)]);
+  res.json({ settings: await Push.settings(), stats, campaigns, log });
+});
+r.put('/push/settings', pushPerm, async (req, res) => {
+  const hours = int(req.body?.push_reminder_hours, 'Hours before', { min: 1, max: 72 });
+  await smsSet('push_reminder_hours', hours); await smsSet('push_shift_reminders', bool(req.body?.push_shift_reminders));
+  await audit(req.user.id, 'push.settings', 'settings', { hours, reminders: bool(req.body?.push_shift_reminders) });
+  res.json({ ok: true });
+});
+function campaignInput(b) {
+  const nextAt = b.send_now ? new Date() : new Date(str(b.next_at, 'Send on', { max: 40 }));
+  if (Number.isNaN(nextAt.getTime())) throw new Bad('Pick a date and time to send.');
+  return {
+    title: str(b.title, 'Title', { max: 60 }), body: str(b.body, 'Message', { max: 200 }),
+    url: Push.cleanUrl(b.url || '/#/'), market_id: b.market_id ? int(b.market_id, 'Market', { min: 1 }) : null,
+    next_at: nextAt, repeat: oneOf(b.repeat || 'none', 'Repeat', ['none', 'weekly', 'monthly'])
+  };
+}
+r.post('/push/campaigns', pushPerm, async (req, res) => {
+  const c = campaignInput(req.body || {});
+  const row = await one(`INSERT INTO push_campaigns (title, body, url, market_id, next_at, repeat, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
+    [c.title, c.body, c.url, c.market_id, c.next_at, c.repeat, req.user.id]);
+  await audit(req.user.id, 'push.scheduled', `push_campaign:${row.id}`, { title: c.title, repeat: c.repeat });
+  if (req.body?.send_now) await Push.dueCampaigns();
+  res.json({ ok: true, id: row.id });
+});
+r.post('/push/campaigns/:id/:action', pushPerm, async (req, res) => {
+  const id = int(req.params.id, 'id', { min: 1 });
+  const action = oneOf(req.params.action, 'Action', ['pause', 'resume', 'cancel', 'test']);
+  const c = await one('SELECT * FROM push_campaigns WHERE id=$1', [id]);
+  if (!c) throw new Bad('Not found.', 404);
+  if (action === 'test') return res.json({ ok: true, ...(await Push.sendCampaign(c, { test: true, toIds: [req.user.id] })) });
+  const status = { pause: 'paused', resume: 'scheduled', cancel: 'cancelled' }[action];
+  await q('UPDATE push_campaigns SET status=$2 WHERE id=$1', [id, status]);
+  await audit(req.user.id, `push.${action}`, `push_campaign:${id}`);
+  res.json({ ok: true });
+});
+
+// ================= Day-of event updates =================
+// On the day of an event, its organizer (whoever runs its kiosk or roster, or created it) can text and notify
+// everyone signed up, any time of day: "Parking moved to lot C." This is the only send allowed outside 8-5.
+r.get('/opps/:id/day-of', A.requirePerm('kiosk.run', 'rosters.view'), async (req, res) => {
+  const id = int(req.params.id, 'id', { min: 1 });
+  const o = await one('SELECT id, title, market_id FROM opportunities WHERE id=$1', [id]);
+  if (!o) throw new Bad('Not found.', 404);
+  assertMarket(req.user, o.market_id);
+  const SW = require('../sendwindow');
+  const d = SW.central(new Date()).date;
+  const shifts = await many(`SELECT id, to_char(start_time,'HH24:MI') AS start, label FROM shifts WHERE opp_id=$1 AND date=$2::date ORDER BY start_time`, [id, d]);
+  const people = (await one(`SELECT count(DISTINCT su.employee_id)::int AS n FROM signups su JOIN shifts s ON s.id=su.shift_id WHERE s.opp_id=$1 AND s.date=$2::date`, [id, d])).n;
+  const sent = await many(`SELECT b.created_at, b.body, b.total, e.first_name||' '||e.last_name AS sender FROM sms_broadcasts b LEFT JOIN employees e ON e.id=b.created_by
+      WHERE b.audience->>'type'='opp' AND (b.audience->>'opp_id')::int=$1 AND b.urgent AND b.created_at > now() - interval '2 days' ORDER BY b.id DESC`, [id]);
+  res.json({ title: o.title, today: d, eventDay: shifts.length > 0, shifts, people, sent });
+});
+r.post('/opps/:id/day-of', A.requirePerm('kiosk.run', 'rosters.view'), async (req, res) => {
+  const id = int(req.params.id, 'id', { min: 1 });
+  const text = str(req.body?.message, 'Message', { max: 300 });
+  const o = await one('SELECT id, title, market_id FROM opportunities WHERE id=$1', [id]);
+  if (!o) throw new Bad('Not found.', 404);
+  assertMarket(req.user, o.market_id);
+  const SW = require('../sendwindow');
+  const d = SW.central(new Date()).date;
+  const today = await many('SELECT id FROM shifts WHERE opp_id=$1 AND date=$2::date', [id, d]);
+  if (!today.length) throw new Bad('Day-of updates can only be sent on the day of the event.');
+  const shiftId = req.body?.shift_id ? int(req.body.shift_id, 'Shift', { min: 1 }) : null;
+  if (shiftId && !today.some(x => x.id === shiftId)) throw new Bad("That shift isn't today.");
+  const sms = require('../sms');
+  const tx1 = await sms.broadcast({ type: 'opp', opp_id: id, shift_id: shiftId }, `${o.title}: ${text}`, { urgent: true, createdBy: req.user.id, label: `Day-of update: ${o.title}` });
+  const ids = (await many(`SELECT DISTINCT su.employee_id AS id FROM signups su JOIN shifts s ON s.id=su.shift_id WHERE s.opp_id=$1 AND s.date=$2::date AND ($3::int IS NULL OR s.id=$3)`, [id, d, shiftId])).map(x => x.id);
+  const push = await require('../push').sendTo(ids, { title: 'Update: ' + o.title, body: text, url: `/#/opp/${id}`, tag: 'dayof-' + id });
+  await q(`INSERT INTO push_log (kind, title, people, devices, delivered) VALUES ('day_of',$1,$2,$3,$4)`, [o.title, push.people, push.devices, push.delivered]);
+  await audit(req.user.id, 'event.day_of_update', `opp:${id}`, { people: ids.length, texts: tx1.results, push: push.delivered });
+  res.json({ ok: true, people: ids.length, texts: tx1.results, push });
+});
+
+// ================= When messages may go out =================
+r.get('/send-window', A.requirePerm('settings.edit'), async (req, res) => {
+  const SW = require('../sendwindow');
+  const y = Number(today().slice(0, 4));
+  const extra = await setting('send_closed_dates', []);
+  res.json({ holidays: [...SW.fedHolidays(y), ...SW.fedHolidays(y + 1)].filter(h => h.date >= today()), extra: Array.isArray(extra) ? extra : [], openNow: SW.isOpen(), nextOpen: SW.nextOpen() });
+});
+r.put('/send-window', A.requirePerm('settings.edit'), async (req, res) => {
+  const list = (Array.isArray(req.body?.extra) ? req.body.extra : []).map(x => isoDate(x, 'Date'));
+  const uniq = [...new Set(list)].sort().slice(0, 60);
+  await smsSet('send_closed_dates', uniq);
+  require('../sendwindow').setExtra(uniq);
+  await audit(req.user.id, 'send_window.updated', 'settings', { extra: uniq });
+  res.json({ ok: true, extra: uniq });
 });
 
 // ================= Kiosk =================

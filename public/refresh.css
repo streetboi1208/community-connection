@@ -279,3 +279,58 @@
 .tsteps{margin:4px 0;padding-left:20px;display:flex;flex-direction:column;gap:4px}
 .tscodes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:8px 0}
 .tscodes .pw{text-align:center;font-size:1.05rem;letter-spacing:.06em}
+
+/* ---- Dec 13 2026: photo proof, board hours, market view, gallery, terms, notifications ---- */
+.xseg a{min-height:44px;border-radius:9px;display:flex;align-items:center;justify-content:center;font-weight:600;font-size:.9rem;color:var(--fg);text-decoration:none}
+.xseg a[aria-selected="true"]{background:#fff;color:var(--navy);box-shadow:0 1px 2px rgba(0,0,0,.12)}
+.xseg{margin-bottom:12px}
+.xtwin .xval{color:#fff;font-weight:600;margin-top:2px}
+.xmk{display:flex;flex-direction:column;gap:14px}
+.xmkrow .xmkhd{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.xmkrow .xmkhd b{color:var(--navy)}
+.xmkrow.me .xmkhd > b:first-child::after{content:" (yours)";font-weight:500;color:var(--xmut);font-size:.85em}
+.xmkbar{height:10px;border-radius:99px;background:var(--xsoft);overflow:hidden;margin:6px 0 4px}
+.xmkbar i{display:block;height:100%;background:var(--navy);border-radius:99px}
+.xmkrow.tot{border-top:1px solid var(--xline);padding-top:12px}
+.xboardrow small{display:block;color:var(--xmut);font-size:.82rem}
+.hphotos{border:1px solid var(--xline);border-radius:12px;padding:12px 14px;margin:0;display:flex;flex-direction:column;gap:10px}
+.hphotos legend{font-weight:700;padding:0 6px;color:var(--navy)}
+.hphotos .req{background:var(--red);color:#fff;font-size:.7rem;font-weight:700;border-radius:99px;padding:2px 8px;margin-left:6px;vertical-align:middle}
+.hpgrid{display:flex;flex-wrap:wrap;gap:8px}
+.hpgrid:empty{display:none}
+.hp{position:relative;width:96px;height:96px;border-radius:10px;overflow:hidden;background:var(--xsoft);display:block}
+.hp img{width:100%;height:100%;object-fit:cover;display:block}
+.hp .iconbtn{position:absolute;top:4px;right:4px;background:rgba(255,255,255,.92);width:30px;height:30px;min-height:0;border-radius:99px;padding:4px}
+.hpadd{align-self:flex-start;cursor:pointer}
+.hpadd svg{width:18px;height:18px;margin-right:6px}
+.bpick{border:0;padding:0;margin:0;display:flex;flex-direction:column;gap:8px}
+.bopt{display:flex;gap:12px;align-items:center;border:1px solid var(--xline);border-radius:12px;padding:12px 14px;cursor:pointer;min-height:56px}
+.bopt:has(input:checked){border-color:var(--navy);box-shadow:inset 0 0 0 1px var(--navy)}
+.bopt input{width:20px;height:20px;accent-color:var(--red);flex:none}
+.bopt span{display:flex;flex-direction:column}
+.bopt small{color:var(--xmut)}
+.terms{display:flex;flex-direction:column;gap:14px}
+.terms .tlogo{height:34px;width:auto;align-self:flex-start}
+.terms .tbody{max-height:46vh;overflow:auto;border:1px solid var(--xline);border-radius:12px;padding:4px 16px;background:#fafafa;font-size:.92rem;line-height:1.5}
+.terms .tchk{align-items:flex-start}
+.galgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:12px;margin-top:12px}
+.galbum{display:flex;flex-direction:column;background:#fff;border:1px solid var(--xline);border-radius:14px;overflow:hidden;text-decoration:none;color:var(--fg)}
+.galbum img{width:100%;aspect-ratio:4/3;object-fit:cover;display:block;background:var(--xsoft)}
+.galbum span{padding:10px 12px;display:flex;flex-direction:column;gap:2px}
+.galbum b{color:var(--navy);font-size:.95rem;line-height:1.25}
+.galbum small{color:var(--xmut);font-size:.8rem}
+.galthumbs{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:6px}
+.galthumbs button{border:0;padding:0;background:var(--xsoft);border-radius:8px;overflow:hidden;cursor:pointer;aspect-ratio:1}
+.galthumbs img{width:100%;height:100%;object-fit:cover;display:block}
+.gallight{background:rgba(10,14,30,.92)}
+.gallight .glbox{display:flex;flex-direction:column;gap:10px;align-items:center;max-width:min(96vw,1100px);width:100%}
+.gallight .glbox img{max-width:100%;max-height:78vh;border-radius:8px;object-fit:contain}
+.gallight .glbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:center;color:#fff}
+.gallight .glbar .btn.ghost{background:#fff}
+.gallight .glbar .iconbtn{background:#fff;border-radius:99px}
+.hol{columns:2;margin:6px 0;padding-left:18px;font-size:.88rem}
+.dayof{border:2px solid var(--red)}
+.dayof h2{display:flex;align-items:center;gap:8px;color:var(--red)}
+.dayof h2 svg{width:20px;height:20px}
+@media (max-width:560px){.hol{columns:1}}
+.hphotos [hidden],.terms [hidden],#prf [hidden]{display:none!important}

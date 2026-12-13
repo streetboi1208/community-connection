@@ -10,6 +10,8 @@ const sms = require('../sms');
 const pii = require('../pii');
 const P = require('../puzzles');
 const C = require('../content');
+const Terms = require('../terms');
+const Push = require('../push');
 const r = express.Router();
 const SIZES = ['XS', 'S', 'M', 'L', 'XL', '2XL', '3XL'];
 
@@ -43,7 +45,9 @@ r.get('/me', async (req, res) => {
   p.mfa = req.user.heldRoles.length ? { pending: req.user.mfaPending, heldRoles: req.user.heldRoles } : null;
   // Chat helper: null (hidden) until the API key is set and an admin has it switched on.
   const assistant = p.must_change ? null : await require('../assistant').publicStatus();
-  res.json({ user: p, perms, hub: hub && !req.user.mfaPending, checkin: await checkinState(req.user.id), assistant });
+  // Terms and disclosures still to accept (null when done). The password change comes first.
+  const terms = p.must_change ? null : await Terms.stateFor(req.user.id);
+  res.json({ user: p, perms, hub: hub && !req.user.mfaPending, checkin: await checkinState(req.user.id), assistant, terms });
 });
 
 // Once or twice a year, employees confirm their work details or ask for a change.
@@ -78,6 +82,80 @@ r.post('/me/password', async (req, res) => {
 });
 
 r.use(A.requireUser);
+
+// ---------- terms and disclosures ----------
+r.get('/terms', async (req, res) => {
+  const c = await Terms.current();
+  const e = await one('SELECT terms_version, terms_accepted_at FROM employees WHERE id=$1', [req.user.id]);
+  res.json({ ...c, acceptedVersion: e.terms_version, acceptedAt: e.terms_accepted_at });
+});
+// Accepting means agreeing to the terms AND to texts, with a mobile number to text.
+r.post('/terms/accept', async (req, res) => {
+  const b = req.body || {};
+  const c = await Terms.current();
+  if (int(b.version, 'Version', { min: 1 }) !== c.version) throw new Bad('The terms were just updated. Please read the new version.', 409);
+  if (!bool(b.agree)) throw new Bad('Check the box to agree to the terms and disclosures.');
+  if (!bool(b.texts)) throw new Bad('Check the box to agree to text messages. If you would rather not, choose "I don\'t agree" and an administrator will reach out.');
+  const cur = await one('SELECT phone, text_consent_at FROM employees WHERE id=$1', [req.user.id]);
+  const raw = b.phone !== undefined && String(b.phone).trim() ? str(b.phone, 'Mobile number', { max: 20 }) : pii.decrypt(cur.phone);
+  const e164 = sms.toE164(raw || '');
+  if (!e164) throw new Bad('Enter your 10-digit mobile number for texts.');
+  const changed = pii.normPhone(raw) !== pii.normPhone(pii.decrypt(cur.phone) || '');
+  await q('UPDATE employees SET phone=$2, phone_hash=$3, text_consent_at=$4, updated_at=now() WHERE id=$1',
+    [req.user.id, pii.encrypt(raw), pii.phoneHash(raw), (!changed && cur.text_consent_at) || new Date()]);
+  await sms.recordOptIn(e164, 'app');
+  await audit(req.user.id, 'texts.consented', `employee:${req.user.id}`, { via: 'terms', version: c.version, phone: sms.last4(e164) });
+  await Terms.record(req.user.id, c.version, true, true);
+  res.json({ ok: true });
+});
+// Declining signs the person out and puts them on the admins' follow-up list.
+r.post('/terms/decline', async (req, res) => {
+  const c = await Terms.current();
+  await Terms.record(req.user.id, c.version, false, false);
+  await A.destroySession(req, res);
+  res.json({ ok: true });
+});
+
+// ---------- app notifications (push) ----------
+r.get('/push', async (req, res) => {
+  const k = await Push.vapid();
+  const n = await one('SELECT count(*)::int AS n FROM push_subscriptions WHERE employee_id=$1', [req.user.id]);
+  res.json({ publicKey: k.publicKey, devices: n.n });
+});
+r.post('/push/subscribe', async (req, res) => {
+  const s = req.body?.subscription || {};
+  const endpoint = str(s.endpoint, 'Endpoint', { max: 1000 });
+  if (!/^https:\/\//.test(endpoint)) throw new Bad('That device could not be registered.');
+  const p256dh = str(s.keys?.p256dh, 'Key', { max: 200 }), auth = str(s.keys?.auth, 'Key', { max: 100 });
+  const device = str(req.body?.device, 'Device', { max: 80, required: false }) || null;
+  await q(`INSERT INTO push_subscriptions (employee_id, endpoint, p256dh, auth, device) VALUES ($1,$2,$3,$4,$5)
+           ON CONFLICT (endpoint) DO UPDATE SET employee_id=EXCLUDED.employee_id, p256dh=EXCLUDED.p256dh, auth=EXCLUDED.auth, device=EXCLUDED.device`,
+  [req.user.id, endpoint, p256dh, auth, device]);
+  await audit(req.user.id, 'push.on', `employee:${req.user.id}`, { device });
+  res.json({ ok: true });
+});
+r.post('/push/unsubscribe', async (req, res) => {
+  const endpoint = str(req.body?.endpoint, 'Endpoint', { max: 1000, required: false });
+  if (endpoint) await q('DELETE FROM push_subscriptions WHERE employee_id=$1 AND endpoint=$2', [req.user.id, endpoint]);
+  else await q('DELETE FROM push_subscriptions WHERE employee_id=$1', [req.user.id]);
+  await audit(req.user.id, 'push.off', `employee:${req.user.id}`);
+  res.json({ ok: true });
+});
+r.post('/push/test', async (req, res) => {
+  const out = await Push.sendTo([req.user.id], { title: 'Community Connection', body: 'Notifications are on. We\'ll remind you before your shifts.', url: '/#/' });
+  res.json({ ok: true, ...out });
+});
+
+// ---------- photo gallery ----------
+// Live for everyone signed in: the 2026 albums built into the app plus albums published under Event photos.
+r.get('/gallery', async (req, res) => {
+  res.json({ albums: await require('../gallery').albums(), market: req.user.market });
+});
+r.get('/gallery/:id', async (req, res) => {
+  const a = await require('../gallery').album(req.params.id);
+  if (!a) throw new Bad('Album not found.', 404);
+  res.json({ album: a });
+});
 
 // Event photos (published albums) and profile photos, for signed-in people only. Never public static files.
 r.get('/photos/:id', async (req, res) => {
@@ -116,28 +194,35 @@ r.patch('/me', async (req, res) => {
   // Phone numbers are stored encrypted, so compare and validate the plain numbers.
   const curPhone = pii.decrypt(cur.phone);
   const finalPhone = b.phone !== undefined ? (str(b.phone, 'Phone', { max: 20, required: false })) : curPhone;
-  if (b.text_consent !== undefined) {
-    if (bool(b.text_consent) && !finalPhone) throw new Bad('Add a mobile number before turning on texts.');
-    if (bool(b.text_consent) && !sms.toE164(finalPhone)) throw new Bad('Texts need a 10-digit US mobile number.');
-    const phoneChanged = b.phone !== undefined && pii.normPhone(finalPhone) !== pii.normPhone(curPhone);
-    // Consent belongs to a number: a new number gets a fresh consent time.
-    set.text_consent_at = bool(b.text_consent) ? ((!phoneChanged && cur.text_consent_at) || new Date()) : null;
+  // Everyone is texted automatically (Eddie, Dec 13 2026); the switch on the profile is an opt-out.
+  // A number on the STOP list stays off until the person turns texts back on themselves.
+  const finalE164 = finalPhone ? sms.toE164(finalPhone) : null;
+  const phoneChanged = b.phone !== undefined && pii.normPhone(finalPhone || '') !== pii.normPhone(curPhone || '');
+  let textsOn = null; // null = no change asked
+  if (b.text_consent !== undefined) textsOn = bool(b.text_consent);
+  if (textsOn && !finalPhone) throw new Bad('Add a mobile number to get texts.');
+  if (textsOn && !finalE164) throw new Bad('Texts need a 10-digit US mobile number.');
+  if (finalE164 && textsOn !== false) {
+    const stopped = await sms.optedOut(finalE164);
+    if (textsOn === true || (!stopped && (phoneChanged || !cur.text_consent_at))) {
+      // Turned on, or a number that hasn't opted out: texts are on. A new number gets a fresh consent time.
+      set.text_consent_at = (!phoneChanged && cur.text_consent_at) || new Date();
+    } else if (stopped) set.text_consent_at = null;
   }
+  if (textsOn === false) set.text_consent_at = null;
   const keys = Object.keys(set); // fixed whitelist above, never user-supplied column names
   if (keys.length) {
     await q(`UPDATE employees SET ${keys.map((k, i) => `${k}=$${i + 2}`).join(', ')}, updated_at=now() WHERE id=$1`,
       [req.user.id, ...keys.map(k => set[k])]);
   }
-  const consentNow = 'text_consent_at' in set ? set.text_consent_at : cur.text_consent_at;
   if ('text_consent_at' in set && (!!set.text_consent_at !== !!cur.text_consent_at || (set.text_consent_at && set.text_consent_at !== cur.text_consent_at))) {
     await audit(req.user.id, set.text_consent_at ? 'texts.consented' : 'texts.stopped', `employee:${req.user.id}`,
-      { via: 'app', phone: sms.last4(sms.toE164(finalPhone) || finalPhone) });
+      { via: textsOn === null ? 'auto_opt_in' : 'app', phone: sms.last4(finalE164 || finalPhone || curPhone || '') });
   }
-  // Turning texts on in the app is a new opt-in, so clear an earlier STOP for that number.
-  if (consentNow && b.text_consent !== undefined && bool(b.text_consent)) {
-    const e164 = sms.toE164(finalPhone);
-    if (e164) await sms.recordOptIn(e164, 'app');
-  }
+  // Opting out in the app puts the number on the STOP list; turning texts back on takes it off.
+  const offNum = finalE164 || sms.toE164(curPhone || '');
+  if (textsOn === false && offNum) await sms.recordOptOut(offNum, 'app');
+  if (textsOn === true && finalE164) await sms.recordOptIn(finalE164, 'app');
   res.json({ ok: true });
 });
 
@@ -203,12 +288,26 @@ r.get('/home', async (req, res) => {
     `SELECT o.id, o.title, o.location, s.date, s.start_time, s.end_time, n.name AS nonprofit
        FROM signups su JOIN shifts s ON s.id=su.shift_id JOIN opportunities o ON o.id=s.opp_id LEFT JOIN nonprofits n ON n.id=o.nonprofit_id
       WHERE su.employee_id=$1 AND s.date >= $2::date AND o.status='published' ORDER BY s.date, s.start_time LIMIT 1`, [req.user.id, today()]);
-  const pending = await one(`SELECT count(*)::int AS n FROM hours WHERE employee_id=$1 AND status='pending'`, [req.user.id]);
+  const pending = await one(`SELECT (SELECT count(*) FROM hours WHERE employee_id=$1 AND status='pending')::int
+      + (SELECT count(*) FROM board_hours WHERE employee_id=$1 AND status='pending')::int AS n`, [req.user.id]);
+  // Every employee sees their market and all of CNB. Executives also get each market broken out.
+  const byMarket = await many(
+    `SELECT m.id, m.name, COALESCE(sum(h.minutes),0)::int AS min, COALESCE(sum(h.minutes) FILTER (WHERE h.otype='community'),0)::int AS comm,
+            count(DISTINCT h.employee_id)::int AS people
+       FROM markets m LEFT JOIN employees e ON e.market_id=m.id
+       LEFT JOIN hours h ON h.employee_id=e.id AND h.status='approved' AND h.date >= $1::date
+      GROUP BY m.id, m.name ORDER BY m.id`, [`${year}-01-01`]);
+  const cnbMin = byMarket.reduce((a, x) => a + x.min, 0), cnbComm = byMarket.reduce((a, x) => a + x.comm, 0);
+  const cnbPeople = (await one(`SELECT count(DISTINCT employee_id)::int AS n FROM hours WHERE status='approved' AND date >= $1::date`, [`${year}-01-01`])).n;
+  const exec = await A.isExecutive(req.user);
   const P = require('../points');
   const myPoints = (P.totals(await P.ledger({ employeeIds: [req.user.id], from: `${year}-01-01`, to: `${year}-12-31` }))[req.user.id] || { points: 0 }).points;
   res.json({ myPoints,
     year, myHours: mine.min / 60, market: req.user.market,
     marketHours: mk.min / 60, marketImpact: Math.round((mk.comm / 60) * rate), impactRate: rate,
+    cnbHours: cnbMin / 60, cnbImpact: Math.round((cnbComm / 60) * rate), cnbPeople,
+    markets: exec ? byMarket.map(x => ({ name: x.name, hours: x.min / 60, impact: Math.round((x.comm / 60) * rate), people: x.people })) : null,
+    boards: (await one(`SELECT count(*)::int AS n FROM board_seats WHERE employee_id=$1 AND status='approved' AND is_current`, [req.user.id])).n,
     next, pendingHours: pending.n,
     // Culture Committee members see their next standing meeting on Home (null for everyone else).
     committeeMeeting: await require('./committee').nextFor(req.user)
@@ -343,9 +442,14 @@ r.get('/activity', async (req, res) => {
        FROM signups su JOIN shifts s ON s.id=su.shift_id JOIN opportunities o ON o.id=s.opp_id LEFT JOIN nonprofits n ON n.id=o.nonprofit_id
       WHERE su.employee_id=$1 AND s.date >= $2::date ORDER BY s.date, s.start_time`, [req.user.id, today()]);
   const hours = await many(
-    `SELECT h.id, h.date, h.minutes, h.source, h.status, h.otype, h.decision_note, COALESCE(o.title, h.org_name) AS what, h.details
-       FROM hours h LEFT JOIN opportunities o ON o.id=h.opp_id
-      WHERE h.employee_id=$1 ORDER BY h.date DESC, h.id DESC LIMIT 200`, [req.user.id]);
+    `SELECT * FROM (
+       SELECT h.id, h.date, h.minutes, h.source, h.status, h.otype, h.decision_note, COALESCE(o.title, h.org_name) AS what, h.details,
+              (SELECT count(*)::int FROM hours_photos hp WHERE hp.hours_id=h.id) AS photos, false AS board
+         FROM hours h LEFT JOIN opportunities o ON o.id=h.opp_id WHERE h.employee_id=$1
+       UNION ALL
+       SELECT b.id, b.date, b.minutes, b.source, b.status, 'board', b.decision_note, COALESCE(b.org_name, 'Board service'), b.details, 0, true
+         FROM board_hours b WHERE b.employee_id=$1) x
+      ORDER BY date DESC, id DESC LIMIT 200`, [req.user.id]);
   const waiting = await many(
     `SELECT w.id AS wait_id, o.id AS opp_id, o.title, o.location, s.date, to_char(s.start_time,'HH24:MI') AS start, to_char(s.end_time,'HH24:MI') AS "end",
             (SELECT count(*)::int FROM waitlist w2 WHERE w2.shift_id=w.shift_id AND w2.created_at <= w.created_at) AS place
@@ -366,6 +470,22 @@ r.get('/points', async (req, res) => {
 });
 
 // Employee logs volunteering done outside the app (goes to approvals).
+// At least one photo of the employee at the event is required (Eddie, Dec 13 2026). Board service is logged
+// separately (POST /board-hours) and needs no photo.
+const JPEG = buf => buf.length > 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff;
+const MAX_HOUR_PHOTOS = 4;
+function hourPhotos(list, reason) {
+  const arr = Array.isArray(list) ? list : [];
+  if (!arr.length && !reason) throw new Bad('Add at least one photo of you at the event, or tell us why there is no photo.');
+  if (arr.length > MAX_HOUR_PHOTOS) throw new Bad(`Add up to ${MAX_HOUR_PHOTOS} photos.`);
+  return arr.map((p, i) => {
+    const full = Buffer.from(String(p?.full || ''), 'base64');
+    const thumb = Buffer.from(String(p?.thumb || ''), 'base64');
+    if (!JPEG(full) || !JPEG(thumb)) throw new Bad(`Photo ${i + 1} could not be read. Try a different photo.`);
+    if (full.length > 1500 * 1024 || thumb.length > 250 * 1024) throw new Bad(`Photo ${i + 1} is too large.`);
+    return { full, thumb };
+  });
+}
 r.post('/hours', async (req, res) => {
   const b = req.body || {};
   const date = isoDate(b.date, 'Date');
@@ -376,11 +496,58 @@ r.post('/hours', async (req, res) => {
   const org = str(b.org_name, 'Organization', { max: 120 });
   const details = str(b.details, 'What you did', { max: 1000 });
   const otype = oneOf(b.otype || 'community', 'Type', ['community', 'bank']);
-  const h = await one(
-    `INSERT INTO hours (employee_id, source, date, minutes, otype, org_name, details, status, created_by, cra_lmi, cra_finance)
-     VALUES ($1,'self',$2,$3,$4,$5,$6,'pending',$1,$7,$8) RETURNING id`, [req.user.id, date, minutes, otype, org, details, bool(b.cra_lmi), bool(b.cra_finance)]);
-  await audit(req.user.id, 'hours.self_logged', `hours:${h.id}`, { minutes, date });
+  // No photo is allowed only with a reason (at least a few words).
+  const reason = str(b.no_photo_reason, 'Why there is no photo', { max: 500, required: false }) || null;
+  if (reason && reason.length < 10) throw new Bad('Tell us a bit more about why there is no photo.');
+  const photos = hourPhotos(b.photos, reason);
+  const h = await tx(async c => {
+    const row = (await c.query(
+      `INSERT INTO hours (employee_id, source, date, minutes, otype, org_name, details, status, created_by, cra_lmi, cra_finance, no_photo_reason)
+       VALUES ($1,'self',$2,$3,$4,$5,$6,'pending',$1,$7,$8,$9) RETURNING id`, [req.user.id, date, minutes, otype, org, details, bool(b.cra_lmi), bool(b.cra_finance), photos.length ? null : reason])).rows[0];
+    for (const p of photos) {
+      await c.query('INSERT INTO hours_photos (hours_id, full_jpg, thumb_jpg, bytes) VALUES ($1,$2,$3,$4)', [row.id, p.full, p.thumb, p.full.length + p.thumb.length]);
+    }
+    return row;
+  });
+  await audit(req.user.id, 'hours.self_logged', `hours:${h.id}`, { minutes, date, photos: photos.length, no_photo: !photos.length });
   res.json({ ok: true, id: h.id });
+});
+// Proof photos: the employee who logged the hours, or someone who approves hours in that market.
+r.get('/hours/:id/photos/:pid', async (req, res) => {
+  const id = int(req.params.id, 'id', { min: 1 }), pid = int(req.params.pid, 'photo', { min: 1 });
+  const p = await one(`SELECT ${req.query.size === 't' ? 'hp.thumb_jpg' : 'hp.full_jpg'} AS img, h.employee_id, e.market_id
+      FROM hours_photos hp JOIN hours h ON h.id=hp.hours_id JOIN employees e ON e.id=h.employee_id WHERE hp.id=$2 AND hp.hours_id=$1`, [id, pid]);
+  const m = p ? A.marketScope(req.user) : null;
+  const ok = p && (p.employee_id === req.user.id || (A.can(req.user, 'hours.approve') && (!m || Number(m) === Number(p.market_id))));
+  if (!ok) return res.status(404).json({ error: 'Not found.' });
+  res.set('Cache-Control', 'private, max-age=86400').type('image/jpeg').send(p.img);
+});
+
+// ---------- board service ----------
+// A board member is anyone with an approved, current board seat (added on their profile and approved by a
+// coordinator, or added for them by a coordinator). They log board hours against that seat: no photo needed.
+r.get('/my-boards', async (req, res) => {
+  const seats = await many(`SELECT bs.id, bs.org_name, bs.title,
+      (SELECT to_char(max(date),'YYYY-MM-DD') FROM board_hours WHERE board_seat_id=bs.id) AS last_logged,
+      (SELECT round(COALESCE(sum(minutes),0)/60.0, 2)::float FROM board_hours WHERE board_seat_id=bs.id AND status='approved' AND date >= date_trunc('year', CURRENT_DATE)) AS hours_ytd
+    FROM board_seats bs WHERE bs.employee_id=$1 AND bs.status='approved' AND bs.is_current ORDER BY bs.org_name`, [req.user.id]);
+  res.json({ seats });
+});
+r.post('/board-hours', async (req, res) => {
+  const b = req.body || {};
+  const seatId = int(b.board_seat_id, 'Board', { min: 1 });
+  const seat = await one(`SELECT id, org_name, title FROM board_seats WHERE id=$1 AND employee_id=$2 AND status='approved' AND is_current`, [seatId, req.user.id]);
+  if (!seat) throw new Bad('Pick one of your approved boards.');
+  const date = isoDate(b.date, 'Date');
+  if (date > today()) throw new Bad("You can't log hours for a future date.");
+  if (date < yearAgo()) throw new Bad('You can log hours from the last 12 months. For anything older, ask a coordinator to add it.');
+  const minutes = Math.round(Number(b.hours) * 60);
+  if (!Number.isFinite(minutes) || minutes < 15 || minutes > 12 * 60) throw new Bad('Hours must be between 0.25 and 12.');
+  const details = str(b.details, 'What it was for', { max: 300, required: false }) || 'Board meeting';
+  const row = await one(`INSERT INTO board_hours (employee_id, board_seat_id, date, minutes, org_name, details, source, status, created_by)
+    VALUES ($1,$2,$3,$4,$5,$6,'self','pending',$1) RETURNING id`, [req.user.id, seat.id, date, minutes, seat.org_name, details]);
+  await audit(req.user.id, 'board_hours.logged', `board_hours:${row.id}`, { minutes, date, seat: seat.id });
+  res.json({ ok: true, id: row.id });
 });
 
 // ---------- games ----------
