@@ -350,7 +350,7 @@ test('points: work vs after hours, event caps, and the off-the-clock setting', a
   assert.equal(csvOut.status, 200, JSON.stringify(csvOut.data)); assert.match(String(csvOut.data), /eli Tester/i);
   // Off-the-clock setting changes points everywhere.
   await q(`INSERT INTO settings (key, value) VALUES ('points_social','"none"') ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value`);
-  assert.match((await a.get('/api/admin/points?year=2026')).data.rules[4][1], /No points/);
+  assert.match((await a.get('/api/admin/points?year=2026')).data.rules.find(r => /Off-the-clock/.test(r[0]))[1], /No points/);
   await q(`UPDATE settings SET value='"event"' WHERE key='points_social'`);
 
   // Remove a year: imported rows go, app-logged rows stay unless "all", Galaxy won't reload it.
@@ -380,11 +380,11 @@ test('history: a name shared with an old inactive record goes to the current emp
   assert.equal((await a.post('/api/admin/import/history', { file })).data.summary.errorCount, 1, 'two current people with one name still need an id');
 });
 
-test('board service: own hours, never volunteer hours, earns volunteer points unless turned off', async () => {
+test('board service: own hours, never volunteer hours, earns a flat 0.5 pt per hour unless turned off', async () => {
   const a = await new Client().login('ana.admin');
   const file = csvFile('b.csv', 'date,event,type,hours,first_name,last_name,start_time,end_time\n2025-06-05,Greenwood ISD Education Foundation- Flexible,board,2,eli,Tester,18:00,20:00\n');
   const pre = await a.post('/api/admin/import/history', { file });
-  assert.equal(pre.data.summary.boardRecords, 1); assert.equal(pre.data.summary.employeeRecords, 0); assert.equal(pre.data.summary.points.board.points, 2);
+  assert.equal(pre.data.summary.boardRecords, 1); assert.equal(pre.data.summary.employeeRecords, 0); assert.equal(pre.data.summary.points.board.points, 1, '2 board hours x 0.5');
   assert.equal(pre.data.summary.events, 0);
   const done = await a.post('/api/admin/import/history', { file, commit: true });
   assert.equal(done.data.result.boardHoursAdded, 1); assert.equal(done.data.result.hoursAdded, 0); assert.equal(done.data.result.eventsCreated, 0);
@@ -392,7 +392,7 @@ test('board service: own hours, never volunteer hours, earns volunteer points un
   assert.equal((await one(`SELECT count(*)::int n FROM hours WHERE employee_id=$1 AND date='2025-06-05'`, [eli.id])).n, 0);
   const e = await new Client().login('eli.emp');
   const mine = await e.get('/api/points?year=2025');
-  assert.equal(mine.data.boardPoints, 2); assert.equal(mine.data.boardHours, 2);
+  assert.equal(mine.data.boardPoints, 1); assert.equal(mine.data.boardHours, 2);
   await q(`UPDATE settings SET value='"none"' WHERE key='points_board'`);
   assert.equal((await e.get('/api/points?year=2025')).data.boardPoints, 0);
   await q(`UPDATE settings SET value='"volunteer"' WHERE key='points_board'`);

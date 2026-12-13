@@ -497,7 +497,7 @@ function historySummary(p, socialRate = Pts.RATE.evening, boardEarns = true) {
   for (const r of fresh) {
     if (r.guest) continue;
     const k = r.kind || (r.otype === 'bank' ? 'bank' : 'volunteer');
-    const pt = r.kind === 'board' ? Pts.board(r, boardEarns).points : r.kind ? Pts.event(r, socialRate).points : Pts.volunteer(r).points;
+    const pt = r.kind === 'board' ? Pts.board(r, boardEarns).points : r.kind ? Pts.event(r, socialRate).points : Pts.hoursLine({ ...r, source: 'admin' }).points;
     const x = points[k] || (points[k] = { rows: 0, hours: 0, points: 0, noTime: 0 });
     x.rows++; x.hours = Pts.round2(x.hours + r.minutes / 60); x.points = Pts.round2(x.points + pt);
     if ((!r.kind || r.kind === 'board') && !(r.start && r.end)) x.noTime++;
@@ -510,7 +510,7 @@ function historySummary(p, socialRate = Pts.RATE.evening, boardEarns = true) {
     notVolunteer: p.skipped.notVolunteer, zeroHours: p.skipped.zeroHours, formerEmployees: p.former.length, events: events.size,
     hoursByYear: byYear, errorCount: p.errors.length, errors: p.errors.slice(0, 200),
     sample: fresh.slice(0, 15).map(r => ({ line: r.line, date: r.date, who: r.who, org: r.org, event: r.event, hours: r.minutes / 60, type: r.kind || r.otype,
-      points: r.guest ? null : r.kind === 'board' ? Pts.board(r, boardEarns).points : r.kind ? Pts.event(r, socialRate).points : Pts.volunteer(r).points }))
+      points: r.guest ? null : r.kind === 'board' ? Pts.board(r, boardEarns).points : r.kind ? Pts.event(r, socialRate).points : Pts.hoursLine({ ...r, source: 'admin' }).points }))
   };
 }
 

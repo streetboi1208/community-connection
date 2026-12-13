@@ -2,14 +2,18 @@
 // Points: what each tracked hour earns (Eddie's rules, Nov 15 2026; same as the preview's "How you earn").
 //   Volunteer hour after work hours ........ 1 pt / hour
 //   Volunteer hour during work hours ....... 0.75 pt / hour   (work hours = Mon-Fri 8:00 AM - 5:00 PM)
+//     (the two rates above are for nonprofit opportunities posted in the app: kiosk check-in or added by an admin)
+//   Volunteering logged on your own ......... 0.5 pt / hour, any time of day (Eddie, Dec 13 2026)
+//   CNB event (internal volunteering) ...... 0.5 pt / hour, any time of day (Eddie, Dec 13 2026; never in impact $)
 //   Evening dinner or event ................ 0.5 pt / hour, up to 2 hours counted
 //   Luncheon ............................... 0.25 pt / hour, up to 2 hours counted
 //   Off-the-clock event .................... event rate (0.5, up to 2 hours) or none: admin setting
+//   Board service .......................... 0.5 pt / hour, any time of day (Eddie, Dec 13 2026) or none: admin setting
 // Points are worked out from the hours every time, so a fixed entry or a rule change shows up everywhere at once.
 // No tracked hours, no points. Rejected or pending hours earn nothing until approved.
 const { many, setting } = require('./db');
 
-const RATE = { after: 1, work: 0.75, evening: 0.5, luncheon: 0.25 };
+const RATE = { after: 1, work: 0.75, evening: 0.5, luncheon: 0.25, board: 0.5, self: 0.5, cnb: 0.5 };
 const EVENT_CAP_MIN = 120;
 const WORK_START = 8 * 60, WORK_END = 17 * 60;
 const KIND_LABEL = { evening: 'Evening dinner or event', luncheon: 'Luncheon', social: 'Off-the-clock event', board: 'Board service' };
@@ -39,6 +43,10 @@ function volunteer({ date, minutes, start, end }) {
   return { work: workMin, after: afterMin, points: round2(workMin / 60 * RATE.work + afterMin / 60 * RATE.after), when };
 }
 
+// Self-logged volunteering and CNB (internal) events earn a flat rate instead of the after/during split.
+function flatRate({ otype, source }) { return otype === 'bank' ? RATE.cnb : source === 'self' ? RATE.self : null; }
+function hoursLine(h) { const p = volunteer(h); const r = flatRate(h); return r == null ? p : { ...p, points: round2(h.minutes / 60 * r) }; }
+
 // One event attendance -> { counted, points, when }.
 function event({ minutes, kind }, socialRate) {
   const rate = kind === 'luncheon' ? RATE.luncheon : kind === 'social' ? socialRate : RATE.evening;
@@ -47,9 +55,9 @@ function event({ minutes, kind }, socialRate) {
 }
 
 async function socialRate() { return (await setting('points_social', 'event')) === 'none' ? 0 : RATE.evening; }
-// Board service earns volunteer points (work/after split) unless an admin turns it off.
+// Board service earns a flat 0.5 pt / hour (lower than hands-on volunteering, no work/after split) unless an admin turns it off.
 async function boardEarns() { return (await setting('points_board', 'volunteer')) !== 'none'; }
-function board(h, earns) { const p = volunteer(h); return earns ? p : { ...p, points: 0 }; }
+function board(h, earns) { const p = volunteer(h); return { ...p, points: earns ? round2(h.minutes / 60 * RATE.board) : 0 }; }
 
 // Feature modules can add their own points lines (for example Training: points for passing a lesson).
 // A source is async ({ ids, from, to }) => [line] with the same shape as the lines below and its own kind.
@@ -79,7 +87,7 @@ async function ledger({ employeeIds = null, from = '1900-01-01', to = '2999-12-3
   const be = await boardEarns();
   const SRC = { kiosk: 'Kiosk check-in', self: 'Self-reported, approved', admin: 'Added by admin' };
   const lines = [
-    ...vol.map(h => { const p = volunteer(h); return { key: 'h' + h.id, employee_id: h.employee_id, date: h.date, what: h.what, org: h.org, kind: h.otype === 'bank' ? 'bank' : 'volunteer', hours: round2(h.minutes / 60), counted: round2(h.minutes / 60), when: p.when, points: p.points, src: SRC[h.source] || '' }; }),
+    ...vol.map(h => { const p = hoursLine(h); return { key: 'h' + h.id, employee_id: h.employee_id, date: h.date, what: h.what, org: h.org, kind: h.otype === 'bank' ? 'bank' : 'volunteer', hours: round2(h.minutes / 60), counted: round2(h.minutes / 60), when: p.when, points: p.points, src: SRC[h.source] || '' }; }),
     ...bh.map(b => { const p = board(b, be); return { key: 'b' + b.id, employee_id: b.employee_id, date: b.date, what: b.what, org: null, kind: 'board', hours: round2(b.minutes / 60), counted: round2(b.minutes / 60), when: 'Board service, ' + p.when.charAt(0).toLowerCase() + p.when.slice(1), points: p.points, src: 'Board service' }; }),
     ...ev.map(x => { const p = event(x, sr); return { key: 'e' + x.id, employee_id: x.employee_id, date: x.date, what: x.what, org: x.org, kind: x.kind, hours: round2(x.minutes / 60), counted: round2(p.counted / 60), when: p.when, points: p.points, src: 'Event attendance' }; })
   ];
@@ -104,14 +112,16 @@ async function rules() {
   const sr = await socialRate();
   const be = await boardEarns();
   return [
-    ['Volunteer hour, after work hours', '1 pt / hour'],
-    ['Volunteer hour, during work hours', '0.75 pt / hour'],
+    ['Volunteer hour at a nonprofit event in the app, after work hours', '1 pt / hour'],
+    ['Volunteer hour at a nonprofit event in the app, during work hours', '0.75 pt / hour'],
+    ['Volunteering you log on your own', '0.5 pt / hour'],
+    ['CNB event (internal volunteering, not in impact $)', '0.5 pt / hour'],
     ['Evening dinner or event (up to 2 hrs counted)', '0.5 pt / hour'],
     ['Luncheon (up to 2 hrs counted)', '0.25 pt / hour'],
     ['Off-the-clock event' + (sr ? ' (up to 2 hrs counted)' : ''), sr ? '0.5 pt / hour' : 'No points'],
-    ['Board service', be ? 'Same as volunteering' : 'No points'],
+    ['Board service', be ? '0.5 pt / hour' : 'No points'],
     ...SOURCES.filter(f => f.rule).map(f => f.rule)
   ];
 }
 
-module.exports = { addSource, RATE, EVENT_CAP_MIN, volunteer, event, board, ledger, totals, rules, socialRate, boardEarns, round2, KIND_LABEL };
+module.exports = { addSource, RATE, EVENT_CAP_MIN, volunteer, hoursLine, flatRate, event, board, ledger, totals, rules, socialRate, boardEarns, round2, KIND_LABEL };

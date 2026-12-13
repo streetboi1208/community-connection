@@ -108,6 +108,7 @@ test('board members: a coordinator adds the seat, the member logs hours tied to 
   assert.equal((await a.post(`/api/admin/board-hours/${ap.data.board[0].id}/decide`, { decision: 'approved' })).status, 200);
   pts = await e.get('/api/points');
   assert.equal(pts.data.boardHours, 1.5);
+  assert.equal(pts.data.boardPoints, 0.75, 'board service earns 0.5 pt per hour, any time of day');
   const act = await e.get('/api/activity');
   assert.ok(act.data.hours.some(h => h.board && h.what === 'Midland Food Bank'));
 });
