@@ -24,15 +24,22 @@
   }
 
   // ================= hub =================
+  // Hub tabs: Overview and Budgets & spending live here; other hub modules add theirs with ccTabs: () => [[key, href, label, order]].
+  // window.CC_CCHEAD(active, note) gives every hub page the same header and tabs.
+  const hubTabs = () => [['home', '#/cc', 'Overview', 0], ['money', '#/cc/money', 'Budgets & spending', 40]]
+    .concat((window.CC_MODS || []).flatMap(m => (m.ccTabs ? m.ccTabs() : []))).sort((a, b) => a[3] - b[3]);
+  window.CC_CCHEAD = (active, note) => {
+    const { esc } = C(); const keys = hubTabs().map(t => t[0]);
+    return `<div class="cchero"><div style="flex:1;min-width:220px"><span class="eyebrow" style="color:#ffd27a">Culture Committee · ${C().S.meta.today.slice(0, 4)}</span><h1>Committee hub</h1><small>${note || ''}</small></div></div>
+      <div class="notif">${hubTabs().map(([k, h, l]) => `<a class="chip" style="text-decoration:none" href="${h}" aria-pressed="${active === k}">${esc(l)}</a>`).join('')}${keys.includes('meet') ? '' : '<a class="chip" style="text-decoration:none" href="#/committee">Meetings</a>'}${['meet', 'subs', 'days', 'prizes', 'payouts'].every(k => keys.includes(k)) ? '' : '<a class="chip" style="text-decoration:none" href="/preview?view=cc">More hub tools <span class="xtag">Preview</span></a>'}</div>`;
+  };
   async function vCC() {
     const { get, esc, main } = C();
     const d = await get('/cc/hub'); st.d = d;
     const fin = d.role.finance;
-    const tabs = [['home', 'Overview'], ['money', 'Budgets & spending']];
-    main.innerHTML = `<div class="cchero"><div style="flex:1;min-width:220px"><span class="eyebrow" style="color:#ffd27a">Culture Committee · ${d.overview.year}</span><h1>Committee hub</h1><small>${fin ? (d.role.admin ? "You're the liaison: you see everything, including receipts and every event's dollars." : "You're the Treasurer: you approve budgets and receipts.") : 'Committee member view. Receipts and dollar detail are private.'}</small></div></div>
-      <div class="notif">${tabs.map(([k, l]) => `<button class="chip" type="button" data-cctab="${k}" aria-pressed="${st.tab === k}">${l}</button>`).join('')}<a class="chip" style="text-decoration:none" href="#/committee">Meetings</a><a class="chip" style="text-decoration:none" href="/preview?view=cc">More hub tools <span class="xtag">Preview</span></a></div>
-      <div id="ccbody"></div>`;
-    main.querySelectorAll('[data-cctab]').forEach(b => b.addEventListener('click', () => { st.tab = b.dataset.cctab; st.exp = null; vCC(); }));
+    st.tab = location.hash === '#/cc/money' ? 'money' : 'home';
+    main.innerHTML = window.CC_CCHEAD(st.tab, fin ? (d.role.admin ? "You're the liaison: you see everything, including receipts and every event's dollars." : "You're the Treasurer: you approve budgets and receipts.") : 'Committee member view. Receipts and dollar detail are private.')
+      + '<div id="ccbody"></div>';
     const body = main.querySelector('#ccbody');
     body.innerHTML = st.tab === 'money' ? (fin ? money_(d) : moneyMember(d)) : overview(d);
     wireHub(body, d);
@@ -155,11 +162,11 @@
   async function vEvent(id) {
     const { get, esc, main } = C();
     const r = await get('/cc/events/' + id); const e = r.event;
-    const back = `<a class="back" href="#/cc">${C().I.left}Budgets & spending</a>`;
+    const back = `<a class="back" href="#/cc/money">${C().I.left}Budgets & spending</a>`;
     st.tab = 'money';
     if (!r.full) {
       main.innerHTML = `${back}<div class="panel" style="gap:6px"><span class="eyebrow">${esc(e.kind)} · ${C().fmtDate(e.date, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })}</span><h2 style="margin:0">${esc(e.name)}</h2>${e.lead ? `<small class="muted">Lead: <b>${esc(e.lead)}</b></small>` : ''}</div>
-        <div class="panel" style="gap:8px"><h2>Budget</h2>${meter(e.pct)}<small>${e.pct}% of budget used</small><div><a class="btn sm ghost" href="#/cc">Turn in a receipt</a></div></div>`;
+        <div class="panel" style="gap:8px"><h2>Budget</h2>${meter(e.pct)}<small>${e.pct}% of budget used</small><div><a class="btn sm ghost" href="#/cc/money">Turn in a receipt</a></div></div>`;
       return;
     }
     const role = r.role; const own = role.finance || e.lead_id === C().S.me.id; const s = e.status;
@@ -198,7 +205,7 @@
         try { await api('POST', `/cc/events/${e.id}/status`, { status: to }); toast(to === 'Submitted' ? 'Submitted. The Treasurer and liaison get a notification.' : to === 'Approved' ? (s === 'Closed' ? 'Reopened.' : 'Budget approved.') : to === 'Closed' ? 'Closed out. It shows in "What we used".' : 'Sent back to the lead.'); vEvent(e.id); } catch (err) { toast(err.message); }
       }));
       const nx = main.querySelector('#cc-next'); if (nx) nx.addEventListener('click', async () => { try { const x = await api('POST', `/cc/events/${e.id}/copy-next`); toast('Next year\'s draft is ready.'); go('#/cc/event/' + x.id); } catch (err) { toast(err.message); } });
-      const del = main.querySelector('#cc-del'); if (del) del.addEventListener('click', async () => { if (!await C().ask('Delete this event budget? This can’t be undone.')) return; try { await api('DELETE', '/cc/events/' + e.id); toast('Deleted.'); go('#/cc'); } catch (err) { toast(err.message); } });
+      const del = main.querySelector('#cc-del'); if (del) del.addEventListener('click', async () => { if (!await C().ask('Delete this event budget? This can’t be undone.')) return; try { await api('DELETE', '/cc/events/' + e.id); toast('Deleted.'); go('#/cc/money'); } catch (err) { toast(err.message); } });
       main.querySelectorAll('[data-ccexpnew]').forEach(b => b.addEventListener('click', () => { st.exp = { ev: e.id }; draw(); }));
       wireExpForm(main, { ...r, events: [e] }, e.id, saved => (saved ? vEvent(e.id) : draw()));
       wireExpRows(main, () => vEvent(e.id));
@@ -209,7 +216,7 @@
 
   window.CC_MODS.push({
     name: 'ccbudget',
-    routes: [[/^#\/cc$/, vCC], [/^#\/cc\/event\/(\d+)$/, vEvent]],
+    routes: [[/^#\/cc$/, vCC], [/^#\/cc\/money$/, vCC], [/^#\/cc\/event\/(\d+)$/, vEvent]],
     links: { cc: () => (C().can('cc.member') ? '#/cc' : null) },
     tools: () => [['cc.finance', '#/cc', 'people', 'Committee budgets']]
   });
