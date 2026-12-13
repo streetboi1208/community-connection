@@ -187,6 +187,12 @@
   // The live screen for a preview view key ('events', 'rewards'...), or null while it's still preview-only.
   const live = v => { for (const m of MODS()) { const f = m.links && m.links[v]; const h = f && f(); if (h) return h; } return null; };
   const modTools = () => MODS().flatMap(m => (m.tools ? m.tools() : []));
+  // Home cards from modules (live raffle, next ticketed event...), filled in after Home paints so Home never waits on them.
+  async function modHome() {
+    const slot = $('#modHome'); if (!slot) return;
+    const parts = await Promise.all(MODS().filter(m => m.home).map(m => m.home().catch(() => '')));
+    if (slot.isConnected) { slot.innerHTML = parts.join(''); MODS().forEach(m => m.wireHome && m.wireHome(slot)); }
+  }
 
   // ---------- router ----------
   const routes = [
@@ -404,11 +410,13 @@
           <span class="xmeta">${I.clock}${fmtT(nx.start_time)}${nx.end_time ? ' to ' + fmtT(nx.end_time) : ''}</span><span class="xmeta">${I.pin}${esc(nx.location)}</span>
           <span class="xtags"><span class="xchip n">${I.check}You're signed up</span></span></div></a></section>` : ''}
       ${h.committeeMeeting ? `<section class="xsec"><div class="xsh"><h2>Next committee meeting</h2><a href="#/committee">All meetings</a></div>${meetingTicket(h.committeeMeeting, h.committeeMeeting.time_confirmed, '#/committee')}</section>` : ''}
+      <div id="modHome"></div>
       ${g ? `<section class="xsec"><div class="xsh"><h2>Game of the week</h2><a href="#/play">All games</a></div>${gameStrip(g)}${dailyLine(g)}</section>` : ''}
       <section class="xsec"><div class="xsh"><h2>Explore</h2><a href="#/more">See everything</a></div>
         <div class="xgrid4">${EXPLORE.map(([v, l, icn]) => `<a href="${v === 'gallery' ? '#/gallery' : live(v) || '/preview?view=' + v}">${I[icn]}<span>${l}</span></a>`).join('')}</div>
         ${exploreNote()}</section>`;
     wirePushCard();
+    modHome();
   }
   // Executives: all of CNB with each market broken out.
   function marketBreakdown(h) {
@@ -852,7 +860,7 @@
       <section class="xsec"><div class="xsh"><h2>Points history</h2><span class="muted">${r.lines.length} entr${r.lines.length === 1 ? 'y' : 'ies'}</span></div>
         ${r.lines.length ? `<div class="xlist" id="plist">${r.lines.slice(0, LIMIT).map(ptsLine).join('')}</div>${r.lines.length > LIMIT ? `<button class="btn ghost" id="pall">Show all ${r.lines.length}</button>` : ''}`
         : `<div class="xlist"><a href="#/volunteer">${ic('heart')}<span class="xtx"><b>No points yet in ${r.year}</b><small>Volunteer or come to a CNB event to start earning</small></span>${chev()}</a></div>`}</section>
-      <p class="xnote">Spending points in the Rewards store is coming soon.</p>`;
+      ${live('rewards') ? `<div class="xlist"><a href="${live('rewards')}">${ic('gift')}<span class="xtx"><b>Rewards store</b><small>Spend your points on gift cards and employee-only CNB gear</small></span>${chev()}</a></div>` : '<p class="xnote">Spending points in the Rewards store is coming soon.</p>'}`;
     main.querySelectorAll('[data-y]').forEach(b => b.addEventListener('click', () => { sessionStorage.setItem('cc_pyear', b.dataset.y); vPoints(); }));
     if ($('#pall')) $('#pall').addEventListener('click', e => { $('#plist').innerHTML = r.lines.map(ptsLine).join(''); e.target.remove(); });
   }
@@ -925,7 +933,7 @@
           <p class="err" id="sErr" hidden style="grid-column:1/-1"></p>
           <div class="btnrow" style="grid-column:1/-1"><button class="btn red" type="submit">Save usual meeting</button>${s.time_confirmed ? '' : '<span class="muted">Saving confirms the time for everyone.</span>'}</div>
         </form>${s.updated_by ? `<p class="muted" style="margin:8px 0 0;font-size:.82rem">Last changed by ${esc(s.updated_by)}.</p>` : ''}</details></div></section>` : '')
-      + `<section class="xsec"><div class="xlist"><a href="/preview?view=cc">${ic('people')}<span class="xtx"><b>Culture Committee hub</b><small>Agenda, ideas, minutes, budgets and more</small></span><span class="xtag">Preview</span>${chev()}</a></div></section></div>`;
+      + `<section class="xsec"><div class="xlist"><a href="${live('cc') || '/preview?view=cc'}">${ic('people')}<span class="xtx"><b>Culture Committee hub</b><small>Agenda, ideas, minutes, budgets and more</small></span>${live('cc') ? '' : '<span class="xtag">Preview</span>'}${chev()}</a></div></section></div>`;
     if (!d.canManage) return;
     const byDate = Object.fromEntries(d.meetings.map(m => [m.series_date, m]));
     $('#cmP').addEventListener('click', async e => {
