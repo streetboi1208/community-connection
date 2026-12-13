@@ -52,7 +52,7 @@ r.post('/history', admin, async (req, res) => {
   const commit = b.commit === true;
   const out = await tx(async c => {
     const p = await I.previewHistory(c, b, { addFormer: b.addFormer === true });
-    const summary = I.historySummary(p, await Pts.socialRate(), await Pts.boardEarns());
+    const summary = I.historySummary(p, await Pts.socialRate(), await Pts.boardEarns(), await Pts.eventMinutes());
     // Approved employee hours already in the app, by year, so the totals can be tied out before importing.
     summary.inApp = Object.fromEntries((await c.query(`SELECT to_char(date,'YYYY') y, round(sum(minutes)/60.0, 2)::float h FROM hours h JOIN employees e ON e.id=h.employee_id
       WHERE h.status='approved' AND e.emp_no NOT LIKE 'D-%' GROUP BY 1 ORDER BY 1`)).rows.map(x => [x.y, x.h]));

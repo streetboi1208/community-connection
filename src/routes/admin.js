@@ -670,7 +670,7 @@ r.post('/profile-requests/:id/decide', A.requirePerm('people.edit'), async (req,
 r.get('/settings', A.requirePerm('settings.edit'), async (req, res) => {
   res.json({ impact_rate: Number(await setting('impact_rate', 34.99)), helpdesk_email: await setting('helpdesk_email', ''),
     profile_check_months: Number(await setting('profile_check_months', 12)), featured_game: await setting('featured_game', 'auto'),
-    points_social: await setting('points_social', 'event'), points_board: await setting('points_board', 'volunteer'),
+    points_social: await setting('points_social', 'event'), points_board: await setting('points_board', 'volunteer'), points_event_minutes: Number(await setting('points_event_minutes', 90)),
     games: require('../games').SOLO.map(g => ({ key: g.key, title: g.title })) });
 });
 r.put('/settings', A.requirePerm('settings.edit'), async (req, res) => {
@@ -702,7 +702,13 @@ r.put('/settings', A.requirePerm('settings.edit'), async (req, res) => {
     boardPts = oneOf(String(req.body.points_board), 'Board service points', ['volunteer', 'none']);
     await q(`INSERT INTO settings (key, value) VALUES ('points_board', $1) ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value`, [JSON.stringify(boardPts)]);
   }
-  await audit(req.user.id, 'settings.updated', 'settings', { rate, helpdesk_email: email, profile_check_months: months, featured_game: featured, points_social: social, points_board: boardPts });
+  let eventMin = null;
+  if (req.body?.points_event_minutes !== undefined) {
+    eventMin = Number(req.body.points_event_minutes);
+    if (![30, 45, 60, 75, 90, 105, 120, 150, 180].includes(eventMin)) throw new Bad('Event credit must be 30 to 180 minutes.');
+    await q(`INSERT INTO settings (key, value) VALUES ('points_event_minutes', $1) ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value`, [JSON.stringify(eventMin)]);
+  }
+  await audit(req.user.id, 'settings.updated', 'settings', { rate, helpdesk_email: email, profile_check_months: months, featured_game: featured, points_social: social, points_board: boardPts, points_event_minutes: eventMin });
   res.json({ ok: true });
 });
 

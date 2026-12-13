@@ -115,13 +115,13 @@ test('event-day check-in with the code earns event points; attendance marks and 
   assert.ok(mine.checked_in_at); assert.deepEqual(mine.checked_guests, ['Dana Tester']);
   assert.equal((await C.eve.post(`/api/tickets/${ev}/release`, { me: true })).status, 400, 'checked in: no give-back');
   const pts = (await C.eve.get('/api/points')).data;
-  assert.equal(pts.eventPoints, 1, '2.5 hours, 2 counted, at 0.5');
+  assert.equal(pts.eventPoints, 0.75, '2.5 hour dinner: flat 90 minutes at 0.5');
   const a = (await C.mia.get('/api/admin/tickets')).data.events.find(x => x.id === ev);
   assert.equal(a.seatsIn, 2);
   const sam = a.claims.find(c => c.name.startsWith('sam'));
   assert.equal((await C.mia.post(`/api/admin/tickets/${ev}/claims/${sam.id}`, { status: 'noshow' })).status, 400, 'no-show after the event');
   assert.equal((await C.mia.post(`/api/admin/tickets/${ev}/claims/${sam.id}`, { status: 'attended' })).status, 200);
-  assert.equal((await C.sam.get('/api/points')).data.eventPoints, 1);
+  assert.equal((await C.sam.get('/api/points')).data.eventPoints, 0.75);
   await q(`UPDATE ticket_events SET date=$2 WHERE id=$1`, [ev, addD(today(), -1)]);
   assert.equal((await C.mia.post(`/api/admin/tickets/${ev}/claims/${sam.id}`, { status: 'noshow' })).status, 200);
   assert.equal((await C.sam.get('/api/points')).data.eventPoints, 0, 'no-show removes the points');
