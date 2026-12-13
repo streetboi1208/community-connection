@@ -53,6 +53,7 @@ const { pool, one, q } = require('../src/db');
 const { migrate } = require('../db/migrate');
 const { hashPassword } = require('../src/auth');
 const { createApp } = require('../src/server');
+const { passTwoStep } = require('./_two-step');
 
 const PW = 'Test-Password-123';
 let base, server, mkt, comp, emp;
@@ -67,7 +68,7 @@ class Client {
   get(p) { return this.req('GET', p); }
   post(p, b) { return this.req('POST', p, b || {}); }
   put(p, b) { return this.req('PUT', p, b || {}); }
-  async login(u) { const r = await this.post('/api/login', { username: u, password: PW }); assert.equal(r.status, 200); return this; }
+  async login(u) { const r = await this.post('/api/login', { username: u, password: PW }); assert.equal(r.status, 200); await passTwoStep(this, u, r.data, { one, q }); return this; }
 }
 
 test.before(async () => {
@@ -142,7 +143,7 @@ test('games from The 601 load as drafts and follow the 601 item: retired, not se
   await mkt.post(`/api/admin/601/${t601}/status`, { status: 'active' });
   const item = (await mkt.get('/api/admin/601/' + t601)).data.item;
   const ed = await mkt.put('/api/admin/601/' + t601, { ...item, body: item.body + ' Edited.', last_checked: String(item.last_checked).slice(0, 10) });
-  assert.ok(ed.data.flagged >= 1);
+  assert.ok(ed.data.flagged >= 1, JSON.stringify(ed.data));
   c = (await mkt.get('/api/admin/content/' + zelleQ.id)).data.item;
   assert.ok(c.attention.includes('Review overdue') || c.attention.includes('Review due soon'));
 });
