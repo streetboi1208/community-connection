@@ -1,4 +1,4 @@
-/* Master calendar: everything on one month view, with a toggle per kind and a market filter.
+/* Balance Sheet (the master calendar): everything on one month view, with a toggle per kind and a market filter.
    Each person only gets the toggles their role allows; the server checks every request.
    Phones get a day-by-day list instead of the grid. */
 (function () {
@@ -7,9 +7,10 @@
   const KEY = 'cc-mastercal';
   const st = (() => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch { return {}; } })();
   const keep = () => { try { localStorage.setItem(KEY, JSON.stringify({ off: st.off || [], market: st.market || '' })); } catch { /* private mode */ } };
-  const TITLE = 'Master calendar';  // name to be picked by Eddie
+  const TITLE = 'Balance Sheet';  // Eddie's pick, Dec 13 2026
+  const TAGLINE = 'Balance your life. Serve your community.';
   const CSS = `.mctop{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:4px 0 10px}
-    .mctop h1{font-size:1.7rem;margin:0;flex:1;min-width:10ch}
+    .mctop h1{font-size:1.7rem;margin:0}.mctop .tl{flex:1;min-width:12ch;display:flex;flex-direction:column}.mctop .tl small{color:var(--red);font-weight:700;font-size:.85rem}
     .mcnav{display:flex;align-items:center;gap:4px}
     .mcnav h2{margin:0;font-size:1.25rem;min-width:9.5ch;text-align:center}
     .mcicon{min-width:40px;min-height:40px;border-radius:10px;border:1px solid var(--xline,#dfe2e8);background:#fff;font-size:1.2rem;cursor:pointer;color:inherit}
@@ -85,7 +86,7 @@
     const mkName = d.market ? (d.markets.find(m => m.id === d.market) || {}).name : 'All markets';
     const nOn = on.length, nAll = d.layers.length;
     const nBusy = d.warnings.length;
-    main.innerHTML = `<div id="mcP"><div class="mctop"><h1>${TITLE}</h1>
+    main.innerHTML = `<div id="mcP"><div class="mctop"><div class="tl"><h1>${TITLE}</h1><small>${TAGLINE}</small></div>
         <div class="mcnav"><button class="mcicon" type="button" data-mcm="-1" aria-label="Previous month">‹</button><h2>${esc(mname(d.month))}</h2><button class="mcicon" type="button" data-mcm="1" aria-label="Next month">›</button></div>
         ${d.month !== d.today.slice(0, 7) ? '<button class="btn sm ghost" type="button" data-mcm="0">Today</button>' : ''}</div>
       <div class="mcline">
@@ -178,6 +179,6 @@
     name: 'mastercal',
     routes: [[/^#\/calendar$/, vCal]],
     tools: () => [['calendar.view', '#/calendar', 'cal', TITLE]],
-    ccTabs: () => (C().can('calendar.view') && C().can('ccdays.view') ? [['cal', '#/calendar', 'Calendar', 3]] : [])
+    ccTabs: () => (C().can('calendar.view') && C().can('ccdays.view') ? [['cal', '#/calendar', TITLE, 3]] : [])
   });
 })();

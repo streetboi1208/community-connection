@@ -1,5 +1,5 @@
 'use strict';
-// Master calendar (Eddie, Dec 13 2026): one month view of everything CNB has going on, so nothing is overbooked.
+// Balance Sheet, the master calendar (Eddie, Dec 13 2026; named by Eddie): one month view of everything CNB has going on, so nothing is overbooked.
 // Layers, each with its own color and toggle:
 //   culture    Culture days and community impact days on the employee calendar (bank-wide)
 //   family     Off the Clock and family nights (bank-wide)
@@ -65,7 +65,7 @@ const gate = async (req, res, next) => {
   if (!req.user) return res.status(401).json({ error: 'Please sign in.' });
   if (req.user.must_change) return res.status(403).json({ error: 'Please set a new password first.', mustChange: true });
   req.cal = await access(req.user);
-  if (!req.cal.layers.length) return res.status(403).json({ error: "You don't have access to the master calendar." });
+  if (!req.cal.layers.length) return res.status(403).json({ error: "You don't have access to the Balance Sheet." });
   next();
 };
 const safe = p => p.catch(() => []);
