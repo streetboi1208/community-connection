@@ -51,6 +51,11 @@ async function socialRate() { return (await setting('points_social', 'event')) =
 async function boardEarns() { return (await setting('points_board', 'volunteer')) !== 'none'; }
 function board(h, earns) { const p = volunteer(h); return earns ? p : { ...p, points: 0 }; }
 
+// Feature modules can add their own points lines (for example Training: points for passing a lesson).
+// A source is async ({ ids, from, to }) => [line] with the same shape as the lines below and its own kind.
+const SOURCES = [];
+function addSource(fn, rule) { if (rule) fn.rule = rule; SOURCES.push(fn); }
+
 // Every points line for the given people (or everyone) in a date range. Newest first.
 async function ledger({ employeeIds = null, from = '1900-01-01', to = '2999-12-31' } = {}) {
   const ids = employeeIds ? employeeIds.map(Number) : null;
@@ -78,6 +83,7 @@ async function ledger({ employeeIds = null, from = '1900-01-01', to = '2999-12-3
     ...bh.map(b => { const p = board(b, be); return { key: 'b' + b.id, employee_id: b.employee_id, date: b.date, what: b.what, org: null, kind: 'board', hours: round2(b.minutes / 60), counted: round2(b.minutes / 60), when: 'Board service, ' + p.when.charAt(0).toLowerCase() + p.when.slice(1), points: p.points, src: 'Board service' }; }),
     ...ev.map(x => { const p = event(x, sr); return { key: 'e' + x.id, employee_id: x.employee_id, date: x.date, what: x.what, org: x.org, kind: x.kind, hours: round2(x.minutes / 60), counted: round2(p.counted / 60), when: p.when, points: p.points, src: 'Event attendance' }; })
   ];
+  for (const src of SOURCES) lines.push(...(await src({ ids, from, to })));
   lines.sort((a, b) => b.date.localeCompare(a.date) || a.key.localeCompare(b.key));
   return lines;
 }
@@ -86,11 +92,11 @@ async function ledger({ employeeIds = null, from = '1900-01-01', to = '2999-12-3
 function totals(lines) {
   const out = {};
   for (const l of lines) {
-    const t = out[l.employee_id] || (out[l.employee_id] = { points: 0, volunteerPoints: 0, eventPoints: 0, boardPoints: 0, volunteerHours: 0, eventHours: 0, boardHours: 0, lines: 0 });
+    const t = out[l.employee_id] || (out[l.employee_id] = { points: 0, volunteerPoints: 0, eventPoints: 0, boardPoints: 0, trainingPoints: 0, volunteerHours: 0, eventHours: 0, boardHours: 0, lines: 0 });
     t.points += l.points; t.lines++;
-    if (l.kind === 'volunteer' || l.kind === 'bank') { t.volunteerPoints += l.points; t.volunteerHours += l.hours; } else if (l.kind === 'board') { t.boardPoints += l.points; t.boardHours += l.hours; } else { t.eventPoints += l.points; t.eventHours += l.hours; }
+    if (l.kind === 'volunteer' || l.kind === 'bank') { t.volunteerPoints += l.points; t.volunteerHours += l.hours; } else if (l.kind === 'board') { t.boardPoints += l.points; t.boardHours += l.hours; } else if (l.kind === 'training') { t.trainingPoints += l.points; } else { t.eventPoints += l.points; t.eventHours += l.hours; }
   }
-  for (const t of Object.values(out)) for (const k of ['points', 'volunteerPoints', 'eventPoints', 'boardPoints', 'volunteerHours', 'eventHours', 'boardHours']) t[k] = round2(t[k]);
+  for (const t of Object.values(out)) for (const k of ['points', 'volunteerPoints', 'eventPoints', 'boardPoints', 'trainingPoints', 'volunteerHours', 'eventHours', 'boardHours']) t[k] = round2(t[k]);
   return out;
 }
 
@@ -103,8 +109,9 @@ async function rules() {
     ['Evening dinner or event (up to 2 hrs counted)', '0.5 pt / hour'],
     ['Luncheon (up to 2 hrs counted)', '0.25 pt / hour'],
     ['Off-the-clock event' + (sr ? ' (up to 2 hrs counted)' : ''), sr ? '0.5 pt / hour' : 'No points'],
-    ['Board service', be ? 'Same as volunteering' : 'No points']
+    ['Board service', be ? 'Same as volunteering' : 'No points'],
+    ...SOURCES.filter(f => f.rule).map(f => f.rule)
   ];
 }
 
-module.exports = { RATE, EVENT_CAP_MIN, volunteer, event, board, ledger, totals, rules, socialRate, boardEarns, round2, KIND_LABEL };
+module.exports = { addSource, RATE, EVENT_CAP_MIN, volunteer, event, board, ledger, totals, rules, socialRate, boardEarns, round2, KIND_LABEL };

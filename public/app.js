@@ -847,14 +847,14 @@
 
   // ================= points =================
   // Same look and words as the preview's Rewards page; the numbers come from real hours and events.
-  const ptsLine = l => `<div><span class="xtx"><b>${esc(l.what)}</b><small>${fmtDate(l.date, { month: 'short', day: 'numeric', year: 'numeric' })} · ${n2(l.hours)} hr${l.counted < l.hours ? ` (${n2(l.counted)} counted)` : ''} · ${esc(l.when)}</small></span><span class="xchip n">${n2(l.points)} pts</span></div>`;
+  const ptsLine = l => `<div><span class="xtx"><b>${esc(l.what)}</b><small>${fmtDate(l.date, { month: 'short', day: 'numeric', year: 'numeric' })} · ${l.kind === 'training' ? esc(l.src) : `${n2(l.hours)} hr${l.counted < l.hours ? ` (${n2(l.counted)} counted)` : ''} · ${esc(l.when)}`}</small></span><span class="xchip n">${n2(l.points)} pts</span></div>`;
   const rulesPanel = rules => `<div class="panel"><h2>How you earn</h2><div class="summary">${rules.map(([a, b]) => `<div><span>${esc(a)}</span><b>${esc(b)}</b></div>`).join('')}</div><small class="muted">Points only count for tracked hours: check in and out at the event, or log your time after. No tracked hours, no points. Work hours are Monday to Friday, 8 AM to 5 PM.</small></div>`;
   async function vPoints() {
     const year = sessionStorage.getItem('cc_pyear') || S.meta.today.slice(0, 4);
     const r = await get('/points?year=' + year);
     const LIMIT = 25;
     main.innerHTML = band(`<p class="xhello">Your points</p><div class="xtally"><strong>${n2(r.points)}</strong><span>points in ${r.year}</span></div>
-        <div class="xtwin"><div><b>${n2(r.volunteerPoints)}</b><small>from volunteering</small></div><div><b>${n2(r.eventPoints)}</b><small>from events</small></div>${r.boardHours ? `<div><b>${n2(r.boardPoints)}</b><small>from board service (${n1(r.boardHours)} hrs)</small></div>` : ''}</div>`)
+        <div class="xtwin"><div><b>${n2(r.volunteerPoints)}</b><small>from volunteering</small></div><div><b>${n2(r.eventPoints)}</b><small>from events</small></div>${r.boardHours ? `<div><b>${n2(r.boardPoints)}</b><small>from board service (${n1(r.boardHours)} hrs)</small></div>` : ''}${r.trainingPoints ? `<div><b>${n2(r.trainingPoints)}</b><small>from training</small></div>` : ''}</div>`)
       + (r.years.length > 1 ? `<div class="toolbar">${r.years.map(y => `<button class="chip" data-y="${y}" aria-pressed="${y === r.year}">${y}</button>`).join('')}</div>` : '')
       + `<section class="xsec">${rulesPanel(r.rules)}</section>
       <section class="xsec"><div class="xsh"><h2>Points history</h2><span class="muted">${r.lines.length} entr${r.lines.length === 1 ? 'y' : 'ies'}</span></div>
@@ -880,7 +880,7 @@
         <div class="panel"><h2>Where points came from</h2><div class="summary">${Object.keys(PKIND).filter(k => r.byKind[k]).map(k => `<div><span>${PKIND[k]}<br><small class="muted">${r.byKind[k].rows.toLocaleString('en-US')} entries, ${n1(r.byKind[k].hours)} hours</small></span><b>${n2(r.byKind[k].points)} pts</b></div>`).join('') || '<div><span class="muted">No points yet this year.</span></div>'}</div>
         ${r.noTime ? `<small class="muted">${r.noTime} weekday volunteer entr${r.noTime === 1 ? 'y has' : 'ies have'} no start or end time, so ${r.noTime === 1 ? 'it counts' : 'they count'} at the work-hours rate (0.75). Uploads with start_time and end_time split work and after-hours time.</small>` : ''}</div></div>
       <section class="xsec"><div class="xsh"><h2>People</h2><label class="toggle" style="margin:0"><input type="checkbox" id="apall" ${sessionStorage.getItem('cc_apall') === '1' ? 'checked' : ''}><span class="sw"></span><small>Show people with 0 points</small></label></div>
-        ${tbl(['#', 'Name', 'Market', 'Branch', 'Volunteer pts', 'Board pts', 'Event pts', 'Points'], show.map((x, i) => `<tr><td class="num">${i + 1}</td><td><a href="#/admin/points/${x.id}">${esc(x.first_name + ' ' + x.last_name)}</a>${x.active ? '' : ' <small class="muted">(former)</small>'}</td><td>${esc(x.market)}</td><td>${esc(x.branch || '')}</td><td class="num">${n2(x.volunteerPoints)}</td><td class="num">${n2(x.boardPoints || 0)}</td><td class="num">${n2(x.eventPoints)}</td><td class="num"><b>${n2(x.points)}</b></td></tr>`))}</section>`;
+        ${tbl(['#', 'Name', 'Market', 'Branch', 'Volunteer pts', 'Board pts', 'Event pts', ...(r.byKind.training ? ['Training pts'] : []), 'Points'], show.map((x, i) => `<tr><td class="num">${i + 1}</td><td><a href="#/admin/points/${x.id}">${esc(x.first_name + ' ' + x.last_name)}</a>${x.active ? '' : ' <small class="muted">(former)</small>'}</td><td>${esc(x.market)}</td><td>${esc(x.branch || '')}</td><td class="num">${n2(x.volunteerPoints)}</td><td class="num">${n2(x.boardPoints || 0)}</td><td class="num">${n2(x.eventPoints)}</td>${r.byKind.training ? `<td class="num">${n2(x.trainingPoints || 0)}</td>` : ''}<td class="num"><b>${n2(x.points)}</b></td></tr>`))}</section>`;
     $('#apy').addEventListener('change', e => { sessionStorage.setItem('cc_apyear', e.target.value); vAdminPoints(); });
     if ($('#apm')) $('#apm').addEventListener('change', e => { sessionStorage.setItem('cc_apmk', e.target.value); vAdminPoints(); });
     $('#apall').addEventListener('change', e => { sessionStorage.setItem('cc_apall', e.target.checked ? '1' : '0'); vAdminPoints(); });
@@ -1859,7 +1859,7 @@
     });
   }
 
-  const PKIND = { volunteer: 'Volunteer (nonprofit)', bank: 'CNB volunteer event', board: 'Board service', evening: 'Evening dinner or event', luncheon: 'Luncheon', social: 'Off-the-clock event' };
+  const PKIND = { volunteer: 'Volunteer (nonprofit)', bank: 'CNB volunteer event', board: 'Board service', evening: 'Evening dinner or event', luncheon: 'Luncheon', social: 'Off-the-clock event', training: 'Training' };
   function pointsPreview(pts) {
     const ks = Object.keys(PKIND).filter(k => pts && pts[k]);
     if (!ks.length) return '';
