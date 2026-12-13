@@ -423,10 +423,12 @@ async function migrate() {
     updated_by int REFERENCES employees(id),
     updated_at timestamptz NOT NULL DEFAULT now(),
     PRIMARY KEY (series_id, series_date))`);
-  // Placeholder time (noon to 1) until Eddie confirms it; the screen says "time to be confirmed" until an admin saves the series.
-  await pool.query(`INSERT INTO committee_meeting_series (title, nth, weekday, start_time, end_time, location, starts_on)
-    SELECT 'Culture Committee meeting', 1, 3, '12:00', '13:00', '10th floor conference room', '2026-12-01'
+  await pool.query(`INSERT INTO committee_meeting_series (title, nth, weekday, start_time, end_time, time_confirmed, location, starts_on)
+    SELECT 'Culture Committee meeting', 1, 3, '11:00', '12:00', true, '10th floor conference room', '2026-12-01'
     WHERE NOT EXISTS (SELECT 1 FROM committee_meeting_series)`);
+  // Eddie confirmed 12/12: 11:00 AM to noon. Only replaces the old placeholder; a time someone already saved stays.
+  await pool.query(`UPDATE committee_meeting_series SET start_time='11:00', end_time='12:00', time_confirmed=true, updated_at=now()
+    WHERE NOT time_confirmed AND start_time='12:00' AND end_time='13:00'`);
 }
 
 if (require.main === module) {
