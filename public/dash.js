@@ -87,7 +87,7 @@
         ${t.devices.length ? `<div class="tablewrap"><table class="stbl tight"><thead><tr><th>Screen</th><th>Connected</th><th>Last seen</th></tr></thead><tbody>${t.devices.map(x => `<tr><td>${esc(x.label || 'Unnamed TV')}</td><td>${when(x.paired_at)}</td><td>${when(x.last_seen)}</td></tr>`).join('')}</tbody></table></div>
           <button class="btn sm ghost" id="tvOff" style="margin-top:8px">Disconnect all TVs</button>` : '<p class="muted" style="margin:0">None yet.</p>'}
         <h3 style="margin:14px 0 6px">Slides</h3>
-        <label class="toggle"><input type="checkbox" id="tvComm" ${t.committee ? 'checked' : ''}><span class="sw"></span><small>Show the Culture Committee slide (names and attendance). Use it only on screens the committee sees.</small></label>
+        <small class="muted">Culture Committee hours and attendance never show on a TV. Members see only their own report card.</small>
         <div class="field" style="margin-top:10px"><label for="tvRev">Volunteer-hours reveal (names and hours show for everyone from this time until Dec 31)</label>
           <div class="btnrow"><input class="input" type="datetime-local" id="tvRev" value="${t.reveal.at ? local(t.reveal.at) : ''}" style="width:auto"><button class="btn sm ghost" id="tvRevSave">Save reveal</button></div>
           <small class="muted">${t.reveal.open ? 'Revealed now.' : 'Hidden now.'} Training, branch challenge, ticketed events and raffle slides join the TV when those modules go live.</small></div>`;
@@ -99,9 +99,6 @@
       if (off) off.addEventListener('click', async () => {
         if (!(await ask('Disconnect every TV? Each one will need the current code again.', { yes: 'Disconnect all' }))) return;
         try { const r = await api('POST', '/dashboard/tv/disconnect'); toast(`${r.devices} TV${r.devices === 1 ? '' : 's'} disconnected.`); tvSetup(); } catch (e) { toast(e.message); }
-      });
-      box.querySelector('#tvComm').addEventListener('change', async e => {
-        try { await api('PUT', '/dashboard/tv/settings', { committee: e.target.checked }); toast(e.target.checked ? 'Committee slide added. It shows names and attendance, so use it on screens only the committee sees.' : 'Committee slide removed from the slideshow.'); } catch (err) { toast(err.message); }
       });
       box.querySelector('#tvRevSave').addEventListener('click', async () => {
         const v = box.querySelector('#tvRev').value; if (!v) return toast('Pick a date and time.');
