@@ -46,21 +46,22 @@ adm.get('/options', write, async (req, res) => {
     many(`SELECT id, name FROM branches ORDER BY name`),
     many(`SELECT o.id, o.title, min(sh.date) AS date FROM opportunities o JOIN shifts sh ON sh.opp_id=o.id
            WHERE o.status='published' AND sh.date >= CURRENT_DATE - 14 GROUP BY o.id ORDER BY min(sh.date) LIMIT 60`)]);
-  res.json({ markets, departments, branches, opps, groups: [['committee', 'Culture Committee'], ['officers', 'Officers'], ['roles', 'People with an app role']] });
+  res.json({ markets, departments, branches, opps, groups: [['committee', 'Culture Committee'], ['officers', 'Officers'], ['roles', 'People with an app role'], ['supervisors', 'Supervisors (anyone with reports)']] });
 });
 
 // How many people an audience reaches (counts only, never names or addresses).
-adm.post('/reach', write, async (req, res) => res.json(M.counts(await M.resolveAudience(req.body && req.body.audience))));
+adm.post('/reach', write, async (req, res) => res.json(M.counts(await M.resolveAudience(req.body && req.body.audience, { attachment: req.body && req.body.attachment }))));
 
 adm.get('/:id', write, async (req, res) => {
   const m = await one(`${withNames} WHERE m.id=$1`, [int(req.params.id, 'id', { min: 1 })]);
   if (!m) throw new Bad('Not found.', 404);
-  const reach = m.status === 'draft' ? M.counts(await M.resolveAudience(m.audience)) : null;
+  const reach = m.status === 'draft' ? M.counts(await M.resolveAudience(m.audience, { attachment: m.attachment })) : null;
   const failures = await many(`SELECT e.first_name || ' ' || e.last_name AS who, r.error FROM email_recipients r JOIN employees e ON e.id=r.employee_id
      WHERE r.message_id=$1 AND r.status='failed' ORDER BY r.id LIMIT 50`, [m.id]);
   const preview = M.render({ subject: m.subject, body: m.body, button: { label: m.button_label, url: m.button_url } },
     { firstName: req.user.first_name || 'there', unsubUrl: M.unsubUrl('example') || '#' });
-  res.json({ message: m, reach, failures, preview: preview.html, service: M.publicConfig(), canSend: A.can(req.user, 'email.send') });
+  const attachment = m.attachment ? { kind: m.attachment, label: M.ATTACHMENTS[m.attachment], period: m.attach_period } : null;
+  res.json({ message: m, reach, failures, attachment, preview: preview.html, service: M.publicConfig(), canSend: A.can(req.user, 'email.send') });
 });
 
 adm.post('/', write, async (req, res) => {
@@ -106,14 +107,19 @@ adm.post('/:id/test', send, async (req, res) => {
   testLog.set(req.user.id, [...recent, Date.now()]);
   const url = M.unsubUrl(await M.unsubToken(req.user.id));
   const msg = M.render({ subject: '[Test] ' + m.subject, body: m.body, button: { label: m.button_label, url: m.button_url } }, { firstName: me.first_name, unsubUrl: url });
+  let attachments = [], note = '';
+  if (m.attachment) {
+    try { attachments = await M.attachmentFor(m.attachment, m.attach_period, req.user.id); note = ' It has your own PDF attached, so you can see what each person gets.'; }
+    catch { note = ' No PDF is attached to the test because no one reports to you; each supervisor gets their own team overview.'; }
+  }
   try {
-    await M.deliver(to, { ...msg, unsubUrl: url });
+    await M.deliver(to, { ...msg, unsubUrl: url, attachments });
   } catch (e) {
     await audit(req.user.id, 'email.test.failed', `email:${id}`, { error: String(e.message).slice(0, 200) });
     throw new Bad(e.message, 502);
   }
   await audit(req.user.id, 'email.test.sent', `email:${id}`);
-  res.json({ ok: true, message: `Test sent to your work email from ${c.from}. Check that it arrived in your inbox (not junk).` });
+  res.json({ ok: true, message: `Test sent to your work email from ${c.from}.${note} Check that it arrived in your inbox (not junk).` });
 });
 
 adm.post('/:id/send', send, async (req, res) => {
@@ -123,7 +129,7 @@ adm.post('/:id/send', send, async (req, res) => {
   const m = await one(`SELECT * FROM email_messages WHERE id=$1`, [id]);
   if (!m) throw new Bad('Not found.', 404);
   if (m.status !== 'draft') throw new Bad('This email was already sent.', 409);
-  const reach = await M.resolveAudience(m.audience);
+  const reach = await M.resolveAudience(m.audience, { attachment: m.attachment });
   if (!reach.reach.length) throw new Bad('No one in this audience can get email.');
   const expected = Number(req.body && req.body.expected);
   if (expected !== reach.reach.length) throw new Bad(`The number of people changed to ${reach.reach.length}. Check the count and send again.`, 409);
@@ -131,7 +137,7 @@ adm.post('/:id/send', send, async (req, res) => {
     [id, req.user.id, c.provider, reach.reach.length]);
   if (!started.rowCount) throw new Bad('This email was already sent.', 409);
   await q(`INSERT INTO email_recipients (message_id, employee_id) SELECT $1, unnest($2::int[]) ON CONFLICT DO NOTHING`, [id, reach.reach.map(x => x.id)]);
-  await audit(req.user.id, 'email.sent', `email:${id}`, { subject: m.subject, people: reach.reach.length, provider: c.provider, audience: m.audience });
+  await audit(req.user.id, 'email.sent', `email:${id}`, { subject: m.subject, people: reach.reach.length, provider: c.provider, audience: m.audience, attachment: m.attachment || null, period: m.attach_period || null });
   M.kick();
   res.json({ ok: true, people: reach.reach.length, minutes: Math.ceil(reach.reach.length / c.perMin) });
 });
