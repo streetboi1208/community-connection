@@ -129,11 +129,70 @@ test('event-day check-in with the code earns event points; attendance marks and 
   assert.equal((await C.mia.get('/api/admin/tickets?past=1')).data.events.filter(x => x.id === ev).length, 1);
 });
 
+test('next release date and "everyone at once" schedules', () => {
+  const t = { offer_start: '2027-01-01', days_per_tier: 3, date: '2027-01-30', all_by: 7, manual_stage: -1, reached_stage: -1, release_mode: 'tiers', market_id: 1 };
+  assert.deepEqual(T.nextRelease(t, '2027-01-02'), { date: '2027-01-04', stage: 1 });
+  assert.equal(T.nextRelease({ ...t, manual_stage: 4 }, '2027-01-02'), null);
+  const all = { ...t, release_mode: 'all' };
+  assert.equal(T.stageOf(all, '2026-12-31'), -1);
+  assert.equal(T.stageOf(all, '2027-01-01'), 4, 'everyone on day one');
+  assert.equal(T.nextRelease(all, '2027-01-01'), null);
+  T._setRules({ 1: 'all' });
+  assert.equal(T.stageOf({ ...t, release_mode: 'market' }, '2027-01-01'), 4, 'follows the market rule');
+  assert.equal(T.stageOf({ ...t, release_mode: 'tiers' }, '2027-01-01'), 0, 'event picks tiers itself');
+  T._setRules({});
+});
+
+test('market release rules: Lubbock opens to everyone at once; notices stay in the market', async () => {
+  const lub = await one(`SELECT id FROM markets WHERE name='Lubbock'`);
+  const pb = await one(`SELECT id FROM markets WHERE name='Permian Basin'`);
+  assert.equal((await C.eve.put('/api/admin/tickets/rules', { market_id: lub.id, mode: 'all' })).status, 403);
+  assert.equal((await C.lou.put('/api/admin/tickets/rules', { market_id: pb.id, mode: 'all' })).status, 403, 'market admin: own market only');
+  const ok = await C.lou.put('/api/admin/tickets/rules', { market_id: lub.id, mode: 'all' });
+  assert.equal(ok.status, 200);
+  assert.equal(ok.data.rules.find(x => x.market_id === lub.id).mode, 'all');
+  await addPerson({ one }, 'K-7', 'lee.lub', { market: 'Lubbock' });
+  const lee = await new Client().login('lee.lub');
+  const r = await C.lou.post('/api/admin/tickets', { title: 'Lubbock Gala', market_id: lub.id, venue: 'Civic Center', address: '1501 Mac Davis Ln, Lubbock, TX', date: addD(today(), 14), start_time: '18:00', kind: 'evening', seats: 10, max_guests: 2, offer_start: today() });
+  assert.equal(r.status, 200);
+  const a = (await C.lou.get('/api/admin/tickets')).data.events.find(x => x.id === r.data.id);
+  assert.equal(a.mode, 'all'); assert.equal(a.stage, 4); assert.equal(a.next, null);
+  assert.equal((await lee.get('/api/tickets')).data.events.filter(x => x.id === r.data.id).length, 1, 'everyone sees it on day one');
+  const leeId = (await one(`SELECT id FROM employees WHERE username='lee.lub'`)).id;
+  const eveId = (await one(`SELECT id FROM employees WHERE username='eve.emp'`)).id;
+  const sms = await one(`SELECT body FROM sms_messages WHERE kind='tickets' AND employee_id=$1 AND body LIKE '%Lubbock Gala%'`, [leeId]);
+  assert.ok(sms, 'Lubbock employee told'); assert.match(sms.body, /guest/);
+  assert.equal((await one(`SELECT count(*)::int n FROM sms_messages WHERE employee_id=$1 AND body LIKE '%Lubbock Gala%'`, [eveId])).n, 0, 'Permian Basin not told');
+  // Permian Basin still uses tiers.
+  const p = await C.mia.post('/api/admin/tickets', { title: 'PB Dinner', market_id: pb.id, venue: 'Petroleum Club', address: '501 W Wall St, Midland, TX', date: addD(today(), 20), start_time: '18:30', kind: 'evening', seats: 6, offer_start: today(), days_per_tier: 3, all_by: 7 });
+  const pa = (await C.mia.get('/api/admin/tickets')).data.events.find(x => x.id === p.data.id);
+  assert.equal(pa.mode, 'tiers'); assert.equal(pa.stage, 0); assert.equal(pa.next.date, addD(today(), 3));
+  // An event can override its market's rule.
+  assert.equal((await C.mia.put(`/api/admin/tickets/${p.data.id}`, { release_mode: 'all' })).status, 200);
+  assert.equal((await C.eve.get('/api/tickets')).data.events.filter(x => x.id === p.data.id).length, 1);
+  await C.lou.put('/api/admin/tickets/rules', { market_id: lub.id, mode: 'tiers' });
+});
+
+test('last call goes the business day before the next release, once, to people who can claim and have not', async () => {
+  const pb = await one(`SELECT id FROM markets WHERE name='Permian Basin'`);
+  const r = await C.mia.post('/api/admin/tickets', { title: 'Rotary Luncheon', market_id: pb.id, venue: 'Hall', address: '2 Main St, Midland, TX', date: addD(today(), 25), start_time: '12:00', kind: 'luncheon', seats: 4, offer_start: addD(today(), -2), days_per_tier: 3, all_by: 0 });
+  const id = r.data.id;
+  // Executives opened 2 days ago; SVPs open tomorrow.
+  assert.equal((await C.mia.get('/api/admin/tickets')).data.events.find(x => x.id === id).next.date, addD(today(), 1));
+  const n = await T.sendLastCall(require('../src/sendwindow').at(today(), '12:00'));
+  assert.ok(n >= 1, 'executive who has not claimed is told');
+  const eliId = (await one(`SELECT id FROM employees WHERE username='eli.exec'`)).id;
+  assert.ok(await one(`SELECT 1 FROM sms_messages WHERE employee_id=$1 AND body LIKE '%Last call: Rotary Luncheon%'`, [eliId]));
+  const samId = (await one(`SELECT id FROM employees WHERE username='sam.svp'`)).id;
+  assert.equal(await one(`SELECT 1 FROM sms_messages WHERE employee_id=$1 AND body LIKE '%Last call: Rotary%'`, [samId]), null, 'SVPs are not open yet');
+  assert.equal(await T.sendLastCall(), 0, 'only once');
+});
+
 test('release notices go to each newly opened group once; cancel tells claimers', async () => {
   const pb = await one(`SELECT id FROM markets WHERE name='Permian Basin'`);
   const r = await C.mia.post('/api/admin/tickets', { title: 'Holiday Concert', market_id: pb.id, venue: 'Arena', address: '1 Arena Rd, Midland, TX', date: addD(today(), 30), start_time: '19:00', kind: 'none', seats: 4, offer_start: today(), days_per_tier: 3, all_by: 7 });
-  const n1 = await T.sendReleaseNotices();
-  assert.ok(n1 >= 1, 'executives told');
+  const told = await one(`SELECT count(*)::int n FROM push_log WHERE dedupe_key LIKE $1`, [`tkopen:${r.data.id}:%`]);
+  assert.ok(told.n >= 1 || (await one(`SELECT count(*)::int n FROM sms_messages WHERE kind='tickets' AND body LIKE '%Holiday Concert%'`)).n >= 1, 'executives told when it was created');
   assert.equal(await T.sendReleaseNotices(), 0, 'only once per group');
   const texts = await one(`SELECT count(*)::int n FROM sms_messages WHERE kind='tickets'`);
   assert.ok(texts.n >= 1);
