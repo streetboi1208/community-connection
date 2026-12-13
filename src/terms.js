@@ -4,6 +4,20 @@
 // app and puts the person on the admins' "Declined terms" list so someone can reach out.
 const { q, one, many, setting, audit } = require('./db');
 
+// Rules 2 and 4 were revised Dec 13 2026 (Eddie): employees are encouraged to share event photos and videos with
+// family and friends; only harmful sharing, coworkers' personal details and bank business stay off limits.
+// Rules restrict personal details, not coworker names or working conditions (National Labor Relations Act).
+const OLD_RULE_2 = "2. Keep CNB information inside CNB. Do not share what you see here (coworker names, schedules, photos, bank information, training content or reports) with anyone outside the bank, including competitors and the media. CNB's Code of Conduct and confidentiality policies apply here just as they do at work.";
+const OLD_RULE_4 = '4. Be respectful. Only share photos and comments you would be comfortable sharing at work.';
+const RULE_2 = `2. Share our moments, protect our information. We want you to save and share photos and videos from CNB events with your family and friends, including on your personal social media. When you share, please:
+   - Keep coworkers' personal details private. That means phone numbers, addresses, schedules and anything else from their profiles.
+   - Keep bank business private: customer information, bank information, reports, training content, and anything marked internal.
+   - Respect the people in the picture. Don't post a photo a coworker has asked you not to share, and take a post down if a coworker or CNB asks you to. Only share photos of people a nonprofit serves, especially children, if the nonprofit allows it.
+   - Represent CNB honestly. Don't edit photos or write captions that misrepresent CNB, speak for the bank, or suggest CNB endorses a cause, candidate or product. Send media and press questions to Marketing.
+   - Keep the app itself private. Don't share your sign-in or give anyone outside CNB access to Community Connection.
+CNB's Code of Conduct and social media policy apply here just as they do at work.`;
+const RULE_4 = `4. Be respectful. Only post photos and comments you'd be comfortable sharing at work. Never use anything from Community Connection to embarrass, harass or harm a coworker, a nonprofit partner or CNB.`;
+
 // Draft wording for Compliance and HR to review. Admins can edit and publish it under Settings.
 const DEFAULT_TEXT = `Welcome to CNB Community Connection, Community National Bank's app for volunteering, events, training and team news.
 
@@ -11,11 +25,11 @@ By using Community Connection, you agree to:
 
 1. Use it for CNB purposes. Use the app to take part in CNB volunteering, events, training and culture programs, for your benefit as a CNB employee.
 
-2. Keep CNB information inside CNB. Do not share what you see here (coworker names, schedules, photos, bank information, training content or reports) with anyone outside the bank, including competitors and the media. CNB's Code of Conduct and confidentiality policies apply here just as they do at work.
+${RULE_2}
 
 3. Be accurate. Hours, photos and other details you submit must be true. Photos you submit to prove volunteer hours must show you at the event.
 
-4. Be respectful. Only share photos and comments you would be comfortable sharing at work.
+${RULE_4}
 
 Text messages and other notices
 By selecting "I agree to receive text messages" you agree that Community National Bank may send automated text messages about Community Connection (volunteer shift reminders, event updates and program news) to the mobile number on your profile. Message frequency varies; usually no more than one text a day. Message and data rates may apply. Reply HELP for help. You can reply STOP at any time to stop texts; when you do, the Community Connection team is told so someone can follow up with you. Texts are part of using Community Connection, so the app itself has no separate opt-out switch. CNB also contacts you by email at your CNB work email and, if you turn them on, by app notifications on your phone.
@@ -68,4 +82,25 @@ async function declined(marketId) {
      ORDER BY e.terms_declined_at DESC`, [marketId]);
 }
 
-module.exports = { DEFAULT_TEXT, current, stateFor, gate, record, declined };
+// One-time update for the Dec 13 2026 photo-sharing revision (run from db/migrate.js). If an admin saved their
+// own copy of the old wording, rules 2 and 4 are swapped in place. If anyone had already accepted the terms,
+// the version goes up by one so everyone re-accepts at their next sign-in. Fresh installs just start on the new text.
+async function migratePhotoSharing(pool) {
+  const FLAG = 'terms_rev_photo_sharing';
+  const get = async k => { const r = await pool.query('SELECT value FROM settings WHERE key=$1', [k]); return r.rows[0] ? r.rows[0].value : undefined; };
+  const put = (k, v) => pool.query(`INSERT INTO settings (key, value) VALUES ($1,$2) ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value`, [k, JSON.stringify(v)]);
+  if (await get(FLAG)) return;
+  const saved = String((await get('terms_text')) || '');
+  if (saved && saved.includes(OLD_RULE_2)) await put('terms_text', saved.replace(OLD_RULE_2, RULE_2).replace(OLD_RULE_4, RULE_4));
+  else if (saved) console.warn('Terms: an admin saved custom wording, so the photo-sharing revision was not applied to it.');
+  const accepted = (await pool.query('SELECT 1 FROM employees WHERE terms_version > 0 LIMIT 1')).rowCount > 0;
+  if (accepted) {
+    const version = (Number(await get('terms_version')) || 1) + 1;
+    await put('terms_version', version);
+    await put('terms_updated_on', new Date().toLocaleDateString('en-CA', { timeZone: 'America/Chicago' }));
+    await pool.query('INSERT INTO audit_log (actor_id, action, target, detail) VALUES (NULL,$1,$2,$3)', ['terms.published', 'settings', JSON.stringify({ version, reason: 'photo sharing revision' })]);
+  }
+  await put(FLAG, true);
+}
+
+module.exports = { DEFAULT_TEXT, current, stateFor, gate, record, declined, migratePhotoSharing };
