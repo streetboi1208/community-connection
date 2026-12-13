@@ -54,7 +54,7 @@
     const d = isNew ? { nonprofit: { market_id: S.me.market_id }, causes: (await get('/admin/nonprofits')).causes } : await get(`/admin/nonprofits/${id}` + (st.year ? '?year=' + st.year : ''));
     const n = d.nonprofit, m = d.impact;
     const f = (k, l, ph, span, type) => `<div class="field${span ? ' span' : ''}"><label for="npf-${k}">${l}</label><input class="input" id="npf-${k}" name="${k}" ${type ? `type="${type}"` : ''} value="${esc(n[k] || '')}" placeholder="${ph || ''}"${k === 'name' ? ' required maxlength="120"' : ''}></div>`;
-    const form = `<form class="panel" id="npForm"><h2>On file</h2>
+    const form = `<form class="panel" id="npForm"><h2>On File</h2>
       ${isNew ? '' : `<div class="field"><span class="flabel">Logo</span><div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">${logo(n, 56)}<label class="btn sm ghost" for="npf-logo" style="cursor:pointer">${n.has_logo ? 'Replace logo' : 'Upload logo'}</label><input type="file" id="npf-logo" accept="image/png,image/jpeg,image/webp" hidden>${n.has_logo ? '<button class="btn sm ghost" type="button" id="logoRm">Remove</button>' : ''}</div><small class="muted">Shows on every opportunity with this nonprofit. A square PNG with a clear background looks best.</small></div>`}
       <div class="formgrid">
         ${f('name', 'Legal name', '', true)}${f('ein', 'Tax ID (EIN)', '00-0000000')}
@@ -71,7 +71,7 @@
       <div class="btnrow"><button class="btn red" type="submit">${isNew ? 'Add nonprofit' : 'Save'}</button>${isNew ? '<a class="btn ghost" href="#/admin/nonprofits">Cancel</a>' : ''}</div>
       <small class="muted">Visible to admins who create volunteer opportunities. The main contact here is the nonprofit's contact, not the CNB contact.</small></form>`;
     if (isNew) {
-      main.innerHTML = `<a class="back" href="#/admin/nonprofits">${I.left}All nonprofits</a><h1>Add nonprofit</h1>${form}`;
+      main.innerHTML = `<a class="back" href="#/admin/nonprofits">${I.left}All nonprofits</a><h1>Add Nonprofit</h1>${form}`;
     } else {
       const yrs = [...new Set([String(new Date().getFullYear()), ...d.years.map(String)])];
       main.innerHTML = `<a class="back" href="#/admin/nonprofits">${I.left}All nonprofits</a>

@@ -159,7 +159,7 @@
     };
     const finish = () => {
       const missed = p.answers.filter(w => !st.found.includes(w));
-      root.innerHTML = `<div class="gstart"><h2>${rank()}: ${total()} points</h2><p>You found ${st.found.length} of ${p.answers.length} words.</p>${missed.length ? `<details><summary>Words you missed</summary><p class="sp-miss">${missed.map(w => esc(w.toLowerCase())).join(', ')}</p></details>` : ''}</div>`;
+      root.innerHTML = `<div class="gstart"><h2>${rank()}: ${total()} Points</h2><p>You found ${st.found.length} of ${p.answers.length} words.</p>${missed.length ? `<details><summary>Words you missed</summary><p class="sp-miss">${missed.map(w => esc(w.toLowerCase())).join(', ')}</p></details>` : ''}</div>`;
       setTimeout(() => done(Math.min(100, Math.round(total() / goal * 100)), `${rank()}: ${st.found.length} words, ${total()} points`), 2200);
     };
     keys(root, e => {

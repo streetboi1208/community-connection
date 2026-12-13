@@ -2,7 +2,7 @@
    Same screens and words as the preview; everything saves. The server enforces every rule. */
 (function () {
   const C = () => window.CC;
-  const TIERS = ['Executive officers', 'SVPs', 'Banking officers', 'Culture Committee', 'All employees'];
+  const TIERS = ['Executive Officers', 'SVPs', 'Banking officers', 'Culture Committee', 'All employees'];
   const KINDS = [['evening', 'Dinner or evening event (0.5 pt/hr, max 2 hrs)'], ['luncheon', 'Luncheon (0.25 pt/hr, max 2 hrs)'], ['none', 'Other (no points)']];
   const KLABEL = { evening: 'Evening event · 0.5 pt/hr, max 2 hrs', luncheon: 'Luncheon · 0.25 pt/hr, max 2 hrs', none: 'No points' };
   const DRESS = ['Casual', 'Business casual', 'Business professional', 'Cocktail attire', 'Black tie', 'Western or ranch wear', 'Bank shirt or CNB gear', 'See notes'];
@@ -70,7 +70,7 @@
         return `<div class="row" style="flex-direction:column;align-items:stretch;gap:12px">
         <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap"><div class="cal"><div class="m">${fmtDate(t.date, { month: 'short' })}</div><div class="d">${d8(t.date).getDate()}</div></div>
           <div class="grow"><div class="eyebrow">${esc(t.kindLabel)}</div><h3>${esc(t.title)}</h3><div class="meta">${I.clock}${fmtDate(t.date, { weekday: 'short', month: 'short', day: 'numeric' })}, ${ttime(t)} · ${esc(t.venue)}</div>
-          <div class="meta">${I.pin}${esc(t.address)}</div>${t.dress ? `<section class="wear" aria-label="Dress code" style="max-width:520px"><h2>${I.shirt}Dress code</h2><div class="wbody"><span><span class="wtag">${esc(t.dress)}</span>${t.dress_note ? '<br>' + esc(t.dress_note) : ''}</span></div></section>` : ''}
+          <div class="meta">${I.pin}${esc(t.address)}</div>${t.dress ? `<section class="wear" aria-label="Dress code" style="max-width:520px"><h2>${I.shirt}Dress Code</h2><div class="wbody"><span><span class="wtag">${esc(t.dress)}</span>${t.dress_note ? '<br>' + esc(t.dress_note) : ''}</span></div></section>` : ''}
           ${t.contact ? `<div class="meta">${I.people}<span><b>CNB contact:</b> ${esc(t.contact)}</span></div>` : ''}${t.host ? `<small class="muted">Hosted by ${esc(t.host)}</small>` : ''}
           ${t.details ? `<p class="muted" style="margin:4px 0 0;font-size:.88rem;white-space:pre-line">${esc(t.details)}</p>` : ''}
           ${t.going.length ? `<div class="meta">${I.check}<span><b>Going:</b> ${t.going.map(c => esc(c.name) + (c.me ? ' (you)' : '') + (c.guests ? ' +' + c.guests : '')).join(', ')}</span></div>` : ''}</div>
@@ -140,7 +140,7 @@
     adData = await get('/admin/tickets' + (st.past ? '?past=1' : ''));
     const today = adData.today;
     const dayOpts = (cur, list, lbl) => list.map(n => `<option value="${n}" ${cur === n ? 'selected' : ''}>${lbl(n)}</option>`).join('');
-    C().main.innerHTML = `<div id="tkA"><a class="back" href="#/admin">${I.left}Your tools</a>
+    C().main.innerHTML = `<div id="tkA"><a class="back" href="#/admin">${I.left}Your Tools</a>
       <div style="display:flex;flex-wrap:wrap;gap:12px;align-items:center"><h1 style="flex:1">Tickets</h1><a class="btn red" href="#/admin/tickets/new">${I.plus.replace('<svg', '<svg width="18" height="18"')}New ticketed event</a></div>
       <p class="muted" style="margin:-8px 0 0">Each event builds its own release schedule from its start date and the days you give each group. Release early anytime if seats aren't moving.</p>
       ${st.past ? '' : `<details class="panel" style="gap:8px"><summary><b>Release rules by market</b> <small class="muted">${esc(adData.rules.map(x => x.market + ': ' + (x.mode === 'all' ? 'everyone at once' : 'tiers')).join(' · '))}</small></summary>
@@ -228,7 +228,7 @@
     const valid = d.title.trim() && d.venue.trim() && d.address.trim() && d.date && d.start_time && Number(d.seats) > 0;
     const curV = vs.venues.find(v => v.venue === d.venue && v.address === d.address);
     const mk = id2 => (S.meta.markets.find(m => m.id === Number(id2)) || {}).name || '';
-    C().main.innerHTML = `<div id="tnP"><a class="back" href="#/admin/tickets">${I.left}Tickets</a><h1>${isNew ? 'New ticketed event' : 'Edit ticketed event'}</h1>
+    C().main.innerHTML = `<div id="tnP"><a class="back" href="#/admin/tickets">${I.left}Tickets</a><h1>${isNew ? 'New Ticketed Event' : 'Edit Ticketed Event'}</h1>
     <div class="detail"><div class="panel"><div class="formgrid">
       ${f('title', 'Event name', 'e.g. Chamber of Commerce Annual Banquet', true, '', 'maxlength="160"')}
       ${f('host', 'Hosted by (optional)', 'e.g. Midland Chamber of Commerce', true, '', 'maxlength="160"')}
@@ -249,7 +249,7 @@
       <div class="formgrid">${sel('poc_id', 'CNB contact person', cs.contacts.map(p => [p.id, p.name + (p.id === S.me.id ? ' (you)' : '')]))}
       ${sel('poc_mode', 'Notify them', [['each', 'On every sign-up or cancellation'], ['daily', 'Once a day, summary'], ['off', "Don't notify"]])}</div>
       <small class="muted">Defaults to whoever creates it. Employees see this person as the contact for questions. Notices go to the app.</small></div>
-    <h2>Release schedule</h2>
+    <h2>Release Schedule</h2>
     <div class="formgrid">
       ${sel('release_mode', 'Release', [['market', `${mk(d.market_id)} rule (${mktRule === 'all' ? 'everyone at once' : 'tiers'})`], ['tiers', MODES.tiers], ['all', MODES.all]], true)}
       ${f('offer_start', 'Offer starts', '', false, 'date')}
@@ -314,6 +314,6 @@
     routes: [[/^#\/events$/, vEvents], [/^#\/admin\/tickets$/, vTickets], [/^#\/admin\/tickets\/(new|\d+)$/, vTNew]],
     // Replaces the preview links for Events (everyone) and Tickets (people who manage them).
     links: { events: () => '#/events', tickets: () => (C().can('tickets.manage') ? '#/admin/tickets' : null) },
-    tools: () => [['tickets.manage', '#/admin/tickets', 'ticket', 'Ticketed events']]
+    tools: () => [['tickets.manage', '#/admin/tickets', 'ticket', 'Ticketed Events']]
   });
 })();

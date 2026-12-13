@@ -1,11 +1,11 @@
 /* Culture Committee hub: Raffle prizes and Lead payouts.
-   Same screens and words as the preview's Committee hub tabs (mockup v89). The server enforces every rule. */
+   Same screens and words as the preview's Committee Hub tabs (mockup v89). The server enforces every rule. */
 (function () {
   const C = () => window.CC;
   const st = { pnew: false, pw: null, ln: false };
   const md = d => C().fmtDate(d, { month: 'short', day: 'numeric' });
   const m0 = v => C().money(v).replace('.00', '');
-  const head = (key, note) => window.CC_CCHEAD ? window.CC_CCHEAD(key, note) : `<a class="back" href="#/cc">${C().I.left}Committee hub</a>`;
+  const head = (key, note) => window.CC_CCHEAD ? window.CC_CCHEAD(key, note) : `<a class="back" href="#/cc">${C().I.left}Committee Hub</a>`;
 
   // ================= raffle prizes =================
   async function vPrizes() {
@@ -22,7 +22,7 @@
       return `<tr><td>${esc(p.raffle)}${p.from_drawing ? ' <small class="muted">· live drawing</small>' : ''}</td><td><b>${esc(p.prize)}</b></td>${type}<td>${winner}</td><td>${given}</td></tr>`;
     };
     main.innerHTML = `${head('prizes', lead ? 'Who got what from each raffle, by prize type.' : 'Who won what from committee raffles.')}<div id="prP" style="display:flex;flex-direction:column;gap:14px;margin-top:12px">${kpis}
-      <div class="panel" style="gap:10px"><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><h2 style="flex:1">Who got what</h2>${lead ? '<button class="btn sm red" type="button" data-ppnew>+ Add a prize</button><button class="btn sm ghost" type="button" data-ppcsv>Download CSV</button>' : ''}</div>
+      <div class="panel" style="gap:10px"><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><h2 style="flex:1">Who Got What</h2>${lead ? '<button class="btn sm red" type="button" data-ppnew>+ Add a prize</button><button class="btn sm ghost" type="button" data-ppcsv>Download CSV</button>' : ''}</div>
       ${st.pnew && lead ? form : ''}
       ${d.prizes.length ? `<div class="tablewrap"><table class="stbl" style="min-width:${lead ? 720 : 480}px"><thead><tr><th>Raffle</th><th>Prize</th>${lead ? '<th>Type</th><th class="num">Value</th>' : ''}<th>Winner</th><th>Handed out</th></tr></thead><tbody>${d.prizes.map(row).join('')}</tbody></table></div>` : '<p class="muted" style="margin:0">No prizes yet.</p>'}
       <small class="muted">Winners from the live raffle drawing fill in here automatically. ${lead ? 'Gift cards and cash given to employees are generally taxable income regardless of amount. Confirm handling with Payroll or your CFO. Based on trained knowledge (no live source).' : ''}</small></div></div>`;

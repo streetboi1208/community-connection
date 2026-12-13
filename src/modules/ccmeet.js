@@ -302,7 +302,7 @@ async function tick(now = new Date()) {
   const ids = (await many(`SELECT id FROM employees WHERE active AND culture_committee AND username IS NOT NULL`)).map(x => x.id);
   const items = (await agenda(next.date)).length;
   const day = new Date(next.date + 'T12:00:00Z').toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric', timeZone: 'UTC' });
-  const body = `${day}, ${next.location || 'committee meeting'}. ${items} agenda item${items === 1 ? '' : 's'}. See the agenda in the Committee hub.`;
+  const body = `${day}, ${next.location || 'committee meeting'}. ${items} agenda item${items === 1 ? '' : 's'}. See the agenda in the Committee Hub.`;
   try { await require('../push').sendTo(ids, { title: 'Committee meeting agenda', body, url: '/#/cc/meetings', tag: key }); } catch (e) { console.error('ccmeet push:', e.message); }
   const sms = require('../sms');
   for (const id of ids) { try { await sms.sendToEmployee(id, `Committee meeting agenda: ${body}`, { kind: 'committee', dedupeKey: `${key}:${id}` }); } catch (e) { /* logged by sms */ } }

@@ -1,12 +1,12 @@
 /* Culture Committee hub: Subcommittees (assign members, a lead, and a discussion board for each).
-   Same screens and words as the preview's Committee hub Subcommittees tab (mockup v89). The server enforces every rule. */
+   Same screens and words as the preview's Committee Hub Subcommittees tab (mockup v89). The server enforces every rule. */
 (function () {
   const C = () => window.CC;
   const st = { ed: null, nt: null, rn: null };
   const md = d => new Date(d).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'America/Chicago' });
   const head = (run) => window.CC_CCHEAD
     ? window.CC_CCHEAD('subs', run ? 'You manage subcommittees: create them, name a lead and assign members.' : 'Every member can read every board. Members of a subcommittee post in it.')
-    : `<a class="back" href="#/cc">${C().I.left}Committee hub</a><h1>Subcommittees</h1>`;
+    : `<a class="back" href="#/cc">${C().I.left}Committee Hub</a><h1>Subcommittees</h1>`;
 
   async function vSubs() {
     const { get, esc, main } = C();

@@ -115,7 +115,7 @@
     const wrap = document.createElement('div');
     wrap.className = 'ccmodal'; wrap.setAttribute('role', 'dialog'); wrap.setAttribute('aria-modal', 'true'); wrap.setAttribute('aria-labelledby', 'insT');
     const safari = !/crios|fxios|edgios/i.test(navigator.userAgent);
-    wrap.innerHTML = `<div class="ccbox sheet"><h2 id="insT">Add it to your home screen</h2>
+    wrap.innerHTML = `<div class="ccbox sheet"><h2 id="insT">Add It to Your Home Screen</h2>
       ${isIOS() ? `<ol class="steps">${safari ? '' : '<li>Open this page in <b>Safari</b> (iPhone only lets Safari add web apps).</li>'}
         <li>Tap the <b>Share</b> button <span class="shareico" aria-hidden="true">${SHARE}</span> at the bottom of the screen.</li>
         <li>Scroll down and tap <b>Add to Home Screen</b>.</li><li>Tap <b>Add</b>. The CNB icon appears with your other apps.</li></ol>`
@@ -151,7 +151,7 @@
     // Ledger (the AI assistant) sits in the middle when it's turned on (Eddie, Dec 12 2026).
     if (S.asst) items.splice(2, 0, ['#/ask', S.asst.name, `<span class="xledic">${I.chat}</span>`]);
     // People with a role get one more link on wide screens; on phones their tools are on Home and under More.
-    if (hasAdmin()) items.splice(items.length - 1, 0, ['#/admin', 'Your tools', I.grid]);
+    if (hasAdmin()) items.splice(items.length - 1, 0, ['#/admin', 'Your Tools', I.grid]);
     return items;
   }
   // "View as": a yellow bar on every page while an Administrator sees the app as someone else.
@@ -302,7 +302,7 @@
   function vPassword() {
     const first = S.me && S.me.must_change;
     main.innerHTML = `<form class="panel" id="pf" style="max-width:460px">
-      <h1>${first ? 'Set your password' : 'Change password'}</h1>
+      <h1>${first ? 'Set Your Password' : 'Change Password'}</h1>
       ${first ? '<p class="muted" style="margin:0">Welcome! Replace the temporary password with one only you know.</p>' : ''}
       <div class="field"><label for="p0">${first ? 'Temporary password' : 'Current password'}</label><input class="input" id="p0" name="current" type="password" autocomplete="current-password" required></div>
       <div class="field"><label for="p1">New password</label><input class="input" id="p1" name="next" type="password" autocomplete="new-password" minlength="10" required><small>At least 10 characters, mixing letters with numbers or symbols.</small></div>
@@ -329,7 +329,7 @@
     const paras = esc(t.text).split(/\n{2,}/).map(x => `<p>${x.replace(/\n/g, '<br>')}</p>`).join('');
     main.innerHTML = `<form class="panel terms" id="tf" style="max-width:640px;margin:0 auto">
       <img class="tlogo" src="/img/logo-navy.png" alt="Community National Bank">
-      <h1>Terms and disclosures</h1>
+      <h1>Terms and Disclosures</h1>
       <p class="muted" style="margin:0">${t.declinedBefore ? 'Welcome back. ' : ''}Before you start, please read and agree to how Community Connection is used.${t.updated ? ` Updated ${fmtDate(t.updated, { month: 'long', day: 'numeric', year: 'numeric' })}.` : ''}</p>
       <div class="tbody" tabindex="0" aria-label="Terms and disclosures">${paras}</div>
       <label class="toggle tchk"><input type="checkbox" name="agree" required><span class="sw"></span><small><b>I agree to the terms and disclosures.</b> I'll use Community Connection for CNB purposes and won't share its information outside the bank.</small></label>
@@ -353,7 +353,7 @@
       try { await api('POST', '/terms/decline'); } catch (err) { /* signed out either way */ }
       S.me = null; S.terms = null; S.meta = null;
       $('#top').hidden = true; $('#tabbar').hidden = true;
-      main.innerHTML = `<div class="panel" style="max-width:520px;margin:0 auto"><h1>You're signed out</h1>
+      main.innerHTML = `<div class="panel" style="max-width:520px;margin:0 auto"><h1>You're Signed Out</h1>
         <p style="margin:0">Community Connection needs your agreement to the terms and to texts. An administrator has been told and will reach out to answer any questions.</p>
         <p class="muted" style="margin:0">Changed your mind? Sign in again and choose "Agree and continue".</p>
         <a class="btn red" href="#/login">Back to sign in</a></div>`;
@@ -366,7 +366,7 @@
     if (!m || !m.pending) return go('#/');
     const later = '<button class="btn ghost" type="button" id="tsLater">Not now (admin tools stay off)</button>';
     if (m.pending === 'verify') {
-      main.innerHTML = `<form class="panel" id="tsf" style="max-width:460px"><h1>Two-step sign-in</h1>
+      main.innerHTML = `<form class="panel" id="tsf" style="max-width:460px"><h1>Two-Step Sign-in</h1>
         <p class="muted" style="margin:0">Open your authenticator app and enter the 6-digit code for CNB Community Connection.</p>
         <div class="field"><label for="tsc">Code</label><input class="input" id="tsc" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="12" required autofocus></div>
         <details><summary>Lost your phone?</summary><p class="muted" style="margin:6px 0 0">Enter one of your recovery codes (like 7KQ4-M2XD) in the box above. Each works once. No codes left? An Administrator can reset two-step sign-in for you.</p></details>
@@ -377,7 +377,7 @@
       });
     } else {
       const s = await api('POST', '/mfa/setup');
-      main.innerHTML = `<form class="panel" id="tsf" style="max-width:520px"><h1>Set up two-step sign-in</h1>
+      main.innerHTML = `<form class="panel" id="tsf" style="max-width:520px"><h1>Set Up Two-Step Sign-in</h1>
         <p class="muted" style="margin:0">Your admin role can see coworkers' information, so it needs a second step: a code from an app on your phone. It takes about a minute, and you'll enter a code each time you sign in.</p>
         <ol class="tsteps"><li>Install an authenticator app if you don't have one: Microsoft Authenticator, Google Authenticator or Authy (all free).</li>
           <li>In the app, add an account and scan this code.</li></ol>
@@ -393,7 +393,7 @@
     $('#tsLater').addEventListener('click', () => { S.mfaLater = true; go('#/'); });
   }
   function showRecovery(codes, first) {
-    main.innerHTML = `<div class="panel" style="max-width:520px"><h1>${first ? 'Two-step sign-in is on' : 'New recovery codes'}</h1>
+    main.innerHTML = `<div class="panel" style="max-width:520px"><h1>${first ? 'Two-Step Sign-In Is On' : 'New Recovery Codes'}</h1>
       <p style="margin:0">Save these recovery codes somewhere safe (not in a text or email). If you lose your phone, each one signs you in once.${first ? '' : ' Your old codes no longer work.'}</p>
       <div class="tscodes">${codes.map(c => `<span class="pw">${esc(c)}</span>`).join('')}</div>
       <small class="muted">These won't be shown again.</small>
@@ -422,13 +422,13 @@
       ${askCard()}
       ${h.pendingHours ? `<a class="mrow" href="#/activity"><span class="pill warn">Pending</span><span class="grow">${h.pendingHours} hour entr${h.pendingHours > 1 ? 'ies are' : 'y is'} waiting for approval</span>${I.right}</a>` : ''}
       ${sum ? homeTools(sum) : ''}
-      ${nx ? `<section class="xsec"><div class="xsh"><h2>Your next shift</h2><a href="#/activity">My activity</a></div>
+      ${nx ? `<section class="xsec"><div class="xsh"><h2>Your Next Shift</h2><a href="#/activity">My activity</a></div>
         <a class="xtk" href="#/opp/${nx.id}">${stub(nx.date)}<div class="xbd"><span class="xorg">${esc(nx.nonprofit || 'Community National Bank')}</span><h3>${esc(nx.title)}</h3>
           <span class="xmeta">${I.clock}${fmtT(nx.start_time)}${nx.end_time ? ' to ' + fmtT(nx.end_time) : ''}</span><span class="xmeta">${I.pin}${esc(nx.location)}</span>
           <span class="xtags"><span class="xchip n">${I.check}You're signed up</span></span></div></a></section>` : ''}
-      ${h.committeeMeeting ? `<section class="xsec"><div class="xsh"><h2>Next committee meeting</h2><a href="#/committee">All meetings</a></div>${meetingTicket(h.committeeMeeting, h.committeeMeeting.time_confirmed, '#/committee')}</section>` : ''}
+      ${h.committeeMeeting ? `<section class="xsec"><div class="xsh"><h2>Next Committee Meeting</h2><a href="#/committee">All meetings</a></div>${meetingTicket(h.committeeMeeting, h.committeeMeeting.time_confirmed, '#/committee')}</section>` : ''}
       <div id="modHome"></div>
-      ${g ? `<section class="xsec"><div class="xsh"><h2>Game of the week</h2><a href="#/play">All games</a></div>${gameStrip(g)}${dailyLine(g)}</section>` : ''}
+      ${g ? `<section class="xsec"><div class="xsh"><h2>Game of the Week</h2><a href="#/play">All games</a></div>${gameStrip(g)}${dailyLine(g)}</section>` : ''}
       <section class="xsec"><div class="xsh"><h2>Explore</h2><a href="#/more">See everything</a></div>
         <div class="xgrid4">${EXPLORE.map(([v, l, icn]) => `<a href="${v === 'gallery' ? '#/gallery' : live(v) || '/preview?view=' + v}">${I[icn]}<span>${l}</span></a>`).join('')}</div>
         ${exploreNote()}</section>`;
@@ -438,7 +438,7 @@
   // Executives: all of CNB with each market broken out.
   function marketBreakdown(h) {
     const peak = Math.max(1, ...h.markets.map(m => m.hours));
-    return `<section class="xsec"><div class="xsh"><h2>Hours by market</h2><span class="muted">${h.year}, executive view</span></div>
+    return `<section class="xsec"><div class="xsh"><h2>Hours by Market</h2><span class="muted">${h.year}, executive view</span></div>
       <div class="panel xmk">${h.markets.map(m => `<div class="xmkrow${m.name === h.market ? ' me' : ''}"><div class="xmkhd"><b>${esc(m.name)}</b><span><b>${Math.round(m.hours).toLocaleString('en-US')}</b> hrs</span></div>
         <div class="xmkbar"><i style="width:${Math.max(2, m.hours / peak * 100)}%"></i></div><small class="muted">${m.people} volunteer${m.people === 1 ? '' : 's'} · ${compact(m.impact)} value</small></div>`).join('')}
         <div class="xmkrow tot"><div class="xmkhd"><b>All of CNB</b><span><b>${Math.round(h.cnbHours).toLocaleString('en-US')}</b> hrs</span></div><small class="muted">${h.cnbPeople} volunteers · ${compact(h.cnbImpact)} value to our communities</small></div></div></section>`;
@@ -530,12 +530,12 @@
     const g = await get('/games');
     const dn = g.daily.filter(d => d.today != null).length;
     main.innerHTML = band(`<h1>Play</h1><p>New puzzles every morning and a new featured game every Monday. Scores are just for bragging rights.</p>`)
-      + `<section class="xsec"><div class="xsh"><h2>Today's puzzles</h2><span class="muted">${dn} of ${g.daily.length} done</span></div>
+      + `<section class="xsec"><div class="xsh"><h2>Today's Puzzles</h2><span class="muted">${dn} of ${g.daily.length} done</span></div>
         <div class="xdgrid">${g.daily.map(d => `<a href="#/play/${d.key}" class="${d.today != null ? 'done' : ''}">${gameArt(d.key)}<span class="xtx"><b>${esc(d.title)}</b><small>${d.today != null ? `${I.check}Done: ${d.today} points` : `About ${d.minutes} min`}</small>${d.players ? `<small>${d.players} teammate${d.players > 1 ? 's' : ''} played today</small>` : ''}</span></a>`).join('')}</div>
         <p class="xnote">A new puzzle each day you play, picked just for you: no repeats until you've seen them all. Your first finish each day counts.</p></section>`
-      + `<section class="xsec"><div class="xsh"><h2>Game of the week</h2></div>${featuredCard(g)}</section>`
-      + (g.board.length ? `<section class="xsec"><div class="xsh"><h2>This week's top ${g.board.length === 1 ? 'score' : g.board.length}</h2></div><div class="xlist xboard"><ol>${g.board.map((b, i) => `<li ${b.me ? 'class="me"' : ''}><span class="xrk">${i + 1}</span>${b.me ? 'You' : esc(b.name)}<span class="xsc">${b.score}</span></li>`).join('')}</ol></div></section>` : '')
-      + `<section class="xsec"><div class="xsh"><h2>Game library</h2></div><div class="xlist">${g.games.map(x => `<a href="#/play/${x.key}">${gameArt(x.key)}<span class="xtx"><b>${esc(x.title)}${x.key === g.featured ? ' <span class="xchip ro" style="margin-left:4px">This week</span>' : ''}</b><small>${esc(x.blurb)}</small>${g.mine[x.key] ? `<small>Your best this week: ${g.mine[x.key].best}</small>` : ''}</span>${chev()}</a>`).join('')}</div></section>`
+      + `<section class="xsec"><div class="xsh"><h2>Game of the Week</h2></div>${featuredCard(g)}</section>`
+      + (g.board.length ? `<section class="xsec"><div class="xsh"><h2>This Week's Top ${g.board.length === 1 ? 'Score' : g.board.length}</h2></div><div class="xlist xboard"><ol>${g.board.map((b, i) => `<li ${b.me ? 'class="me"' : ''}><span class="xrk">${i + 1}</span>${b.me ? 'You' : esc(b.name)}<span class="xsc">${b.score}</span></li>`).join('')}</ol></div></section>` : '')
+      + `<section class="xsec"><div class="xsh"><h2>Game Library</h2></div><div class="xlist">${g.games.map(x => `<a href="#/play/${x.key}">${gameArt(x.key)}<span class="xtx"><b>${esc(x.title)}${x.key === g.featured ? ' <span class="xchip ro" style="margin-left:4px">This week</span>' : ''}</b><small>${esc(x.blurb)}</small>${g.mine[x.key] ? `<small>Your best this week: ${g.mine[x.key].best}</small>` : ''}</span>${chev()}</a>`).join('')}</div></section>`
       + (g.preview.length ? `<section class="xsec"><div class="xlist"><details><summary><span class="xtx"><b>${g.preview.length} more game${g.preview.length > 1 ? 's' : ''} on the way</b><small>${g.preview.map(x => esc(x.title)).join(', ')}</small></span><span class="xtag">Preview</span>${chev()}</summary>
         ${g.preview.map(x => `<a href="/preview?view=${x.view}"><span class="xtx"><b>${esc(x.title)}</b><small>${esc(x.blurb)}</small></span>${chev()}</a>`).join('')}</details></div>
         <p class="xnote">Preview games use sample data and don't save scores yet.</p></section>` : '');
@@ -587,8 +587,8 @@
     const bulkBar = () => (drafts.length || waiting.length) && (S_CF.from601 || S_CF.status || S_CF.kind || S_CF.topic || S_CF.q)
       ? `<div class="note">${S_CF.from601 && counts.from601_drafts ? `Games written from The 601 start as drafts. Once the answer book is approved, turn them on here. ` : ''}<span class="btnrow" style="display:inline-flex;margin:.4rem 0 0">${drafts.length ? `<button class="btn red" id="clBulkOn">Turn on ${drafts.length} draft${drafts.length === 1 ? '' : 's'} shown</button>` : ''}${waiting.length ? `<button class="btn ghost" id="clBulkOk">Compliance: approve ${waiting.length} shown</button>` : ''}</span></div>` : '';
     const chip = (k, l, n) => `<button class="chip" data-kind="${k}" aria-pressed="${S_CF.kind === k}">${esc(l)}${n != null ? ` <span class="muted">${n}</span>` : ''}</button>`;
-    main.innerHTML = `<a class="back" href="#/admin">${I.left}Your tools</a>`
-      + band(`<h1>Content library</h1><p>The questions, words, category sets, facts and photos our games use. A game only uses an item that is active, has a source, isn't expired, and has Compliance's OK when it talks about products, rates, fees or deposit insurance.</p>
+    main.innerHTML = `<a class="back" href="#/admin">${I.left}Your Tools</a>`
+      + band(`<h1>Content Library</h1><p>The questions, words, category sets, facts and photos our games use. A game only uses an item that is active, has a source, isn't expired, and has Compliance's OK when it talks about products, rates, fees or deposit insurance.</p>
         <div class="xstrip"><div><b>${counts.live}</b><small>in games now</small></div><div><b>${counts.attention}</b><small>need attention</small></div><div><b>${counts.compliance}</b><small>waiting on Compliance</small></div><div><b>${counts.featured}</b><small>this month's priority</small></div></div>`)
       + `<div class="btnrow cl-actions">${m.canManage ? `<label class="sr" for="clAdd">Add an item</label><select class="input" id="clAdd" style="width:auto"><option value="">+ Add an item…</option>${Object.entries(m.kinds).map(([k, v]) => `<option value="${k}">${esc(v.label)}</option>`).join('')}</select>
           <a class="btn ghost" href="#/admin/content/import">Import a spreadsheet</a>` : ''}<a class="btn ghost" href="#/admin/content/guide">${I.book}Who gathers what</a><button class="btn ghost" id="clBook">${I.download}Answer book (PDF)</button>${can('the601.view') ? `<a class="btn ghost" href="#/admin/601">${I.org}The 601</a>` : ''}</div>
@@ -655,7 +655,7 @@
       ${!isNew ? `<div class="cl-pills">${contentPills(c)}</div>` : ''}
       <form class="panel formgrid cl-form" id="clf" style="max-width:980px" novalidate>
         <h2 class="span2">Content</h2>${body}
-        <h2 class="span2">Where it came from and who keeps it current</h2>
+        <h2 class="span2">Where It Came from and Who Keeps It Current</h2>
         ${topicSel}
         <div class="field"><label for="market_id">Market</label><select class="input" id="market_id" name="market_id" ${ro}><option value="">All markets</option>${m.markets.map(x => `<option value="${x.id}" ${c.market_id === x.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></div>
         ${f('source', 'Source', c.source, { req: 1, max: 300, wide: 1, help: 'Where this came from, so someone can check it later. For example: "HR new-hire packet, 2026" or "Lubbock market president, Dec 2026".' })}
@@ -669,7 +669,7 @@
         <p class="err span2" id="clErr" hidden></p>
         ${m.canManage ? `<div class="btnrow span2"><button class="btn red" type="submit">Save</button><a class="btn ghost" href="#/admin/content">Cancel</a>${!isNew ? `<button class="btn ghost" type="button" id="clDel">Delete</button>` : ''}</div>` : ''}
       </form>
-      ${!isNew && m.canReview && c.needs_compliance ? `<div class="panel" style="max-width:980px"><h2>Compliance review</h2><div class="field"><label for="rvNote">Note (required to ask for changes)</label><textarea class="input" id="rvNote" rows="2" maxlength="500"></textarea></div>
+      ${!isNew && m.canReview && c.needs_compliance ? `<div class="panel" style="max-width:980px"><h2>Compliance Review</h2><div class="field"><label for="rvNote">Note (required to ask for changes)</label><textarea class="input" id="rvNote" rows="2" maxlength="500"></textarea></div>
         <div class="btnrow"><button class="btn red" id="rvOk">Approve for games</button><button class="btn ghost" id="rvNo">Ask for changes</button></div></div>` : ''}
       ${!isNew && !m.canReview && !c.needs_compliance ? '' : ''}`;
     const tp = () => { const t = m.topics[$('#topic').value]; $('#topicHelp').textContent = t ? `Usually owned by ${t.owner}.` : ''; if (t && !$('#owner').value && m.canManage) $('#owner').value = t.owner; };
@@ -717,7 +717,7 @@
     const m = await cmeta();
     if (!m.canManage) return go('#/admin/content');
     const kinds = Object.entries(m.kinds).filter(([k]) => k !== 'photo_set');
-    main.innerHTML = `<a class="back" href="#/admin/content">${I.left}Content library</a><h1>Import a spreadsheet</h1>
+    main.innerHTML = `<a class="back" href="#/admin/content">${I.left}Content library</a><h1>Import a Spreadsheet</h1>
       <div class="panel" style="max-width:980px">
         <p style="margin:0">One type of content per file. Download the template, replace the example rows with real content, and save it as CSV or Excel. Every row needs a topic and a source.</p>
         <div class="field"><label for="ik">What's in the file?</label><select class="input" id="ik">${kinds.map(([k, v]) => `<option value="${k}">${esc(v.plural)}</option>`).join('')}</select></div>
@@ -765,16 +765,16 @@
       ['Just for fun, Texas and local', 'Culture Committee', 'Category sets for Huddle, words and clues for Crosstown, fun trivia. Keep it inclusive and work-appropriate.', 'Written by the committee; cite any outside source', 'Add a few each month'],
       ['Photo sets', 'Marketing (event photos)', 'Pick 8 to 40 clear photos from a published album and confirm photo releases.', 'Published event albums', 'One new set a month']
     ];
-    main.innerHTML = `<a class="back" href="#/admin/content">${I.left}Content library</a><h1>Who gathers what</h1>
+    main.innerHTML = `<a class="back" href="#/admin/content">${I.left}Content library</a><h1>Who Gathers What</h1>
       <div class="panel" style="max-width:1080px"><p style="margin:0">Each topic has an owner who adds content and keeps it current. The Content library shows every item's source, owner and review date, and flags anything expired, overdue or waiting on Compliance under <b>Needs attention</b>. These owners are a starting point. Change them to fit your teams.</p>
         <div class="tablewrap"><table class="table cl-guide"><thead><tr><th>Topic</th><th>Owner</th><th>What to gather</th><th>Good sources</th><th>Review</th></tr></thead><tbody>${ROWS.map(r => `<tr>${r.map((x, i) => `<td>${i === 0 ? `<b>${esc(x)}</b>` : esc(x)}</td>`).join('')}</tr>`).join('')}</tbody></table></div></div>
-      <div class="panel" style="max-width:1080px"><h2>Rules for every item</h2><ul class="cl-rules">
+      <div class="panel" style="max-width:1080px"><h2>Rules for Every Item</h2><ul class="cl-rules">
         <li><b>Name a source</b> for every item, so anyone can check it later.</li>
         <li><b>No rates, fees, APYs or promises</b> in games. Product and money items wait for Compliance before any game uses them, and an edit sends them back for review.</li>
         <li><b>Give it a shelf life.</b> Anything with a number, a year, or a person's title gets an expiry date. Games stop using expired items on their own.</li>
         <li><b>Photos need releases.</b> Only published albums can be used, and someone confirms that releases cover everyone recognizable before a photo set goes into Photo Match.</li>
         <li><b>Keep it kind.</b> No customer names or account details, no inside jokes at someone's expense, nothing political or religious.</li></ul></div>
-      <div class="panel" style="max-width:1080px"><h2>How the games use it</h2><ul class="cl-rules">${Object.values(m.kinds).map(k => `<li><b>${esc(k.plural)}:</b> ${esc(k.usedBy)}.</li>`).join('')}
+      <div class="panel" style="max-width:1080px"><h2>How the Games Use It</h2><ul class="cl-rules">${Object.values(m.kinds).map(k => `<li><b>${esc(k.plural)}:</b> ${esc(k.usedBy)}.</li>`).join('')}
         <li><b>Everyone works through the library in their own order.</b> Each time someone plays, they get something they haven't seen yet, so a person who plays once a month still gets new content. Nothing repeats for them until they've seen it all.</li>
         <li>Library and built-in puzzles take turns, so there's always a mix of CNB content and just-for-fun puzzles.</li>
         <li><b>This month's priority</b> items (Product of the Month, a campaign) jump the line: everyone sees them the next time they play. Give them an expiry date so they rotate out.</li></ul></div>`;
@@ -808,7 +808,7 @@
     for (const t of r.rows) { if (!cur || cur.name !== t.section) groups.push(cur = { name: t.section, rows: [] }); cur.rows.push(t); }
     const prodStart = r.sections.findIndex(s => s.products);
     const secOpts = r.sections.map((s, i) => `${i === prodStart ? '<optgroup label="Product library">' : ''}<option value="${esc(s.name)}" ${S_601.section === s.name ? 'selected' : ''}>${esc(s.name)} (${s.n})</option>${s.products && !(r.sections[i + 1] || {}).products ? '</optgroup>' : ''}`).join('');
-    main.innerHTML = `<a class="back" href="#/admin">${I.left}Your tools</a>`
+    main.innerHTML = `<a class="back" href="#/admin">${I.left}Your Tools</a>`
       + band(`<h1>The 601</h1><p>Everything CNB, from our first address. This is the source for training, games, trivia and new-employee material. If a fact isn't here, ask before using it. No customer information and no interest rates.</p>
         <div class="xstrip"><div><b>${k.active}</b><small>items in use</small></div><div><b>${k.due}</b><small>recheck due in 30 days</small></div><div><b>${k.unsettled}</b><small>not settled</small></div><div><b>${k.sources}</b><small>sources</small></div></div>`)
       + `<div class="note">Admin only. Some product wording comes from CNB's internal Products guide, so nothing here goes on a public page. Items marked "changes often" (people, hours, fees, balances) need a recheck every ${r.recheck.often} days; everything else yearly. A game written from an item stops automatically when that item is retired, not settled, or past its recheck.</div>
@@ -848,7 +848,7 @@
         <p class="err span2" id="t6Err" hidden></p>
         ${canManage ? `<div class="btnrow span2"><button class="btn red" type="submit">Save</button>${!isNew ? '<button class="btn ghost" type="button" id="t6Chk">Checked today, still correct</button>' : ''}<a class="btn ghost" href="#/admin/601">Cancel</a></div>` : ''}
       </form>
-      ${!isNew ? `<div class="panel" style="max-width:980px"><h2>Games written from this item</h2>${games.length ? `<div class="xlist cl-list">${games.map(g => `<a href="#/admin/content/${g.id}"><span class="xtx"><b>${esc(g.title)}</b><small>${esc(g.kind.replace('_', ' '))} · ${esc(g.status)}</small></span>${chev()}</a>`).join('')}</div><p class="muted">If you change this item's details, these come up for review in the Content library.</p>` : '<p class="muted">None yet.</p>'}</div>` : ''}`;
+      ${!isNew ? `<div class="panel" style="max-width:980px"><h2>Games Written from This Item</h2>${games.length ? `<div class="xlist cl-list">${games.map(g => `<a href="#/admin/content/${g.id}"><span class="xtx"><b>${esc(g.title)}</b><small>${esc(g.kind.replace('_', ' '))} · ${esc(g.status)}</small></span>${chev()}</a>`).join('')}</div><p class="muted">If you change this item's details, these come up for review in the Content library.</p>` : '<p class="muted">None yet.</p>'}</div>` : ''}`;
     if (!canManage) return;
     $('#t6f').addEventListener('submit', async e => {
       e.preventDefault();
@@ -865,7 +865,7 @@
   // ================= points =================
   // Same look and words as the preview's Rewards page; the numbers come from real hours and events.
   const ptsLine = l => `<div><span class="xtx"><b>${esc(l.what)}</b><small>${fmtDate(l.date, { month: 'short', day: 'numeric', year: 'numeric' })} · ${l.kind === 'training' || l.kind === 'noshow' ? esc(l.src) : `${n2(l.hours)} hr${l.counted < l.hours ? ` (${n2(l.counted)} counted)` : ''} · ${esc(l.when)}`}</small></span><span class="xchip n">${n2(l.points)} pts</span></div>`;
-  const rulesPanel = rules => `<div class="panel"><h2>How you earn</h2><div class="summary">${rules.map(([a, b]) => `<div><span>${esc(a)}</span><b>${esc(b)}</b></div>`).join('')}</div><small class="muted">Points only count for tracked hours: check in and out at the event, or log your time after. No tracked hours, no points. Work hours are Monday to Friday, 8 AM to 5 PM.</small></div>`;
+  const rulesPanel = rules => `<div class="panel"><h2>How You Earn</h2><div class="summary">${rules.map(([a, b]) => `<div><span>${esc(a)}</span><b>${esc(b)}</b></div>`).join('')}</div><small class="muted">Points only count for tracked hours: check in and out at the event, or log your time after. No tracked hours, no points. Work hours are Monday to Friday, 8 AM to 5 PM.</small></div>`;
   async function vPoints() {
     const year = sessionStorage.getItem('cc_pyear') || S.meta.today.slice(0, 4);
     const r = await get('/points?year=' + year);
@@ -874,7 +874,7 @@
         <div class="xtwin"><div><b>${n2(r.volunteerPoints)}</b><small>from volunteering</small></div><div><b>${n2(r.eventPoints)}</b><small>from events</small></div>${r.boardHours ? `<div><b>${n2(r.boardPoints)}</b><small>from board service (${n1(r.boardHours)} hrs)</small></div>` : ''}${r.trainingPoints ? `<div><b>${n2(r.trainingPoints)}</b><small>from training</small></div>` : ''}</div>`)
       + (r.years.length > 1 ? `<div class="toolbar">${r.years.map(y => `<button class="chip" data-y="${y}" aria-pressed="${y === r.year}">${y}</button>`).join('')}</div>` : '')
       + `<section class="xsec">${rulesPanel(r.rules)}</section>
-      <section class="xsec"><div class="xsh"><h2>Points history</h2><span class="muted">${r.lines.length} entr${r.lines.length === 1 ? 'y' : 'ies'}</span></div>
+      <section class="xsec"><div class="xsh"><h2>Points History</h2><span class="muted">${r.lines.length} entr${r.lines.length === 1 ? 'y' : 'ies'}</span></div>
         ${r.lines.length ? `<div class="xlist" id="plist">${r.lines.slice(0, LIMIT).map(ptsLine).join('')}</div>${r.lines.length > LIMIT ? `<button class="btn ghost" id="pall">Show all ${r.lines.length}</button>` : ''}`
         : `<div class="xlist"><a href="#/volunteer">${ic('heart')}<span class="xtx"><b>No points yet in ${r.year}</b><small>Volunteer or come to a CNB event to start earning</small></span>${chev()}</a></div>`}</section>
       ${live('rewards') ? `<div class="xlist"><a href="${live('rewards')}">${ic('gift')}<span class="xtx"><b>Rewards store</b><small>Spend your points on gift cards and employee-only CNB gear</small></span>${chev()}</a></div>` : '<p class="xnote">Spending points in the Rewards store is coming soon.</p>'}`;
@@ -888,13 +888,13 @@
     const qs = `year=${year}${mk ? '&market=' + mk : ''}`;
     const r = await get('/admin/points?' + qs);
     const show = sessionStorage.getItem('cc_apall') === '1' ? r.rows : r.rows.filter(x => x.points > 0 || x.noshowPoints);
-    main.innerHTML = `<a class="back" href="#/admin">${I.left}Your tools</a>` + band(`<h1>Points</h1><p>Worked out from approved hours and event attendance, using the rules below.</p>
+    main.innerHTML = `<a class="back" href="#/admin">${I.left}Your Tools</a>` + band(`<h1>Points</h1><p>Worked out from approved hours and event attendance, using the rules below.</p>
         <div class="xstrip"><div><b>${n2(r.total)}</b><small>points in ${r.year}</small></div><div><b>${r.earners}</b><small>people earned points</small></div><div><b>${r.earners ? n2(r.total / r.earners) : 0}</b><small>average per earner</small></div></div>`)
       + `<div class="xsel"><label>Year<select class="input" id="apy">${r.years.map(y => `<option ${y === r.year ? 'selected' : ''}>${y}</option>`).join('')}</select></label>
         ${scoped ? '' : `<label>Market<select class="input" id="apm"><option value="">All markets</option>${S.meta.markets.map(m => `<option value="${m.id}" ${String(m.id) === mk ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}</select></label>`}
         <button class="btn sm ghost" id="apcsv">${I.download}CSV</button></div>
       <div class="detail even" style="margin-top:12px">${rulesPanel(r.rules)}
-        <div class="panel"><h2>Where points came from</h2><div class="summary">${Object.keys(PKIND).filter(k => r.byKind[k]).map(k => `<div><span>${PKIND[k]}<br><small class="muted">${r.byKind[k].rows.toLocaleString('en-US')} entries, ${n1(r.byKind[k].hours)} hours</small></span><b>${n2(r.byKind[k].points)} pts</b></div>`).join('') || '<div><span class="muted">No points yet this year.</span></div>'}</div>
+        <div class="panel"><h2>Where Points Came From</h2><div class="summary">${Object.keys(PKIND).filter(k => r.byKind[k]).map(k => `<div><span>${PKIND[k]}<br><small class="muted">${r.byKind[k].rows.toLocaleString('en-US')} entries, ${n1(r.byKind[k].hours)} hours</small></span><b>${n2(r.byKind[k].points)} pts</b></div>`).join('') || '<div><span class="muted">No points yet this year.</span></div>'}</div>
         ${r.noTime ? `<small class="muted">${r.noTime} weekday volunteer entr${r.noTime === 1 ? 'y has' : 'ies have'} no start or end time, so ${r.noTime === 1 ? 'it counts' : 'they count'} at the work-hours rate (0.75). Uploads with start_time and end_time split work and after-hours time.</small>` : ''}</div></div>
       <section class="xsec"><div class="xsh"><h2>People</h2><label class="toggle" style="margin:0"><input type="checkbox" id="apall" ${sessionStorage.getItem('cc_apall') === '1' ? 'checked' : ''}><span class="sw"></span><small>Show people with 0 points</small></label></div>
         ${tbl(['#', 'Name', 'Market', 'Branch', 'Volunteer pts', 'Board pts', 'Event pts', ...(r.byKind.training ? ['Training pts'] : []), ...(r.byKind.noshow ? ['No-show pts'] : []), 'Points'], show.map((x, i) => `<tr><td class="num">${i + 1}</td><td><a href="#/admin/points/${x.id}">${esc(x.first_name + ' ' + x.last_name)}</a>${x.active ? '' : ' <small class="muted">(former)</small>'}</td><td>${esc(x.market)}</td><td>${esc(x.branch || '')}</td><td class="num">${n2(x.volunteerPoints)}</td><td class="num">${n2(x.boardPoints || 0)}</td><td class="num">${n2(x.eventPoints)}</td>${r.byKind.training ? `<td class="num">${n2(x.trainingPoints || 0)}</td>` : ''}${r.byKind.noshow ? `<td class="num">${n2(x.noshowPoints || 0)}</td>` : ''}<td class="num"><b>${n2(x.points)}</b></td></tr>`))}</section>`;
@@ -908,7 +908,7 @@
     const r = await get(`/admin/points/${id}?year=${year}`);
     main.innerHTML = `<a class="back" href="#/admin/points">${I.left}Points</a>` + band(`<h1>${esc(r.person.first_name + ' ' + r.person.last_name)}</h1><p>${esc(r.person.market)}</p>
         <div class="xtally"><strong>${n2(r.total)}</strong><span>points in ${r.year}</span></div>`)
-      + `<section class="xsec"><div class="xsh"><h2>Points history</h2></div>${r.lines.length ? `<div class="xlist">${r.lines.map(ptsLine).join('')}</div>` : '<p class="muted">No points this year.</p>'}</section>`;
+      + `<section class="xsec"><div class="xsh"><h2>Points History</h2></div>${r.lines.length ? `<div class="xlist">${r.lines.map(ptsLine).join('')}</div>` : '<p class="muted">No points this year.</p>'}</section>`;
   }
 
   // ================= Culture Committee meetings =================
@@ -929,15 +929,15 @@
     if (!isCommittee()) return go('#/more');
     const d = await get('/committee/meetings?months=6');
     const s = d.series;
-    if (!s) { main.innerHTML = band('<h1>Culture Committee meetings</h1><p>No standing meeting is set up yet.</p>'); return; }
+    if (!s) { main.innerHTML = band('<h1>Culture Committee Meetings</h1><p>No standing meeting is set up yet.</p>'); return; }
     const next = d.meetings.find(m => m.status !== 'cancelled');
     const row = m => `<div class="xmrow">${meetingTicket(m, s.time_confirmed || (m.status === 'changed' && m.start !== s.start))}
       ${d.canManage ? `<div class="btnrow xmact"><button class="btn sm ghost" data-mchg="${m.series_date}" type="button">${m.status === 'scheduled' ? 'Change this date' : 'Edit change'}</button>
         ${m.status !== 'cancelled' ? `<button class="btn sm ghost" data-mcan="${m.series_date}" type="button">Cancel this date</button>` : ''}
         ${m.changed ? `<button class="btn sm ghost" data-mres="${m.series_date}" type="button">Back to usual</button>` : ''}</div>` : ''}</div>`;
-    main.innerHTML = '<div id="cmP">' + band(`<h1>Culture Committee meetings</h1><p>${esc(s.rule)}, ${s.time_confirmed ? `${fmtT(s.start)} to ${fmtT(s.end)}` : 'time to be confirmed'}, ${esc(s.location)}.</p>`)
-      + (next ? `<section class="xsec"><div class="xsh"><h2>Next meeting</h2></div>${meetingTicket(next, s.time_confirmed || (next.status === 'changed' && next.start !== s.start))}</section>` : '')
-      + `<section class="xsec"><div class="xsh"><h2>Coming up</h2><span class="muted">Next 6 months</span></div><div class="xmlist">${d.meetings.map(row).join('')}</div>
+    main.innerHTML = '<div id="cmP">' + band(`<h1>Culture Committee Meetings</h1><p>${esc(s.rule)}, ${s.time_confirmed ? `${fmtT(s.start)} to ${fmtT(s.end)}` : 'time to be confirmed'}, ${esc(s.location)}.</p>`)
+      + (next ? `<section class="xsec"><div class="xsh"><h2>Next Meeting</h2></div>${meetingTicket(next, s.time_confirmed || (next.status === 'changed' && next.start !== s.start))}</section>` : '')
+      + `<section class="xsec"><div class="xsh"><h2>Coming Up</h2><span class="muted">Next 6 months</span></div><div class="xmlist">${d.meetings.map(row).join('')}</div>
         ${d.canManage ? '<p class="xnote">Changing or cancelling one date leaves every other meeting as it is.</p>' : ''}</section>`
       + (d.canManage ? `<section class="xsec"><div class="panel"><details id="mSer"${s.time_confirmed ? '' : ' open'}><summary><b>Usual meeting</b> <span class="muted">${esc(s.rule)}${s.time_confirmed ? '' : ' · time not confirmed yet'}</span></summary>
         <form id="serF" class="formgrid" style="margin-top:12px">
@@ -950,7 +950,7 @@
           <p class="err" id="sErr" hidden style="grid-column:1/-1"></p>
           <div class="btnrow" style="grid-column:1/-1"><button class="btn red" type="submit">Save usual meeting</button>${s.time_confirmed ? '' : '<span class="muted">Saving confirms the time for everyone.</span>'}</div>
         </form>${s.updated_by ? `<p class="muted" style="margin:8px 0 0;font-size:.82rem">Last changed by ${esc(s.updated_by)}.</p>` : ''}</details></div></section>` : '')
-      + `<section class="xsec"><div class="xlist"><a href="${live('cc') || '/preview?view=cc'}">${ic('people')}<span class="xtx"><b>Culture Committee hub</b><small>Agenda, ideas, minutes, budgets and more</small></span>${live('cc') ? '' : '<span class="xtag">Preview</span>'}${chev()}</a></div></section></div>`;
+      + `<section class="xsec"><div class="xlist"><a href="${live('cc') || '/preview?view=cc'}">${ic('people')}<span class="xtx"><b>Culture Committee Hub</b><small>Agenda, ideas, minutes, budgets and more</small></span>${live('cc') ? '' : '<span class="xtag">Preview</span>'}${chev()}</a></div></section></div>`;
     if (!d.canManage) return;
     const byDate = Object.fromEntries(d.meetings.map(m => [m.series_date, m]));
     $('#cmP').addEventListener('click', async e => {
@@ -976,7 +976,7 @@
     const wrap = document.createElement('div');
     wrap.className = 'ccmodal'; wrap.setAttribute('role', 'dialog'); wrap.setAttribute('aria-modal', 'true'); wrap.setAttribute('aria-labelledby', 'mT');
     const when = fmtDate(m.series_date, { weekday: 'long', month: 'long', day: 'numeric' });
-    wrap.innerHTML = `<div class="ccbox sheet"><h2 id="mT">${cancel ? 'Cancel' : 'Change'} the ${esc(when)} meeting</h2>
+    wrap.innerHTML = `<div class="ccbox sheet"><h2 id="mT">${cancel ? 'Cancel' : 'Change'} the ${esc(when)} Meeting</h2>
       <p class="muted" style="margin-top:0">Only this date changes. Every other meeting stays the same.</p>
       <form id="mF" class="formgrid">${cancel ? '' : `
         <div class="field" style="grid-column:1/-1"><label for="mD">Date</label><input class="input" type="date" id="mD" name="date" value="${m.status === 'cancelled' ? m.series_date : m.date}" min="${S.meta ? S.meta.today : ''}"></div>
@@ -1011,16 +1011,16 @@
     const pv = (v, l, sub, icn, admin) => (live(v) ? [live(v), l, sub, icn] : [`/preview?view=${v}${admin ? '&admin=1' : ''}`, l, sub, icn, 'Preview']);
     const av = S.me.has_photo ? `<img class="avimg" alt="" src="/api/people/${S.me.id}/photo">` : esc((S.me.first_name[0] + S.me.last_name[0]).toUpperCase());
     const tiles = [
-      hasAdmin() ? `<a class="nv" href="#/admin">${I.grid}Your tools${waitingTotal() ? ` <span class="xbdg" style="position:static;margin-left:auto">${waitingTotal()}</span>` : ''}</a>` : '',
+      hasAdmin() ? `<a class="nv" href="#/admin">${I.grid}Your Tools${waitingTotal() ? ` <span class="xbdg" style="position:static;margin-left:auto">${waitingTotal()}</span>` : ''}</a>` : '',
       S.hub ? `<a href="/hub/">${I.chart}Team Hub</a>` : ''  // Only people with Team Hub access see this; the server checks again.
     ].join('');
     const inst = canInstall() ? `<div class="xlist"><button data-install>${ic('download')}<span class="xtx"><b>Install the app</b><small>Add Community Connection to your home screen</small></span>${chev()}</button></div>` : '';
-    const body = (S.dash ? group('Reports', [['#/dashboard', 'Dashboard and TV mode', '', 'chart']]) : '')
-      + group('Volunteer', [['#/volunteer', 'Find opportunities', '', 'heart'], ['#/log', 'Log outside volunteering', '', 'plus'], ['#/activity', 'My activity', '', 'cal'], ['#/resume', 'Volunteer résumé', '', 'doc']])
-      + group('Play and learn', [['#/play', 'Games', '', 'game'], ['#/points', 'My points', '', 'star'], pv('training', 'Training', '', 'book'), pv('rewards', 'Rewards store', '', 'gift'), pv('leaders', 'Leaderboard and badges', '', 'trophy')])
+    const body = (S.dash ? group('Reports', [['#/dashboard', 'Dashboard and TV Mode', '', 'chart']]) : '')
+      + group('Volunteer', [['#/volunteer', 'Find Opportunities', '', 'heart'], ['#/log', 'Log Outside Volunteering', '', 'plus'], ['#/activity', 'My Activity', '', 'cal'], ['#/resume', 'Volunteer Résumé', '', 'doc']])
+      + group('Play and Learn', [['#/play', 'Games', '', 'game'], ['#/points', 'My Points', '', 'star'], pv('training', 'Training', '', 'book'), pv('rewards', 'Rewards Store', '', 'gift'), pv('leaders', 'Leaderboard and Badges', '', 'trophy')])
       + (S.asst ? group('Help', [['#/ask', `Ask ${S.asst.name}`, '', 'chat', 'AI assistant']]) : '')
-      + group('Community', [pv('events', 'Events and tickets', '', 'ticket'), ['#/culture', 'Culture days calendar', '', 'cal'], ['#/gallery', 'Photo gallery', '', 'camera'],
-        pv('inbox', 'Notifications', '', 'bell'), ...(isCommittee() ? [['#/committee', 'Culture Committee meetings', '', 'cal'], ['#/cc/report', 'My committee report card', '', 'doc']] : []), pv('cc', 'Culture Committee hub', '', 'people'), ...(S.me.officer ? [pv('swag', 'Marketing swag', '', 'shirt')] : [])]);
+      + group('Community', [pv('events', 'Events and Tickets', '', 'ticket'), ['#/culture', 'Culture Days Calendar', '', 'cal'], ['#/gallery', 'Photo Gallery', '', 'camera'],
+        pv('inbox', 'Notifications', '', 'bell'), ...(isCommittee() ? [['#/committee', 'Culture Committee Meetings', '', 'cal'], ['#/cc/report', 'My Committee Report Card', '', 'doc']] : []), pv('cc', 'Culture Committee Hub', '', 'people'), ...(S.me.officer ? [pv('swag', 'Marketing Swag', '', 'shirt')] : [])]);
     main.innerHTML = band(`<div class="xprof"><span class="avatar">${av}</span><div><b>${esc(S.me.first_name + ' ' + S.me.last_name)}</b><small>${esc(S.me.market)}${S.me.branch ? ', ' + esc(S.me.branch) : ''}</small></div></div>
         <a class="btn sm xghost" href="#/profile">Edit profile</a>`)
       + (tiles ? `<div class="xduo">${tiles}</div>` : '') + inst + body
@@ -1089,9 +1089,9 @@
         ${o.otype === 'social' ? `<span class="pill">${OT[o.otype]}</span>` : ''}
         <dl class="facts"><dt>${I.pin}Where</dt><dd><b>${esc(o.location)}</b>${o.address ? '<br>' + esc(o.address) : ''}</dd><dt>${I.org}Market</dt><dd>${esc(o.market)}</dd></dl>
         <p class="desc">${esc(o.description).replace(/\n/g, '<br>')}</p>
-        ${going.length ? `<div><h2>Who's going</h2><p class="muted">${going.map(g => esc(g.first_name + ' ' + g.li + '.')).join(', ')}</p></div>` : ''}
+        ${going.length ? `<div><h2>Who's Going</h2><p class="muted">${going.map(g => esc(g.first_name + ' ' + g.li + '.')).join(', ')}</p></div>` : ''}
       </div>
-      <form class="panel" id="sf"><h2>Pick your shifts</h2>
+      <form class="panel" id="sf"><h2>Pick Your Shifts</h2>
         ${shifts.map(s => `<label class="shift ${s.my_signup ? 'mine' : ''} ${!s.my_signup && s.filled >= s.capacity ? 'full' : ''}">
           ${s.my_signup || s.my_wait ? '' : `<input type="checkbox" name="shift" value="${s.id}">`}
           <span class="t"><b>${fmtDate(s.date)}</b>, ${fmtT(s.start)} – ${fmtT(s.end)}${s.label ? `<br><small class="sub">${esc(s.label)}</small>` : ''}${s.my_signup ? guestNote(s.my_guests) : ''}</span>
@@ -1156,12 +1156,12 @@
     const LIMIT = 8;
     const hrow = h => `<div><span class="xtx"><b>${esc(h.what || 'Volunteering')}${h.board ? ' <span class="xchip ro" style="margin-left:4px">Board</span>' : ''}</b><small>${fmtDate(h.date, { month: 'short', day: 'numeric', year: 'numeric' })}, ${hrs(h.minutes)} hrs${h.photos ? ` · ${h.photos} photo${h.photos > 1 ? 's' : ''}` : ''}${h.decision_note ? ' · ' + esc(h.decision_note) : ''}</small></span>
       ${h.status === 'approved' ? '<span class="xchip n">Approved</span>' : h.status === 'pending' ? `<span class="xchip">${I.clock}In review</span>` : '<span class="xchip ro">Not approved</span>'}</div>`;
-    main.innerHTML = band(`<h1>My activity</h1>
+    main.innerHTML = band(`<h1>My Activity</h1>
         <div class="xtally" style="margin-top:8px"><strong style="font-size:3.4rem">${hrs(tot)}</strong><span>approved hours in ${year}</span></div>
         <div class="xbars" role="img" aria-label="Approved hours by month in ${year}">${months.map((m, i) => `<div><i class="${m ? '' : 'z'}" style="height:${m ? Math.max(4, m / peak * 64) : 2}px"></i><span>${'JFMAMJJASOND'[i]}</span></div>`).join('')}</div>`)
       + `<div class="xacts"><a class="btn red" href="#/log">${I.plus}Log hours</a><a class="btn xout" href="#/resume">${I.doc}Volunteer résumé</a></div>
       ${hours.some(h => h.board) ? `<p class="xnote" style="margin:0 0 4px">Board hours are tracked on their own and aren't in the volunteer total above.</p>` : ''}
-      <section class="xsec"><div class="xsh"><h2>Coming up</h2></div>
+      <section class="xsec"><div class="xsh"><h2>Coming Up</h2></div>
         ${items.length ? `<div class="xtl">${items.map(u => `<div class="xit"><b><a href="#/opp/${u.opp_id}">${esc(u.title)}</a></b>
           <span class="xmeta">${I.cal}${fmtDate(u.date)}, ${fmtT(u.start)} to ${fmtT(u.end)}</span><span class="xmeta">${I.pin}${esc(u.location)}</span>
           ${u.k === 'up' && (u.shirt_size || (u.guests && u.guests.length)) ? `<small class="muted">${u.shirt_size ? 'Shirt ' + esc(u.shirt_size) : ''}${u.shirt_size && u.guests && u.guests.length ? ', ' : ''}${u.guests && u.guests.length ? 'with ' + u.guests.map(g => esc(g.name)).join(', ') : ''}</small>` : ''}
@@ -1169,7 +1169,7 @@
             : `<span class="xchip ro">Waitlist, #${u.place} in line</span><button class="btn sm ghost" data-leave="${u.wait_id}">Leave</button>`}</div></div>`).join('')}</div>
           ${waiting.length ? '<p class="xnote">Waitlists are first come, first served. If a spot opens, you move up automatically.</p>' : ''}`
         : `<div class="xlist"><a href="#/volunteer">${ic('heart')}<span class="xtx"><b>Nothing on your calendar yet</b><small>Find a way to help in your market</small></span>${chev()}</a></div>`}</section>
-      <section class="xsec"><div class="xsh"><h2>Recent hours</h2></div>
+      <section class="xsec"><div class="xsh"><h2>Recent Hours</h2></div>
         ${hours.length ? `<div class="xlist" id="hlist">${hours.slice(0, LIMIT).map(hrow).join('')}</div>${hours.length > LIMIT ? `<button class="btn ghost" id="hall">Show all ${hours.length}</button>` : ''}
           <p class="xnote">${hrs(ok.reduce((a, h) => a + h.minutes, 0))} approved hours all time.</p>`
         : `<div class="xlist"><a href="#/log">${ic('plus')}<span class="xtx"><b>No hours yet</b><small>Volunteered on your own? Log it for credit.</small></span>${chev()}</a></div>`}</section>`;
@@ -1190,7 +1190,7 @@
     const shots = []; // { full, thumb, url }
     main.innerHTML = `<a class="back" href="#/activity">${I.left}My activity</a>
       ${seats.length ? `<div class="xseg" role="tablist"><a role="tab" aria-selected="true" href="#/log">Volunteering</a><a role="tab" aria-selected="false" href="#/log/board">Board service</a></div>` : ''}
-      <form class="panel" id="hf" style="max-width:640px"><h1>Log volunteering</h1>
+      <form class="panel" id="hf" style="max-width:640px"><h1>Log Volunteering</h1>
       <p class="muted" style="margin:0">For volunteering you did on your own. Add a photo of you at the event (or tell us why there isn't one); a coordinator reviews it before it counts.</p>
       <div class="formgrid">
         <div class="field"><label for="hd">Date</label><input class="input" type="date" id="hd" name="date" min="${(Number(S.meta.today.slice(0, 4)) - 1) + S.meta.today.slice(4)}" max="${S.meta.today}" required><small>Within the last 12 months.</small></div>
@@ -1250,7 +1250,7 @@
   async function vLogBoard(seatId) {
     const { seats } = await get('/my-boards');
     if (!seats.length) {
-      main.innerHTML = `<a class="back" href="#/log">${I.left}Log hours</a><div class="panel" style="max-width:640px"><h1>Board service</h1>
+      main.innerHTML = `<a class="back" href="#/log">${I.left}Log hours</a><div class="panel" style="max-width:640px"><h1>Board Service</h1>
         <p style="margin:0">You're not listed on a board yet. Add your board seat on your profile; once a coordinator approves it, you can log board hours here.</p>
         <a class="btn red" href="#/profile">Add a board seat</a></div>`;
       return;
@@ -1258,7 +1258,7 @@
     const pick = Number(seatId) || (seats.length === 1 ? seats[0].id : null);
     main.innerHTML = `<a class="back" href="#/activity">${I.left}My activity</a>
       <div class="xseg" role="tablist"><a role="tab" aria-selected="false" href="#/log">Volunteering</a><a role="tab" aria-selected="true" href="#/log/board">Board service</a></div>
-      <form class="panel" id="bhf" style="max-width:640px"><h1>Log board hours</h1>
+      <form class="panel" id="bhf" style="max-width:640px"><h1>Log Board Hours</h1>
       <p class="muted" style="margin:0">Board meetings, committee work and other service for a board you're on. No photo needed. A coordinator confirms it before it counts.</p>
       <fieldset class="bpick"><legend class="flabel">Which board?</legend>
         ${seats.map(x => `<label class="bopt"><input type="radio" name="board_seat_id" value="${x.id}" ${x.id === pick ? 'checked' : ''} required><span><b>${esc(x.org_name)}</b><small>${esc(x.title)} · ${n1(x.hours_ytd || 0)} hrs this year${x.last_logged ? ` · last logged ${fmtDate(x.last_logged, { month: 'short', day: 'numeric' })}` : ''}</small></span></label>`).join('')}
@@ -1279,7 +1279,7 @@
   async function vProfile() {
     const { user: p } = await get('/me');
     main.innerHTML = `<h1>${esc(p.first_name + ' ' + p.last_name)}</h1>
-      <div class="detail even"><div class="panel"><h2>About you</h2>
+      <div class="detail even"><div class="panel"><h2>About You</h2>
         <dl class="facts"><dt>${I.org}Market</dt><dd>${esc(p.market)}</dd><dt>${I.pin}Branch</dt><dd>${esc(p.branch || '—')}</dd><dt>${I.people}Department</dt><dd>${esc(p.department || '—')}</dd>
         <dt>${I.star}Title</dt><dd>${esc(p.title || '—')}</dd><dt>${I.user}Manager</dt><dd>${esc(p.manager_name || '—')}</dd>
         <dt>${I.list}Employee #</dt><dd>${esc(p.emp_no)}</dd>
@@ -1288,7 +1288,7 @@
           : '<button class="btn ghost sm" id="fixInfo" type="button">Something wrong? Request a change</button>'}
         ${p.mfa ? `<div class="note">${p.mfa.pending ? `<b>Two-step sign-in:</b> not finished, so your admin tools are off. <a href="#/2step">Finish now</a>` : `<b>Two-step sign-in is on.</b> <button class="btn ghost sm" type="button" id="newRc">New recovery codes</button>`}</div>` : ''}
         <div class="btnrow"><a class="btn ghost" href="#/resume">Volunteer résumé</a><a class="btn ghost" href="#/password">Change password</a><button class="btn ghost" id="so">Sign out</button></div></div>
-      <form class="panel" id="prf"><h2>How we reach you</h2>
+      <form class="panel" id="prf"><h2>How We Reach You</h2>
         <p class="muted" style="margin:0">CNB reaches everyone by text and email about events you signed up for and program news, never work. Messages go out 8 AM to 5 PM on weekdays; the only exception is a day-of update from an event you're at.</p>
         <div class="field"><label for="pp">Mobile number</label><input class="input" id="pp" name="phone" type="tel" value="${esc(p.phone || '')}" autocomplete="tel"><small>Only admins see it. Never shown to coworkers.</small></div>
         <div class="note"><b>Texts</b> ${p.text_consent_at ? 'are on, like they are for everyone.' : p.phone ? 'are off because this number replied STOP. Text START to the CNB number to turn them back on.' : 'go to the mobile number above.'} Message and data rates may apply. Reply HELP for help or STOP to stop texts; the Community Connection team is told so someone can follow up.</div>
@@ -1336,7 +1336,7 @@
         <label class="toggle"><input type="checkbox" name="cra_finance" ${x.cra_finance ? 'checked' : ''}><span class="sw"></span><small>It used financial knowledge (budgeting, banking, lending, a finance or treasurer role)</small></label></fieldset>
       <p class="err" id="bse" hidden></p>
       <div class="btnrow"><button class="btn red" type="submit">${x.id ? 'Save and send for review' : 'Send for review'}</button><button class="btn ghost" type="button" id="bsc">Cancel</button></div></form>`;
-    box.innerHTML = `<div class="btnrow" style="justify-content:space-between"><h2>Board and committee seats</h2>${edit ? '' : '<button class="btn sm ghost" id="bsa" type="button">Add a seat</button>'}</div>
+    box.innerHTML = `<div class="btnrow" style="justify-content:space-between"><h2>Board and Committee Seats</h2>${edit ? '' : '<button class="btn sm ghost" id="bsa" type="button">Add a seat</button>'}</div>
       <p class="muted" style="margin:0">Nonprofit boards, committees and advisory roles you serve on. A coordinator reviews each one; approved seats show on your volunteer résumé and in CRA reports.</p>
       ${edit === 'new' ? form({}) : ''}
       ${rows.some(x => x.status === 'approved' && x.is_current) ? `<div class="note ok"><span class="pill ok">Board member</span> Log your board meetings any time from Home or with <b>Log hours</b> below. No photo needed.</div>` : ''}
@@ -1373,9 +1373,9 @@
         <p class="muted" style="margin:0">${[m.title, m.branch, m.market].filter(Boolean).map(esc).join(' · ')}</p>
         <div class="kpis"><div class="kpi"><b>${n1(t.hours)}</b><span>Volunteer hours</span></div><div class="kpi"><b>${t.events}</b><span>Activities</span></div>
           <div class="kpi"><b>${t.orgs}</b><span>Organizations served</span></div><div class="kpi"><b>${money(t.impact)}</b><span>Community impact</span><small>Community hours × $${t.rate}/hr</small></div></div>
-        ${r.seats.length ? `<h2>Board and committee service</h2><ul class="rlist">${r.seats.map(x => `<li><b>${esc(x.title)}</b>, ${esc(x.org_name)} <span class="muted">· ${fmtDate(x.start_date, { month: 'short', year: 'numeric' })} – ${x.is_current ? 'present' : fmtDate(x.end_date, { month: 'short', year: 'numeric' })}</span></li>`).join('')}</ul>` : ''}
-        ${r.years.length ? `<h2>By year</h2><div class="tablewrap"><table class="stbl tight"><thead><tr><th>Year</th><th class="num">Hours</th><th class="num">Activities</th></tr></thead><tbody>${r.years.map(y => `<tr><td>${y.year}</td><td class="num">${n1(y.hours)}</td><td class="num">${y.entries}</td></tr>`).join('')}</tbody></table></div>` : ''}
-        <h2>Volunteer history</h2>${r.activity.length ? `<div class="tablewrap"><table class="stbl tight"><thead><tr><th>Date</th><th>Activity</th><th>Organization</th><th class="num">Hours</th></tr></thead><tbody>
+        ${r.seats.length ? `<h2>Board and Committee Service</h2><ul class="rlist">${r.seats.map(x => `<li><b>${esc(x.title)}</b>, ${esc(x.org_name)} <span class="muted">· ${fmtDate(x.start_date, { month: 'short', year: 'numeric' })} – ${x.is_current ? 'present' : fmtDate(x.end_date, { month: 'short', year: 'numeric' })}</span></li>`).join('')}</ul>` : ''}
+        ${r.years.length ? `<h2>By Year</h2><div class="tablewrap"><table class="stbl tight"><thead><tr><th>Year</th><th class="num">Hours</th><th class="num">Activities</th></tr></thead><tbody>${r.years.map(y => `<tr><td>${y.year}</td><td class="num">${n1(y.hours)}</td><td class="num">${y.entries}</td></tr>`).join('')}</tbody></table></div>` : ''}
+        <h2>Volunteer History</h2>${r.activity.length ? `<div class="tablewrap"><table class="stbl tight"><thead><tr><th>Date</th><th>Activity</th><th>Organization</th><th class="num">Hours</th></tr></thead><tbody>
         ${r.activity.map(a => `<tr><td>${fmtDate(a.date, { month: 'short', day: 'numeric', year: 'numeric' })}</td><td>${esc(a.what || '')}</td><td>${esc(a.org || 'Community National Bank')}</td><td class="num">${n1(a.hours)}</td></tr>`).join('')}</tbody></table></div>`
           : '<p class="muted">No approved hours yet. <a href="#/volunteer">Find a way to help</a>.</p>'}
         <small class="muted">Approved hours as of ${fmtDate(r.today, { month: 'long', day: 'numeric', year: 'numeric' })}.</small></article>`;
@@ -1396,7 +1396,7 @@
     restore = trapFocus(wrap, close);
     const row = (l, v) => `<dt>${l}</dt><dd>${esc(v || '—')}</dd>`;
     const facts = () => {
-      wrap.innerHTML = `<div class="ccbox"><div class="eyebrow">Quick check</div><h2 id="ciT">Is your info still right?</h2>
+      wrap.innerHTML = `<div class="ccbox"><div class="eyebrow">Quick check</div><h2 id="ciT">Is Your Info Still Right?</h2>
         <p class="muted" style="margin:0">We ask ${S.checkin && S.checkin.months === 6 ? 'twice a year' : 'once a year'} so events and reports stay accurate.</p>
         <dl class="cifacts">${row('Name', p.first_name + ' ' + p.last_name)}${row('Employee #', p.emp_no)}${row('Market', p.market)}${row('Branch', p.branch)}${row('Department', p.department)}${row('Title', p.title)}${row('Manager', p.manager_name)}</dl>
         <button class="btn red" id="ciYes">Yes, it's correct</button><button class="btn ghost" id="ciNo">Something's wrong</button></div>`;
@@ -1408,7 +1408,7 @@
     };
     const form = () => {
       const brs = S.meta.markets.map(m => `<optgroup label="${esc(m.name)}">${S.meta.branches.filter(b => b.market_id === m.id).map(b => `<option value="${b.id}" ${b.id === p.branch_id ? 'selected' : ''}>${esc(b.name)}</option>`).join('')}</optgroup>`).join('');
-      wrap.innerHTML = `<form class="ccbox" id="cif"><h2 id="ciT">What needs to change?</h2>
+      wrap.innerHTML = `<form class="ccbox" id="cif"><h2 id="ciT">What Needs to Change?</h2>
         <p class="muted" style="margin:0">Fix what's wrong. Nothing changes until an admin reviews it.</p>
         <div class="field"><label for="ciB">Branch</label><select class="input" id="ciB" name="branch_id"><option value="">Not set</option>${brs}</select></div>
         <div class="field"><label for="ciD">Department</label><select class="input" id="ciD" name="department_id"><option value="">Not set</option>${S.meta.departments.map(d => `<option value="${d.id}" ${d.id === p.department_id ? 'selected' : ''}>${esc(d.name)}</option>`).join('')}</select></div>
@@ -1436,7 +1436,7 @@
   // Your tools, in the groups admins think in. Each entry: [permission, link, icon, label, group, note].
   // Two entries with the same link are one tile: the first one this person's role allows wins
   // (so the help desk still sees "Reset a password" where an Administrator sees "People").
-  const TOOL_GROUPS = ['Events and volunteering', 'People', 'Rewards and recognition', 'Photos and games', 'Messages', 'Culture Committee', 'Reports', 'More tools', 'Settings and security'];
+  const TOOL_GROUPS = ['Events and Volunteering', 'People', 'Rewards and Recognition', 'Photos and Games', 'Messages', 'Culture Committee', 'Reports', 'More Tools', 'Settings and Security'];
   const TOOL_GROUP_OF = {
     '#/admin/tickets': 0, '#/admin/nonprofits': 0, '#/admin/attendance': 0, '#/admin/giveaways': 0,
     '#/admin/training': 2, '#/admin/store': 2, '#/admin/raffle': 2, '#/leaders': 2
@@ -1446,31 +1446,31 @@
     const seen = new Set();
     const ok = t => can(t[0]) && !seen.has(t[1]) && seen.add(t[1]);
     return [
-      ['opps.create', '#/admin/opp/new', 'plus', can('opps.createVolunteer') ? 'New opportunity or event' : 'New event', 0],
-      ['rosters.view', '#/admin/opps', 'list', 'Opportunities and sign-ups', 0, 'Rosters, attendance and the kiosk'],
-      ['kiosk.run', '#/admin/opps', 'ipad', 'Opportunities and sign-ups', 0, 'Open the kiosk from any event'],
+      ['opps.create', '#/admin/opp/new', 'plus', can('opps.createVolunteer') ? 'New Opportunity or Event' : 'New Event', 0],
+      ['rosters.view', '#/admin/opps', 'list', 'Opportunities and Sign-Ups', 0, 'Rosters, attendance and the kiosk'],
+      ['kiosk.run', '#/admin/opps', 'ipad', 'Opportunities and Sign-Ups', 0, 'Open the kiosk from any event'],
       ['hours.approve', '#/admin/approvals', 'check', 'Approvals', 1, 'Hours, profile changes, board seats, terms'],
       ['people.edit', '#/admin/approvals', 'check', 'Approvals', 1, 'Profile changes, board seats, terms'],
       ['people.view', '#/admin/people', 'user', 'People', 1, 'Reset a password or View as from a person'],
-      ['accounts.reset', '#/admin/people', 'key', 'Reset a password', 1],
-      ['settings.edit', '#/admin/org', 'org', 'Departments and managers', 1],
-      ['data.import', '#/admin/import', 'up', 'Data imports', 1],
+      ['accounts.reset', '#/admin/people', 'key', 'Reset a Password', 1],
+      ['settings.edit', '#/admin/org', 'org', 'Departments and Managers', 1],
+      ['data.import', '#/admin/import', 'up', 'Data Imports', 1],
       ['reports.hours', '#/admin/points', 'star', 'Points', 2],
       ['photos.manage', '#/admin/photos', 'camera', 'Photos', 3, 'Photos to approve and event albums'],
-      ['content.manage', '#/admin/content', 'book', 'Content library', 3, 'Questions, words and facts for games'],
-      ['content.review', '#/admin/content', 'book', 'Content library', 3, 'Items waiting on Compliance'],
+      ['content.manage', '#/admin/content', 'book', 'Content Library', 3, 'Questions, words and facts for games'],
+      ['content.review', '#/admin/content', 'book', 'Content Library', 3, 'Items waiting on Compliance'],
       ['the601.view', '#/admin/601', 'org', 'The 601', 3],
-      ['email.draft', '#/admin/email', 'mail', 'Email from the bank', 4],
-      ['email.send', '#/admin/email', 'mail', 'Email from the bank', 4],
-      ['texts.send', '#/admin/texting', 'bell', 'Text messages', 4],
-      ['settings.edit', '#/admin/push', 'bell', 'App notifications', 4],
-      ['assistant.review', '#/admin/assistant', 'chat', 'AI assistant', 4],
-      ['meetings.manage', '#/committee', 'cal', 'Committee meetings', 5],
-      ['reports.hours', '#/dashboard', 'chart', 'Dashboard and TV mode', 6],
+      ['email.draft', '#/admin/email', 'mail', 'Email from the Bank', 4],
+      ['email.send', '#/admin/email', 'mail', 'Email from the Bank', 4],
+      ['texts.send', '#/admin/texting', 'bell', 'Text Messages', 4],
+      ['settings.edit', '#/admin/push', 'bell', 'App Notifications', 4],
+      ['assistant.review', '#/admin/assistant', 'chat', 'AI Assistant', 4],
+      ['meetings.manage', '#/committee', 'cal', 'Committee Meetings', 5],
+      ['reports.hours', '#/dashboard', 'chart', 'Dashboard and TV Mode', 6],
       ['reports.hours', '#/admin/reports', 'chart', 'Reports', 6, 'Custom report builder inside'],
-      ['settings.edit', '#/admin/settings', 'gear', 'Settings and audit log', 8],
-      ['settings.edit', '#/admin/terms', 'doc', 'Terms and disclosures', 8],
-      ['security.view', '#/admin/security', 'lock', 'Security and contact list', 8]
+      ['settings.edit', '#/admin/settings', 'gear', 'Settings and Audit Log', 8],
+      ['settings.edit', '#/admin/terms', 'doc', 'Terms and Disclosures', 8],
+      ['security.view', '#/admin/security', 'lock', 'Security and Contact List', 8]
     ].concat(modTools().filter(t => t[1] !== '#/admin/viewas')).filter(ok);  // View as lives on each person's page
   }
   // The four tools on Home: the everyday ones first, whatever group they sit in.
@@ -1484,7 +1484,7 @@
       return `<section class="xsec"><div class="xgrp">${g}</div><div class="xlist">${rows.map(row).join('')}</div></section>`;
     }).join('')}</div>`;
   }
-  const NEED = [['hours', 'Hours to approve'], ['profiles', 'Profile changes'], ['seats', 'Board seats'], ['terms', 'Declined terms'], ['photos', 'Photos to approve', '#/admin/photos'], ['content', 'Content to review', '#/admin/content']];
+  const NEED = [['hours', 'Hours to Approve'], ['profiles', 'Profile Changes'], ['seats', 'Board Seats'], ['terms', 'Declined Terms'], ['photos', 'Photos to Approve', '#/admin/photos'], ['content', 'Content to Review', '#/admin/content']];
   const waitingTotal = () => (S.sum ? NEED.reduce((a, [k]) => a + (S.sum[k] || 0), 0) : 0);
   const needTiles = sum => { const n = NEED.filter(([k]) => sum[k]);/* only what is actually waiting */ return n.length ? `<div class="xneed">${n.map(([k, l, href]) => `<a href="${href || '#/admin/approvals'}" class="${sum[k] ? '' : 'zero'}"><b>${sum[k]}</b><small>${l}</small></a>`).join('')}</div>` : ''; };
   // Home section for people with a role: what's waiting, then their first few tools.
@@ -1492,7 +1492,7 @@
     if (!hasAdmin()) return '';
     const t = myTools(); if (!t.length) return '';
     const waiting = NEED.some(([k]) => sum[k]);
-    return `<section class="xsec"><div class="xsh"><h2>Your tools</h2>${t.length > 4 ? `<a href="#/admin">All ${t.length} tools</a>` : ''}</div>
+    return `<section class="xsec"><div class="xsh"><h2>Your Tools</h2>${t.length > 4 ? `<a href="#/admin">All ${t.length} tools</a>` : ''}</div>
       ${waiting ? needTiles(sum) : ''}
       <div class="xtools">${homeToolPick(t).map(x => `<a href="${x[1]}">${I[x[2]]}${esc(x[3])}</a>`).join('')}</div></section>`;
   }
@@ -1502,10 +1502,10 @@
     const t = myTools();
     const first = t[0] && t[0][0] === 'opps.create' ? t.shift() : null;
     const scope = roles().includes('mkta') && !roles().includes('admin') ? ` You manage ${esc(S.me.market)}.` : '';
-    main.innerHTML = band(`<h1>Your tools</h1><p>${roles().map(r => ROLE[r]).join(', ')}.${scope}</p>
+    main.innerHTML = band(`<h1>Your Tools</h1><p>${roles().map(r => ROLE[r]).join(', ')}.${scope}</p>
         ${sum.month ? `<div class="xstrip"><div><b>${n1(sum.month.hours)}</b><small>hours in ${new Date().toLocaleDateString('en-US', { month: 'long' })}</small></div><div><b>${sum.month.volunteers}</b><small>volunteers this month</small></div><div><b>${sum.participation}%</b><small>participation in ${S.meta.today.slice(0, 4)}</small></div></div>` : ''}`)
       // Waiting on you: only what's above zero; otherwise one quiet line.
-      + (NEED.some(([k]) => sum[k] != null) ? `<section class="xsec"><div class="xsh"><h2>Waiting on you</h2></div>${needTiles(sum) || '<div class="xcaught"><b>All caught up.</b> Nothing needs you right now.</div>'}</section>` : '')
+      + (NEED.some(([k]) => sum[k] != null) ? `<section class="xsec"><div class="xsh"><h2>Waiting on You</h2></div>${needTiles(sum) || '<div class="xcaught"><b>All caught up.</b> Nothing needs you right now.</div>'}</section>` : '')
       + (first ? `<a class="btn red xwide" href="${first[1]}">${I.plus}${esc(first[3])}</a>` : '')
       + toolGroupsHtml(t);
   }
@@ -1541,7 +1541,7 @@
       <div class="field lbl"><label>Label (optional)</label><input class="input" name="slabel" value="${esc(s.label || '')}" maxlength="60"></div>
       <button type="button" class="iconbtn" data-rm title="Remove shift">${I.x}</button></div>`;
     main.innerHTML = `<a class="back" href="#/admin/opps">${I.left}Opportunities</a>
-      <form class="panel" id="of"><h1>${isNew ? 'New opportunity' : 'Edit opportunity'}</h1>
+      <form class="panel" id="of"><h1>${isNew ? 'New Opportunity' : 'Edit Opportunity'}</h1>
       <div class="formgrid">
         <div class="field"><label for="ot">Type</label><select class="input" id="ot" name="otype">${Object.entries(OT).filter(([k]) => k !== 'community' || can('opps.createVolunteer')).map(([k, l]) => `<option value="${k}" ${o.otype === k ? 'selected' : ''}>${l}</option>`).join('')}</select><small>CNB internal event: our own events (cook-off setup, pickleball, family night). Employees see it like any opportunity; it earns 0.5 point an hour and stays out of the impact $.</small></div>
         <div class="field"><label for="om">Market</label><select class="input" id="om" name="market_id" ${mktLocked ? 'disabled' : ''}>${S.meta.markets.map(m => `<option value="${m.id}" ${Number(o.market_id) === m.id ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}</select></div>
@@ -1603,7 +1603,7 @@
     const byShift = {};
     rows.forEach(r => { (byShift[r.shift_id] = byShift[r.shift_id] || { s: r, people: [] }); if (r.employee_id) byShift[r.shift_id].people.push(r); });
     main.innerHTML = `<a class="back" href="#/admin/opps">${I.left}Opportunities</a>
-      <div class="btnrow" style="justify-content:space-between"><h1>${esc(opp.title)}: sign-ups</h1><div class="btnrow">${can('texts.send') ? `<a class="btn ghost" href="#/admin/texting/opp/${id}">${I.bell}Text these volunteers</a>` : ''}<button class="btn ghost" id="csv">Export CSV</button></div></div>
+      <div class="btnrow" style="justify-content:space-between"><h1>${esc(opp.title)}: Sign-Ups</h1><div class="btnrow">${can('texts.send') ? `<a class="btn ghost" href="#/admin/texting/opp/${id}">${I.bell}Text these volunteers</a>` : ''}<button class="btn ghost" id="csv">Export CSV</button></div></div>
       ${Object.values(byShift).map(({ s, people }) => `<div class="panel"><h2>${fmtDate(s.date)}, ${fmtT(s.start)} – ${fmtT(s.end)} ${s.label ? '· ' + esc(s.label) : ''}</h2>
         <p class="muted" style="margin:0">${people.reduce((a, p) => a + 1 + (p.guests || []).length, 0)} of ${s.capacity} spots filled${people.some(p => (p.guests || []).length) ? ` · ${people.length} employee${people.length === 1 ? '' : 's'}, ${people.reduce((a, p) => a + (p.guests || []).length, 0)} guest${people.reduce((a, p) => a + (p.guests || []).length, 0) === 1 ? '' : 's'}` : ''}</p>
         ${people.length ? `<div class="tablewrap"><table class="stbl tight"><thead><tr><th>Name</th><th>Branch</th><th>Shirt</th></tr></thead><tbody>${people.map(p => `<tr><td>${esc(p.first_name + ' ' + p.last_name)}</td><td>${esc(p.branch || '')}</td><td>${esc(p.shirt_size || '')}</td></tr>${(p.guests || []).map(g => `<tr class="guestrow"><td>${esc(g.name)} <span class="pill">Guest of ${esc(p.first_name)}</span>${g.age ? ` <span class="pill">${esc(g.age)}${g.free ? ' · free' : ''}</span>` : ''}</td><td></td><td>${esc(g.size || '')}</td></tr>`).join('')}`).join('')}</tbody></table></div>` : ''}
@@ -1617,7 +1617,7 @@
     if (!d || !d.eventDay) return;
     const box = document.createElement('form');
     box.className = 'panel dayof'; box.id = 'dof';
-    box.innerHTML = `<h2>${I.bell}Day-of update</h2>
+    box.innerHTML = `<h2>${I.bell}Day-of Update</h2>
       <p class="muted" style="margin:0">It's event day. Send a quick text and app notification to the ${d.people} ${d.people === 1 ? 'person' : 'people'} signed up for today, any time (for example, a parking or meeting-spot change). Only for this event's logistics.</p>
       ${d.shifts.length > 1 ? `<div class="field"><label for="dofs">Who</label><select class="input" id="dofs" name="shift_id"><option value="">Everyone signed up today</option>${d.shifts.map(x => `<option value="${x.id}">${fmtT(x.start)} shift${x.label ? ' · ' + esc(x.label) : ''}</option>`).join('')}</select></div>` : ''}
       <div class="field"><label for="dofm">Message</label><textarea class="input" id="dofm" name="message" maxlength="300" rows="3" placeholder="Good morning! Please park in lot C, not lot B. See you soon." required></textarea><small>Starts with the event name. "Reply STOP to opt out" is added to texts.</small></div>
@@ -1639,28 +1639,28 @@
     const craPills = x => `${x.cra_lmi ? '<span class="pill">Serves LMI</span> ' : ''}${x.cra_finance ? '<span class="pill">Financial knowledge</span> ' : ''}${x.cra_lmi && x.cra_finance ? '<span class="pill ok">CRA qualifying</span>' : ''}`;
     const chg = (label, from, to) => to ? `<tr><td>${label}</td><td>${esc(from || '—')}</td><td><b>${esc(to)}</b></td></tr>` : '';
     main.innerHTML = `<h1>Approvals</h1>
-      ${td.rows.length ? `<h2>Declined the terms</h2><p class="muted" style="margin:0">These people chose "I don't agree" at sign-in, so they can't use the app. Reach out, explain what Community Connection is for, and ask them to sign in again and agree. Mark them once you've talked.</p>
+      ${td.rows.length ? `<h2>Declined the Terms</h2><p class="muted" style="margin:0">These people chose "I don't agree" at sign-in, so they can't use the app. Reach out, explain what Community Connection is for, and ask them to sign in again and agree. Mark them once you've talked.</p>
       ${td.rows.map(x => `<div class="panel" data-td="${x.id}"><div class="btnrow" style="justify-content:space-between"><b>${esc(x.first_name + ' ' + x.last_name)}</b><small class="muted">#${esc(x.emp_no)} · ${esc(x.branch || '')} · ${esc(x.market)} · declined ${new Date(x.terms_declined_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}</small></div>
         <div class="btnrow"><input class="input" style="flex:1;min-width:160px" placeholder="Note (optional)" maxlength="300" data-note><button class="btn sm ghost" data-ok>We talked</button></div></div>`).join('')}` : ''}
-      ${can('people.edit') ? `<h2>Profile changes</h2><p class="muted" style="margin:0">Corrections employees sent from their yearly check-in or profile. Approving updates their profile. Also update the HR system, or the next roster import will undo it.</p>
+      ${can('people.edit') ? `<h2>Profile Changes</h2><p class="muted" style="margin:0">Corrections employees sent from their yearly check-in or profile. Approving updates their profile. Also update the HR system, or the next roster import will undo it.</p>
       ${pr.rows.length ? pr.rows.map(x => `<div class="panel" data-pr="${x.id}"><div class="btnrow" style="justify-content:space-between"><b>${esc(x.first_name + ' ' + x.last_name)}</b><small class="muted">#${esc(x.emp_no)} · ${esc(x.market)} · sent ${new Date(x.created_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}</small></div>
         ${x.new_branch || x.new_department || x.new_title || x.new_manager ? `<div class="tablewrap"><table class="stbl tight"><thead><tr><th></th><th>Now</th><th>Change to</th></tr></thead><tbody>
           ${chg('Branch', x.branch, x.new_branch && x.new_branch + (x.new_branch_market_id !== x.market_id ? ` (moves to ${x.new_market})` : ''))}${chg('Department', x.department, x.new_department)}${chg('Title', x.title, x.new_title)}${chg('Manager', x.manager_name, x.new_manager)}</tbody></table></div>` : ''}
         ${x.note ? `<p style="margin:0"><span class="muted">Note:</span> ${esc(x.note)}</p>` : ''}
         <div class="btnrow"><button class="btn sm red" data-ok>Approve</button><input class="input" style="flex:1;min-width:160px" placeholder="Reason (needed to decline)" maxlength="300" data-note><button class="btn sm ghost" data-no>Decline</button></div></div>`).join('') : '<div class="panel empty">No profile changes waiting.</div>'}` : ''}
-      ${can('hours.approve') ? `<h2>Volunteer hours</h2><p class="muted" style="margin:0">Volunteering employees logged on their own.${roles().includes('mkta') && !roles().includes('admin') ? ` Showing ${esc(S.me.market)} only.` : ''}</p>
+      ${can('hours.approve') ? `<h2>Volunteer Hours</h2><p class="muted" style="margin:0">Volunteering employees logged on their own.${roles().includes('mkta') && !roles().includes('admin') ? ` Showing ${esc(S.me.market)} only.` : ''}</p>
       ${rows.length ? rows.map(h => `<div class="panel" data-h="${h.id}"><div class="btnrow" style="justify-content:space-between"><b>${esc(h.first_name + ' ' + h.last_name)}</b><small class="muted">${esc(h.branch || '')} · ${esc(h.market)}</small></div>
         <div>${fmtDate(h.date, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })} · <b>${hrs(h.minutes)} hours</b> · ${esc(h.org_name || '')}</div>
         <p class="muted" style="margin:0">${esc(h.details || '')}</p>${craPills(h) ? `<div>${craPills(h)}</div>` : ''}
         ${h.photos && h.photos.length ? `<div class="hpgrid">${h.photos.map((pid, i) => `<a class="hp" href="/api/hours/${h.id}/photos/${pid}" target="_blank" rel="noopener"><img src="/api/hours/${h.id}/photos/${pid}?size=t" alt="Proof photo ${i + 1}" loading="lazy"></a>`).join('')}</div>`
           : h.no_photo_reason ? `<div class="note"><span class="pill warn">No photo</span> <b>Why:</b> ${esc(h.no_photo_reason)}</div>` : '<p class="muted" style="margin:0"><span class="pill warn">No photo</span> Logged before photos were required.</p>'}
         <div class="btnrow"><button class="btn sm red" data-ok>Approve</button><input class="input" style="flex:1;min-width:160px" placeholder="Reason (needed to decline)" maxlength="300" data-note><button class="btn sm ghost" data-no>Decline</button></div></div>`).join('') : '<div class="panel empty">All caught up. Nothing waiting.</div>'}` : ''}
-      ${can('hours.approve') && board.length ? `<h2>Board hours</h2><p class="muted" style="margin:0">Board members logging service for an approved board seat. No photo needed.</p>
+      ${can('hours.approve') && board.length ? `<h2>Board Hours</h2><p class="muted" style="margin:0">Board members logging service for an approved board seat. No photo needed.</p>
       ${board.map(h => `<div class="panel" data-bh="${h.id}"><div class="btnrow" style="justify-content:space-between"><b>${esc(h.first_name + ' ' + h.last_name)}</b><small class="muted">${esc(h.branch || '')} · ${esc(h.market)}</small></div>
         <div>${fmtDate(h.date, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })} · <b>${hrs(h.minutes)} hours</b> · ${esc(h.title)}, ${esc(h.org_name)}</div>
         <p class="muted" style="margin:0">${esc(h.details || '')}</p>
         <div class="btnrow"><button class="btn sm red" data-ok>Approve</button><input class="input" style="flex:1;min-width:160px" placeholder="Reason (needed to decline)" maxlength="300" data-note><button class="btn sm ghost" data-no>Decline</button></div></div>`).join('')}` : ''}
-      ${can('hours.approve') ? `<h2>Board seats</h2><p class="muted" style="margin:0">Nonprofit boards and committees employees serve on. Approved seats go on the CRA board seat export.</p>
+      ${can('hours.approve') ? `<h2>Board Seats</h2><p class="muted" style="margin:0">Nonprofit boards and committees employees serve on. Approved seats go on the CRA board seat export.</p>
       ${bs.rows.length ? bs.rows.map(x => `<div class="panel" data-bs="${x.id}"><div class="btnrow" style="justify-content:space-between"><b>${esc(x.first_name + ' ' + x.last_name)}</b><small class="muted">${esc(x.branch || '')} · ${esc(x.market)}</small></div>
         <div><b>${esc(x.title)}</b>, ${esc(x.org_name)} · ${fmtDate(x.start_date, { month: 'short', year: 'numeric' })} – ${x.is_current ? 'present' : fmtDate(x.end_date, { month: 'short', year: 'numeric' })}</div>
         <p class="muted" style="margin:0">${esc(x.description || '')}</p>${craPills(x) ? `<div>${craPills(x)}</div>` : ''}
@@ -1713,8 +1713,8 @@
     const brs = S.meta.branches.filter(b => !F.market || b.market_id === Number(F.market));
     const opt = (v, l, cur) => `<option value="${esc(v)}" ${String(cur) === String(v) ? 'selected' : ''}>${esc(l)}</option>`;
     const filtersOn = ['market', 'branch', 'role', 'signin'].some(k => F[k]) || F.status !== 'active' || F.q;
-    main.innerHTML = `<a class="back" href="#/admin">${I.left}Your tools</a>
-      <div class="btnrow" style="justify-content:space-between"><h1>${full ? 'People' : 'Password resets'}</h1>${can('data.import') ? '<a class="btn ghost" href="#/admin/import">Import roster</a>' : ''}</div>
+    main.innerHTML = `<a class="back" href="#/admin">${I.left}Your Tools</a>
+      <div class="btnrow" style="justify-content:space-between"><h1>${full ? 'People' : 'Password Resets'}</h1>${can('data.import') ? '<a class="btn ghost" href="#/admin/import">Import roster</a>' : ''}</div>
       ${full ? '<p class="muted" style="margin:0 0 8px">Open a person to edit their profile, reset their password or view the app as them.</p>' : ''}
       <form id="pq" class="pfilters">
         <input class="input search" name="q" value="${esc(F.q)}" placeholder="Search name, username or employee #" aria-label="Search">
@@ -1771,12 +1771,12 @@
           ${can('people.edit') ? `<button class="btn ghost" id="acct">${p.has_account ? 'Reset password' : 'Create sign-in'}</button>` : ''}<div id="acctOut"></div>
           ${can('viewas.use') && p.active && p.id !== S.me.id ? `<button class="btn ghost" type="button" id="viewAs">👁 View as ${esc(p.first_name)}</button><small class="muted">See the app exactly as ${esc(p.first_name)} does. Logged; passwords and sign-in can't be changed.</small>` : ''}
           ${p.roles.length && p.has_account ? `<p style="margin:8px 0 0">Two-step sign-in: ${p.mfa_enrolled ? '<span class="pill ok">On</span>' : '<span class="pill warn">Not set up yet</span>'}</p>${isAdmin && p.mfa_enrolled && p.id !== S.me.id ? '<button class="btn ghost sm" id="mfaReset" type="button">Reset two-step (lost phone)</button>' : ''}` : ''}</div>
-        ${can('hours.approve') ? `<form class="panel" id="ahf"><h2>Add hours</h2><div class="formgrid">
+        ${can('hours.approve') ? `<form class="panel" id="ahf"><h2>Add Hours</h2><div class="formgrid">
           <div class="field"><label>Date</label><input class="input" type="date" name="date" max="${S.meta.today}" required></div>
           <div class="field"><label>Hours</label><input class="input" type="number" name="hours" min="0.25" max="16" step="0.25" required></div>
           <div class="field span"><label>Organization</label><input class="input" name="org_name" maxlength="120" required></div></div>
           <p class="err" id="ahe" hidden></p><button class="btn ghost" type="submit">Add approved hours</button></form>` : ''}
-        ${can('hours.approve') ? `<div class="panel" id="pseats"><h2>Board seats</h2>
+        ${can('hours.approve') ? `<div class="panel" id="pseats"><h2>Board Seats</h2>
           <p class="muted" style="margin:0">Mark someone as a board member by adding their seat here (approved right away). They can then log board hours, tied to that board, from Home.</p>
           ${seats.length ? `<div class="list">${seats.map(x => `<div class="row"><div class="grow"><b>${esc(x.title)}, ${esc(x.org_name)}</b><br><small class="muted">${fmtDate(x.start_date, { month: 'short', year: 'numeric' })} – ${x.is_current ? 'present' : fmtDate(x.end_date, { month: 'short', year: 'numeric' })}</small> ${STATUS[x.status] || ''}${x.status === 'approved' && x.is_current ? ' <span class="pill ok">Board member</span>' : ''}</div>${x.is_current ? `<button class="btn ghost sm" type="button" data-endseat="${x.id}">Ended</button>` : ''}</div>`).join('')}</div>` : ''}
           <form id="psf" class="formgrid"><div class="field"><label for="pso">Organization</label><input class="input" id="pso" name="org_name" maxlength="120" required></div>
@@ -1877,9 +1877,9 @@
     if (!tabs.length) return go('#/admin');
     if (!tab || !tabs.some(t => t[0] === tab)) tab = tabs[0][0];
     // Event albums share one Photos tool with Photos to approve.
-    if (tab === 'photos') main.innerHTML = `<a class="back" href="#/admin">${I.left}Your tools</a><h1>Photos</h1>
+    if (tab === 'photos') main.innerHTML = `<a class="back" href="#/admin">${I.left}Your Tools</a><h1>Photos</h1>
       <div class="toolbar">${can('photos.manage') ? '<a class="chip" href="#/admin/photos">Photos to approve</a>' : ''}<span class="chip" aria-pressed="true">Event albums</span></div><div id="itab"></div>`;
-    else main.innerHTML = `<a class="back" href="#/admin">${I.left}Your tools</a><h1>Data imports</h1>
+    else main.innerHTML = `<a class="back" href="#/admin">${I.left}Your Tools</a><h1>Data Imports</h1>
       <p class="muted" style="margin:0">Load CNB's real employees, past events, hours and photos. Every file is checked first and nothing is saved until you press Import. Importing the same file again won't create duplicates.</p>
       <div class="toolbar" role="tablist">${tabs.map(t => `<a class="chip" role="tab" href="#/admin/import/${t[0]}" aria-pressed="${t[0] === tab}">${esc(t[1])}</a>`).join('')}</div><div id="itab"></div>`;
     const el = $('#itab');
@@ -1922,7 +1922,7 @@
   function impRoster(el) {
     fileImport(el, {
       path: '/admin/import/roster', template: 'roster',
-      intro: `<h2>Employee profiles (HR roster)</h2>
+      intro: `<h2>Employee Profiles (HR Roster)</h2>
         <p class="muted" style="margin:0">Load every employee, including people who never use the app, so participation % is true. People are matched by employee number. Re-import any time to update titles, branches and who has left.</p>
         <p style="margin:0"><b>Columns:</b> emp_no, first_name, last_name (or one "name" column), work_email, market, branch, department, title, officer, hire_date, active, manager, culture_committee, previous_id. Employee number and name are required. Market can be left blank when the branch sets it. Common HR headings like "Employee ID" or "Job Title" also work.</p>
         <p class="muted" style="margin:0">People already in the app from Galaxy (numbers starting with G-) are linked to their real employee number by name, so their volunteer history stays with them. Use previous_id when two people share a name.</p>`,
@@ -1934,8 +1934,8 @@
           ${s.withoutEmail ? `<p class="muted" style="margin:0">${s.withoutEmail} people have no work email.</p>` : ''}
           ${s.unmatchedGalaxy ? `<p class="muted" style="margin:0">${s.unmatchedGalaxy} people from the Galaxy history didn't match anyone in this file (they may have left, or go by a different name). ${'Full roster' } marks them as former employees; their past hours still count.</p>` : ''}
           ${s.errorCount ? `<h3>Problems</h3>${problemsTable(s.errors)}<button class="btn sm ghost" id="iprob">Download problems (CSV)</button>` : ''}
-          ${s.warnings.length ? `<h3>Please check</h3><ul>${s.warnings.map(w => `<li>Row ${w.line}: ${esc(w.problem)}</li>`).join('')}</ul>` : ''}
-          <h3>First rows</h3>${tbl(['Row', 'Emp #', 'Name', 'Work email', 'Market', 'Branch', 'Department', 'Title', 'Active', 'What happens'],
+          ${s.warnings.length ? `<h3>Please Check</h3><ul>${s.warnings.map(w => `<li>Row ${w.line}: ${esc(w.problem)}</li>`).join('')}</ul>` : ''}
+          <h3>First Rows</h3>${tbl(['Row', 'Emp #', 'Name', 'Work email', 'Market', 'Branch', 'Department', 'Title', 'Active', 'What happens'],
             s.sample.map(x => `<tr><td class="num">${x.line}</td><td>${esc(x.emp_no)}</td><td>${esc(x.name)}</td><td>${esc(x.email || '')}</td><td>${esc(x.market)}</td><td>${esc(x.branch || '')}</td><td>${esc(x.department || '')}</td><td>${esc(x.title || '')}${x.officer_title ? `<br><small class="muted">${esc(x.officer_title)}</small>` : ''}</td><td>${x.active ? 'Yes' : 'No'}</td><td>${A2[x.action]}${x.link_from ? ` (${esc(x.link_from)})` : ''}</td></tr>`))}`;
       }
     });
@@ -1947,12 +1947,12 @@
     if (!ks.length) return '';
     const tot = ks.reduce((a, k) => a + pts[k].points, 0);
     const noTime = ks.reduce((a, k) => a + (pts[k].noTime || 0), 0);
-    return `<h3>Points these rows will earn</h3>${tbl(['Kind', 'Rows', 'Hours', 'Points'], ks.map(k => `<tr><td>${PKIND[k]}</td><td class="num">${pts[k].rows}</td><td class="num">${n2(pts[k].hours)}</td><td class="num">${n2(pts[k].points)}</td></tr>`).concat(`<tr><td><b>Total</b></td><td></td><td></td><td class="num"><b>${n2(tot)}</b></td></tr>`))}
+    return `<h3>Points These Rows Will Earn</h3>${tbl(['Kind', 'Rows', 'Hours', 'Points'], ks.map(k => `<tr><td>${PKIND[k]}</td><td class="num">${pts[k].rows}</td><td class="num">${n2(pts[k].hours)}</td><td class="num">${n2(pts[k].points)}</td></tr>`).concat(`<tr><td><b>Total</b></td><td></td><td></td><td class="num"><b>${n2(tot)}</b></td></tr>`))}
       ${noTime ? `<small class="muted">${noTime} volunteer row${noTime === 1 ? ' has' : 's have'} no start and end time. Weekday rows without times count at the work-hours rate (0.75); add start_time and end_time to split work and after-hours time.</small>` : ''}`;
   }
   async function removeYearPanel(box) {
     const yr = Number(S.meta.today.slice(0, 4));
-    box.innerHTML = `<div class="panel" style="max-width:980px"><h2>Remove a year's hours</h2>
+    box.innerHTML = `<div class="panel" style="max-width:980px"><h2>Remove a Year's Hours</h2>
       <p class="muted" style="margin:0">Use this before uploading a corrected file for a year. It removes that year's hours, friends-and-family hours and event attendance, and past events that came in with an upload. The Galaxy history will not reload the year.</p>
       <div class="btnrow"><div class="field" style="margin:0"><label for="ryY">Year</label><select class="input" id="ryY">${[yr, yr - 1, yr - 2].map(y => `<option>${y}</option>`).join('')}</select></div>
         <div class="field" style="margin:0"><label for="ryS">What to remove</label><select class="input" id="ryS"><option value="imported">Uploaded and Galaxy hours only (keep hours logged in the app)</option><option value="all">Everything in that year, including kiosk and self-logged hours</option></select></div></div>
@@ -1975,7 +1975,7 @@
   function impHistory(el) {
     fileImport(el, {
       path: '/admin/import/history', template: 'history',
-      intro: `<h2>Past events and volunteer hours</h2>
+      intro: `<h2>Past Events and Volunteer Hours</h2>
         <p class="muted" style="margin:0">Load past volunteering from Galaxy or a spreadsheet. Each row is one person at one event.</p>
         <p style="margin:0"><b>Columns:</b> date, event, hours, and who: emp_no, email, or first_name + last_name. Optional: organization, type, brought_by, market, start_time, end_time, record_id.</p>
         <ul class="muted" style="margin:0;padding-left:18px"><li>Volunteer hours: an event named "Nonprofit | Event", or type volunteer or CNB event.</li>
@@ -1992,11 +1992,11 @@
         const yrs = Object.keys({ ...s.hoursByYear, ...(s.inApp || {}) }).sort();
         return `<div class="note ${s.errorCount ? '' : 'ok'}"><b>${done ? `Imported: ${res.hoursAdded} hour records, ${res.boardHoursAdded ? res.boardHoursAdded + ' board service records, ' : ''}${res.eventHoursAdded || 0} event attendance records, ${res.guestsAdded} friends-and-family records, ${res.eventsCreated} events.` : 'Check complete.'}</b>
             ${s.rows} rows · ${s.newRecords} new (${s.employeeRecords} volunteer, ${s.boardRecords ? s.boardRecords + ' board service, ' : ''}${s.eventRecords || 0} event attendance, ${s.guestRecords} friends and family) · ${s.events} events · ${s.alreadyImported} already imported · ${s.duplicates} already in the app · ${s.notVolunteer} not counted (skipped)${s.zeroHours ? ` · ${s.zeroHours} with 0 hours` : ''}${s.formerEmployees ? ` · ${s.formerEmployees} former employees to add` : ''}${s.errorCount ? ` · <b>${s.errorCount} problem(s)</b>` : ''}</div>
-          ${yrs.length ? `<h3>Employee volunteer hours by year</h3>${tbl(['Year', 'In the app now', 'New from this file', 'Total after import'], yrs.map(y => { const a = (s.inApp || {})[y] || 0, b = done ? 0 : (s.hoursByYear[y] || 0); return `<tr><td>${y}</td><td class="num">${n1(a)}</td><td class="num">${done ? '—' : n1(b)}</td><td class="num">${n1(a + b)}</td></tr>`; }))}
+          ${yrs.length ? `<h3>Employee Volunteer Hours by Year</h3>${tbl(['Year', 'In the app now', 'New from this file', 'Total after import'], yrs.map(y => { const a = (s.inApp || {})[y] || 0, b = done ? 0 : (s.hoursByYear[y] || 0); return `<tr><td>${y}</td><td class="num">${n1(a)}</td><td class="num">${done ? '—' : n1(b)}</td><td class="num">${n1(a + b)}</td></tr>`; }))}
             <small class="muted">2025 should tie to the year-end total of 2,316.25 hours. The Galaxy history loaded at start-up shows 2,327.75; the 11.5-hour difference is branch adjustments not tied to a person.</small>` : ''}
           ${done ? '' : pointsPreview(s.points)}
           ${s.errorCount ? `<h3>Problems</h3>${problemsTable(s.errors)}<button class="btn sm ghost" id="iprob">Download problems (CSV)</button>` : ''}
-          ${s.sample.length ? `<h3>First new rows</h3>${tbl(['Row', 'Date', 'Who', 'Organization', 'Event', 'Hours', 'Type', 'Points'], s.sample.map(x => `<tr><td class="num">${x.line}</td><td>${esc(x.date)}</td><td>${esc(x.who)}</td><td>${esc(x.org || '')}</td><td>${esc(x.event)}</td><td class="num">${n1(x.hours)}</td><td>${PKIND[x.type === 'community' ? 'volunteer' : x.type] || ''}</td><td class="num">${x.points == null ? '' : n2(x.points)}</td></tr>`))}` : ''}
+          ${s.sample.length ? `<h3>First New Rows</h3>${tbl(['Row', 'Date', 'Who', 'Organization', 'Event', 'Hours', 'Type', 'Points'], s.sample.map(x => `<tr><td class="num">${x.line}</td><td>${esc(x.date)}</td><td>${esc(x.who)}</td><td>${esc(x.org || '')}</td><td>${esc(x.event)}</td><td class="num">${n1(x.hours)}</td><td>${PKIND[x.type === 'community' ? 'volunteer' : x.type] || ''}</td><td class="num">${x.points == null ? '' : n2(x.points)}</td></tr>`))}` : ''}
           ${done ? '<p class="muted">Changed your mind? Undo this import under Import history.</p>' : ''}`;
       }
     });
@@ -2057,11 +2057,11 @@
   async function impPhotos(el) {
     const [{ rows }, { sources }] = await Promise.all([get('/admin/import/albums'), get('/admin/import/gallery-sources')]);
     const mopts = sel => S.meta.markets.map(m => `<option value="${m.id}" ${m.name === sel ? 'selected' : ''}>${esc(m.name)}</option>`).join('');
-    el.innerHTML = `<div class="panel" style="max-width:980px"><h2>Bulk upload by event</h2>
+    el.innerHTML = `<div class="panel" style="max-width:980px"><h2>Bulk Upload by Event</h2>
         <p class="muted" style="margin:0">Pick your <b>CNB 2026</b> folder (or any folder of event folders). Each event folder becomes an album, using only the photos in its <b>Final</b> folder when it has one. Photos are resized to 1,400 px and camera and GPS details are removed before upload. Albums start as drafts; only you and Marketing see them until you publish.</p>
         <div class="field"><label for="pdir">Folder of event folders</label><input class="input" type="file" id="pdir" webkitdirectory multiple></div>
         <div id="pplan"></div></div>
-      <div class="panel" style="max-width:980px"><h2>Add photos to one event</h2>
+      <div class="panel" style="max-width:980px"><h2>Add Photos to One Event</h2>
         <div class="formgrid"><div class="field"><label for="palb">Album</label><select class="input" id="palb"><option value="">New album…</option>${rows.map(a => `<option value="${a.id}">${esc(a.title)}${a.event_date ? ' · ' + fmtDate(a.event_date, { month: 'short', day: 'numeric', year: 'numeric' }) : ''}</option>`).join('')}</select></div>
           <div class="field" id="pnew"><label for="ptitle">New album name</label><input class="input" id="ptitle" maxlength="120" placeholder="e.g. Food Bank, December"></div>
           <div class="field"><label for="pdate">Event date</label><input class="input" type="date" id="pdate"></div>
@@ -2123,7 +2123,7 @@
       x.title = x.name.replace(/[_-]+/g, ' ').replace(/\s+/g, ' ').trim();
     });
     const total = () => list.filter(x => x.use).reduce((s, x) => s + x.files.length, 0);
-    $('#pplan').innerHTML = !list.length ? '<p class="err">No photos found in that folder.</p>' : `<h3>${list.length} event folders found</h3>
+    $('#pplan').innerHTML = !list.length ? '<p class="err">No photos found in that folder.</p>' : `<h3>${list.length} Event Folders Found</h3>
       ${tbl(['Use', 'Album name', 'Folder', 'Photos', 'Market', 'Note'], list.map((x, k) => `<tr><td><input type="checkbox" data-use="${k}" ${x.use ? 'checked' : ''} aria-label="Upload ${esc(x.name)}"></td>
         <td><input class="input" data-title="${k}" value="${esc(x.title)}" maxlength="120"></td><td><small>${esc(x.source)}</small></td><td class="num">${x.files.length}</td>
         <td><select class="input" data-mkt="${k}">${mopts(/lubbock|ttu/i.test(x.name) ? 'Lubbock' : /dallas|dfw|fort worth/i.test(x.name) ? 'Dallas' : 'Permian Basin')}</select></td>
@@ -2168,7 +2168,7 @@
         ${a.status === 'published' ? '<button class="btn ghost" id="aunpub">Unpublish</button>' : `<label class="toggle"><input type="checkbox" id="arel" ${a.releases_confirmed_at ? 'checked disabled' : ''}><span class="sw"></span><small>Photo releases are on file for any guests, children, or other non-employees in these photos, or none appear. (Employees gave permission at orientation.)</small></label>
           <div class="btnrow"><button class="btn red" id="apub" ${photos.length ? '' : 'disabled'}>Publish album</button></div>`}
         <div class="btnrow"><button class="btn sm ghost" id="adel">Delete album</button></div></div>
-      <div class="panel" style="max-width:980px"><h2>${photos.length} photos</h2><p class="muted" style="margin:0">Remove any photo that shouldn't be shared (closed eyes, customers, children without a release, anything on a screen or desk).</p>
+      <div class="panel" style="max-width:980px"><h2>${photos.length} Photos</h2><p class="muted" style="margin:0">Remove any photo that shouldn't be shared (closed eyes, customers, children without a release, anything on a screen or desk).</p>
         <div class="thumbs">${photos.map(p => `<figure><a href="/api/photos/${p.id}" target="_blank" rel="noopener"><img alt="${esc(p.file_name || '')}" src="/api/photos/${p.id}?size=t" loading="lazy"></a><button class="btn sm ghost" data-del="${p.id}" aria-label="Remove ${esc(p.file_name || 'photo')}">Remove</button></figure>`).join('')}</div></div>`;
     $('#af').addEventListener('submit', async e => { e.preventDefault(); try { await api('PATCH', '/admin/import/albums/' + id, formData(e.target)); toast('Saved.'); } catch (err) { toast(err.message); } });
     if ($('#apub')) $('#apub').addEventListener('click', async () => {
@@ -2185,7 +2185,7 @@
   }
 
   function impFaces(el) {
-    el.innerHTML = `<div class="panel" style="max-width:980px"><h2>Profile photos</h2>
+    el.innerHTML = `<div class="panel" style="max-width:980px"><h2>Profile Photos</h2>
       <p class="muted" style="margin:0">Name each photo file with the person's employee number (<b>10234.jpg</b>), name (<b>Jane Example.jpg</b> or <b>Example, Jane.jpg</b>) or work email name (<b>jane.example.jpg</b>). Photos are cropped square, resized to 400 px, and camera and GPS details are removed. Signed-in employees can see profile photos.</p>
       <div class="formgrid"><div class="field"><label for="ff">Photos</label><input class="input" type="file" id="ff" multiple accept="image/*,.heic,.heif"></div>
         <div class="field"><label for="fd">Or a whole folder</label><input class="input" type="file" id="fd" webkitdirectory multiple></div></div>
@@ -2215,7 +2215,7 @@
   async function impSample(el) {
     const s = await get('/admin/import/sample');
     const c = s.counts;
-    el.innerHTML = `<div class="panel" style="max-width:820px"><h2>Clear sample data</h2>
+    el.innerHTML = `<div class="panel" style="max-width:820px"><h2>Clear Sample Data</h2>
       ${s.cleared ? `<div class="note ok">Sample data was cleared on ${esc(new Date(s.cleared.at).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' }))}. It won't be loaded again.</div>` : ''}
       <p class="muted" style="margin:0">Removes the made-up records the pilot started with, so reports show only CNB's real data. Real people, Galaxy history and anything you imported stay.</p>
       <ul><li>${c.fictionalPeople} fictional employees and ${c.sampleHours} sample hour records</li><li>${c.sampleEvents} sample events and their sign-ups</li>${c.hub ? `<li>${c.hubSampleMetrics.toLocaleString('en-US')} made-up Team Hub dashboard numbers</li>` : ''}</ul>
@@ -2245,7 +2245,7 @@
       if (b.kind === 'sample_clear') return `${s.fictionalPeople || 0} people, ${s.events || 0} events${s.keptDemo ? '' : `, ${s.demoAccountsRemoved || 0} demo sign-ins`}`;
       return '';
     };
-    el.innerHTML = `<div class="panel" style="max-width:980px"><h2>Import history</h2>${tbl(['When', 'What', 'File', 'Result', 'By', ''], rows.map(b => `<tr><td>${esc(new Date(b.created_at).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' }))}</td><td>${K[b.kind] || b.kind}</td><td><small>${esc(b.file_name || '')}</small></td><td>${esc(what(b))}</td><td>${esc(b.by || '')}</td>
+    el.innerHTML = `<div class="panel" style="max-width:980px"><h2>Import History</h2>${tbl(['When', 'What', 'File', 'Result', 'By', ''], rows.map(b => `<tr><td>${esc(new Date(b.created_at).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' }))}</td><td>${K[b.kind] || b.kind}</td><td><small>${esc(b.file_name || '')}</small></td><td>${esc(what(b))}</td><td>${esc(b.by || '')}</td>
       <td>${b.undone_at ? '<span class="pill">Undone</span>' : ['history', 'photos'].includes(b.kind) ? `<button class="btn sm ghost" data-undo="${b.id}">Undo</button>` : ''}</td></tr>`))}
       <small class="muted">Undo removes the hours, friends-and-family records, events and photos that import added. Roster imports can't be undone; import a corrected file instead.</small></div>`;
     el.querySelectorAll('[data-undo]').forEach(b => b.addEventListener('click', async () => {
@@ -2269,7 +2269,7 @@
         ${scoped ? '' : `<label>Market<select class="input" id="mk"><option value="">All markets</option>${S.meta.markets.map(m => `<option value="${m.id}" ${String(m.id) === mk ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}</select></label>`}</div>
       <div class="xkpi"><div class="wide"><b>${T.participation}%</b><small>participation, ${T.volunteers} of ${T.employees} employees volunteered</small><div class="xpbar" style="margin-top:10px"><span class="xtr"><i style="width:${Math.min(100, T.participation)}%"></i></span></div></div>
         <div><b>${n1(T.hours)}</b><small>volunteer hours</small></div><div><b>${money(T.impact)}</b><small>value to our communities</small></div></div>
-      <section><div class="xtabs" role="group" aria-label="Group by">${['market', 'branch', 'department', 'officer'].map(b => `<button data-by="${b}" aria-pressed="${by === b}">By ${b}</button>`).join('')}</div>
+      <section><div class="xtabs" role="group" aria-label="Group by">${['market', 'branch', 'department', 'officer'].map(b => `<button data-by="${b}" aria-pressed="${by === b}">${b[0].toUpperCase() + b.slice(1)}</button>`).join('')}</div>
       <div class="xtbl"><table><thead><tr><th>${by[0].toUpperCase() + by.slice(1)}</th><th class="num">Staff</th><th class="num xw">Volunteers</th><th>Participation</th><th class="num xw">Hours</th><th class="num xw">Impact</th></tr></thead><tbody>
       ${r.rows.map(x => `<tr><td>${esc(x.group)}</td><td class="num">${x.employees}</td><td class="num xw">${x.volunteers}</td><td class="xp">${bar(x.participation)}</td><td class="num xw">${n1(x.hours)}</td><td class="num xw">${money(x.impact)}</td></tr>`).join('')}
       </tbody><tfoot><tr><td>Total</td><td class="num">${T.employees}</td><td class="num xw">${T.volunteers}</td><td class="xp">${bar(T.participation)}</td><td class="num xw">${n1(T.hours)}</td><td class="num xw">${money(T.impact)}</td></tr></tfoot></table></div></section>
@@ -2331,7 +2331,7 @@
     const branches = S.meta.branches.filter(b => !p.market || String(b.market_id) === String(p.market));
     const roster = o.groups[p.group] && o.groups[p.group].roster;
     const guests = p.kind === 'guests';
-    main.innerHTML = `<div class="btnrow noprint" style="justify-content:space-between"><h1>Report builder</h1><a class="btn ghost" href="#/admin/reports">Back to Reports</a></div>
+    main.innerHTML = `<div class="btnrow noprint" style="justify-content:space-between"><h1>Report Builder</h1><a class="btn ghost" href="#/admin/reports">Back to Reports</a></div>
       <p class="muted noprint" style="margin:0">Pick what to look at, then run it. Export to a spreadsheet, print it, or save it to run again later. Approved hours only.</p>
       <div class="toolbar noprint" aria-label="Quick start">${RB_TEMPLATES.map(([l], i) => `<button class="chip" data-tpl="${i}">${esc(l)}</button>`).join('')}</div>
       ${saved.length ? `<div class="toolbar noprint" aria-label="Saved reports"><span class="flabel">Saved:</span>${saved.map(s => `<span class="chip" style="display:inline-flex;gap:8px;align-items:center"><button class="linkbtn" data-saved="${s.id}" style="all:unset;cursor:pointer">${esc(s.name)}</button><button data-del="${s.id}" aria-label="Delete ${esc(s.name)}" style="all:unset;cursor:pointer">×</button></span>`).join('')}</div>` : ''}
@@ -2412,7 +2412,7 @@
     if (vBuilder.jump && window.innerWidth < 760) setTimeout(() => out.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50);
     vBuilder.jump = false;
     if (guests) {
-      out.innerHTML = `<h2>Friends and family</h2><p class="muted" style="margin:0">${esc(when)}${filt.length ? ' · ' + esc(filt.join(' · ')) : ''}. Guests are family and friends an employee brought (named at sign-up or added at the kiosk), plus Galaxy history: people without an @cnbtx.com email, credited to the employee on the same team for that shift.</p>
+      out.innerHTML = `<h2>Friends and Family</h2><p class="muted" style="margin:0">${esc(when)}${filt.length ? ' · ' + esc(filt.join(' · ')) : ''}. Guests are family and friends an employee brought (named at sign-up or added at the kiosk), plus Galaxy history: people without an @cnbtx.com email, credited to the employee on the same team for that shift.</p>
         <div class="kpis"><div class="kpi"><b>${r.total.guests}</b><span>Guests</span></div><div class="kpi"><b>${r.total.signups}</b><span>Guest sign-ups</span></div><div class="kpi"><b>${n1(r.total.hours)}</b><span>Guest volunteer hours</span></div><div class="kpi"><b>${r.total.hosts}</b><span>Employees who brought guests</span></div></div>
         <div class="tablewrap"><table class="stbl tight"><thead><tr><th class="num">#</th><th>Employee who brought them</th><th>Branch</th><th class="num">Guests</th><th class="num">Guest sign-ups</th><th class="num">Guest hours</th></tr></thead><tbody>
         ${r.rows.length ? r.rows.map(x => `<tr><td class="num">${x.rank ?? ''}</td><td>${esc(x.group)}</td><td>${esc(x.branch || '')}</td><td class="num">${x.guests}</td><td class="num">${x.signups}</td><td class="num">${n1(x.hours)}</td></tr>`).join('') : '<tr><td colspan="6" class="muted">No guests in this period.</td></tr>'}</tbody></table></div>`;
@@ -2455,7 +2455,7 @@
   async function vSettings() {
     const [s, a] = await Promise.all([get('/admin/settings'), get('/admin/audit')]);
     main.innerHTML = `<h1>Settings</h1><form class="panel" id="stf" style="max-width:520px"><div class="field"><label for="ir">Impact rate ($ per community volunteer hour)</label><input class="input" id="ir" name="impact_rate" type="number" step="0.01" min="1" value="${s.impact_rate}"><small>Internal standard. Cite a source if the number is shared outside the bank.</small></div><div class="field"><label for="hde">IT help desk email</label><input class="input" id="hde" name="helpdesk_email" type="email" value="${esc(s.helpdesk_email || '')}"><small>Shown on the sign-in page as "Email the IT help desk" for forgotten passwords.</small></div><div class="field"><label for="pcm">Profile check-in</label><select class="input" id="pcm" name="profile_check_months">${[[12, 'Once a year'], [6, 'Twice a year'], [0, 'Off']].map(([v, l]) => `<option value="${v}" ${s.profile_check_months === v ? 'selected' : ''}>${l}</option>`).join('')}</select><small>Employees confirm their branch, department, title and manager. Corrections come to Approvals.</small></div><div class="field"><label for="fg">Game of the Week</label><select class="input" id="fg" name="featured_game"><option value="auto" ${s.featured_game === 'auto' ? 'selected' : ''}>Rotate automatically every Monday</option>${(s.games || []).map(g => `<option value="${g.key}" ${s.featured_game === g.key ? 'selected' : ''}>Always show ${esc(g.title)}</option>`).join('')}</select><small>Home shows one featured game, plus one quick play. Pin a game to promote it, for example during a campaign.</small></div><div class="field"><label for="psoc">Off-the-clock events earn</label><select class="input" id="psoc" name="points_social"><option value="event" ${s.points_social !== 'none' ? 'selected' : ''}>Event rate: 0.5 point an hour, up to 2 hours</option><option value="none" ${s.points_social === 'none' ? 'selected' : ''}>No points</option></select><small>Dinners and evening events always earn 0.5 an hour (up to 2 hours) and luncheons 0.25. Off-the-clock events are never volunteer hours.</small></div><div class="field"><label for="pbd">Board service earns</label><select class="input" id="pbd" name="points_board"><option value="volunteer" ${s.points_board !== 'none' ? 'selected' : ''}>0.5 point an hour, any time of day</option><option value="none" ${s.points_board === 'none' ? 'selected' : ''}>No points</option></select><small>Hands-on volunteering earns 1 an hour after work hours and 0.75 during. Board hours are always kept apart from volunteer hours.</small></div><button class="btn red">Save</button></form>
-      <div class="panel"><h2>Audit log (latest 300)</h2><div class="tablewrap"><table class="stbl tight"><thead><tr><th>When</th><th>Who</th><th>What</th><th>Target</th></tr></thead><tbody>
+      <div class="panel"><h2>Audit Log (Latest 300)</h2><div class="tablewrap"><table class="stbl tight"><thead><tr><th>When</th><th>Who</th><th>What</th><th>Target</th></tr></thead><tbody>
       ${a.rows.map(x => `<tr><td>${new Date(x.at).toLocaleString('en-US', { dateStyle: 'short', timeStyle: 'short' })}</td><td>${esc(x.actor || 'Kiosk / system')}</td><td>${esc(x.action)}</td><td>${esc(x.target || '')}</td></tr>`).join('')}</tbody></table></div></div>`;
     $('#stf').addEventListener('submit', async e => {
       e.preventDefault();
@@ -2475,7 +2475,7 @@
   const SUGGEST = ['How many points do I have?', 'How many hours have I given this year?', 'When is my next shift?', 'How do I log hours I did on my own?', 'How do I earn points?', 'What is the customer service number?'];
   async function vAsk() {
     if (!S.asst) { const r = await get('/assistant'); S.asst = r.assistant; }
-    if (!S.asst) { main.innerHTML = `<div class="panel"><h1>Not available</h1><p class="muted">The chat helper isn't turned on right now. For help, ask the Culture Committee.</p><a class="btn ghost" href="#/">Go home</a></div>`; return; }
+    if (!S.asst) { main.innerHTML = `<div class="panel"><h1>Not Available</h1><p class="muted">The chat helper isn't turned on right now. For help, ask the Culture Committee.</p><a class="btn ghost" href="#/">Go home</a></div>`; return; }
     const name = esc(S.asst.name);
     S.chat = S.chat || [];
     main.innerHTML = band(`<h1>Ask ${name}${AI_TAG}</h1><p>${name} keeps track of your hours and points and helps you find your way around the bank. It's an AI assistant that answers only from CNB's approved information, the app guide, and your own hours, points and sign-ups. If it doesn't know, it will say so.</p>`)
@@ -2555,9 +2555,9 @@
     const usd = x => '$' + Number(x).toFixed(x < 1 ? 4 : 2);
     const status = !st.keySet ? '<span class="pill warn">Waiting for the API key</span>' : !st.enabled ? '<span class="pill">Turned off</span>' : st.cap > 0 && d.spend.usd >= st.cap ? '<span class="pill warn">Paused: monthly cap reached</span>' : '<span class="pill ok">On for employees</span>';
     const chip = (v, l, n) => `<button class="chip" data-o="${v}" aria-pressed="${f.outcome === v && !f.flagged}">${l}${n != null ? ` (${n})` : ''}</button>`;
-    main.innerHTML = `<a class="back" href="#/admin">${I.left}Your tools</a><h1>AI assistant ${status}</h1>
+    main.innerHTML = `<a class="back" href="#/admin">${I.left}Your Tools</a><h1>AI Assistant ${status}</h1>
       <div class="formgrid">
-      <div class="panel"><h2>This month</h2><p style="margin:0"><b>${usd(d.spend.usd)}</b> of ${st.cap > 0 ? usd(st.cap) + ' cap' : 'no cap'} · ${d.spend.questions} question${d.spend.questions === 1 ? '' : 's'}</p>
+      <div class="panel"><h2>This Month</h2><p style="margin:0"><b>${usd(d.spend.usd)}</b> of ${st.cap > 0 ? usd(st.cap) + ' cap' : 'no cap'} · ${d.spend.questions} question${d.spend.questions === 1 ? '' : 's'}</p>
         ${st.cap > 0 ? `<div class="meter ${pct >= 80 ? 'hot' : ''}"><i style="width:${pct}%"></i></div>` : ''}
         <p class="muted" style="margin:6px 0 0">Last 30 days: ${d.counts.all} questions from ${d.counts.people} people · ${d.counts.not_found} it didn't know · ${d.counts.declined} declined or stopped · ${d.counts.unhelpful} marked not helpful.</p>
         ${!st.keySet ? `<p class="muted">Employees can't see the assistant until an administrator adds <code>ANTHROPIC_API_KEY</code> in the Render environment settings. The key is never shown here.</p>` : ''}</div>
@@ -2610,15 +2610,15 @@
     const st = d.stats; const byId = new Map(d.depts.map(x => [x.id, x]));
     const path = x => { const out = []; let c = x, n = 0; while (c && n++ < 20) { out.unshift(c.name); c = byId.get(c.parent_id); } return out.join(' › '); };
     const sorted = d.depts.slice().sort((a, b) => path(a).localeCompare(path(b)));
-    main.innerHTML = `<a class="back" href="#/admin">${I.left}Your tools</a><h1>Departments and managers</h1>
+    main.innerHTML = `<a class="back" href="#/admin">${I.left}Your Tools</a><h1>Departments and Managers</h1>
       <p class="muted" style="max-width:70ch">This decides whose volunteer details each person can ask ${esc(S.asst ? S.asst.name : 'the AI assistant')} about. Everyone: only themselves and their own rank. Managers: the people who report to them. Bank officers: everyone in their department and the departments under it. Culture Committee: their department, but not other committee members. Administrators and executives: the whole bank.</p>
       <div class="xneed"><a><b>${st.active}</b><small>Active people</small></a><a><b>${st.linked}</b><small>Linked to a manager</small></a><a class="${st.unlinked ? '' : 'zero'}"><b>${st.unlinked}</b><small>Manager name not matched</small></a><a class="${st.no_dept ? '' : 'zero'}"><b>${st.no_dept}</b><small>No department</small></a></div>
       <div class="formgrid">
       <div class="panel"><h2>Managers</h2>
         <p class="muted" style="margin:0 0 8px">Best: import the HR roster with a <code>manager_emp_no</code> column (Data imports). You can also set "Reports to" on anyone's People page, or match the manager names already on file.</p>
         ${d.canManage ? '<button class="btn ghost" id="olink" type="button">Match manager names now</button><p class="muted" id="olinkOut" hidden></p>' : ''}
-        ${d.unlinked.length ? `<h3 style="margin:12px 0 4px">Names that don't match anyone</h3><div class="list">${d.unlinked.map(u => `<div class="row"><div class="grow">${esc(u.name)}</div><small class="muted">${u.n} ${u.n === 1 ? 'person' : 'people'}</small></div>`).join('')}</div>` : ''}</div>
-      ${d.canManage ? `<form class="panel" id="oscope"><h2>Check someone</h2><div class="field"><label for="osp">Person</label><select class="input" id="osp">${d.people.map(x => `<option value="${x.id}">${esc(x.name)}${x.dept ? ` (${esc(x.dept)})` : ''}</option>`).join('')}</select></div>
+        ${d.unlinked.length ? `<h3 style="margin:12px 0 4px">Names That Don't Match Anyone</h3><div class="list">${d.unlinked.map(u => `<div class="row"><div class="grow">${esc(u.name)}</div><small class="muted">${u.n} ${u.n === 1 ? 'person' : 'people'}</small></div>`).join('')}</div>` : ''}</div>
+      ${d.canManage ? `<form class="panel" id="oscope"><h2>Check Someone</h2><div class="field"><label for="osp">Person</label><select class="input" id="osp">${d.people.map(x => `<option value="${x.id}">${esc(x.name)}${x.dept ? ` (${esc(x.dept)})` : ''}</option>`).join('')}</select></div>
         <button class="btn ghost">Who can they ask about?</button><div id="oscOut"></div></form>` : ''}
       </div>
       <div class="panel"><h2>Departments</h2><p class="muted" style="margin:0 0 8px">Put a department under a larger one (for example, a division). Officers in the larger one can then see the departments under it. Roster imports can fill this from a <code>parent_department</code> column.</p>
@@ -2659,8 +2659,8 @@
     const when = t => t ? new Date(t).toLocaleString('en-US', { dateStyle: 'short', timeStyle: 'short' }) : '';
     const RES = { logged: 'logged only', queued: 'queued', sent: 'sent', failed: 'failed', no_consent: 'no text consent', no_phone: 'no mobile number', opted_out: 'replied STOP', daily_cap: 'daily limit', not_active: 'inactive' };
     const shiftLbl = x => `${fmtDate(x.date)}, ${new Date('2000-01-01T' + x.start).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}${x.label ? ' · ' + esc(x.label) : ''}`;
-    main.innerHTML = `<a class="back" href="#/admin">${I.left}Your tools</a><h1>Text messages</h1>
-      <form class="panel" id="bcf"><h2>Send a text</h2>
+    main.innerHTML = `<a class="back" href="#/admin">${I.left}Your Tools</a><h1>Text Messages</h1>
+      <form class="panel" id="bcf"><h2>Send a Text</h2>
         ${cp.mode !== 'live' ? '<p class="note">Texting isn\'t connected to a vendor yet. Sending writes the texts to the log below so you can see exactly who would get them. Nobody\'s phone gets a text.</p>' : ''}
         <div class="field"><label for="bty">Send to</label><select class="input" id="bty" name="type"><option value="all">Everyone</option><option value="market">Everyone in one market</option><option value="opp" ${oppId ? 'selected' : ''}>Everyone signed up for a volunteer opportunity</option></select></div>
         <div class="field" id="bmk" hidden><label for="bmkt">Market</label><select class="input" id="bmkt" name="market_id">${cp.markets.map(m => `<option value="${m.id}">${esc(m.name)}</option>`).join('')}</select></div>
@@ -2672,7 +2672,7 @@
         <p class="muted" id="breach">Checking who gets it…</p>
         <div class="btnrow"><button class="btn red" id="bsend">Send text</button></div>
         <div id="bconfirm" hidden class="note"></div></form>
-      ${cp.sent.length ? `<div class="panel"><h2>Sent texts (latest 25)</h2><div class="tablewrap"><table class="stbl tight"><thead><tr><th>When</th><th>To</th><th>Message</th><th>Result</th></tr></thead><tbody>
+      ${cp.sent.length ? `<div class="panel"><h2>Sent Texts (Latest 25)</h2><div class="tablewrap"><table class="stbl tight"><thead><tr><th>When</th><th>To</th><th>Message</th><th>Result</th></tr></thead><tbody>
         ${cp.sent.map(b => `<tr><td>${when(b.created_at)}<br><small>${esc(b.sender || '')}</small></td><td>${esc(b.label)}${b.urgent ? ' <span class="pill warn">Urgent</span>' : ''}</td><td><small>${esc(b.body)}</small></td><td><small>${b.total} people: ${Object.entries(b.results || {}).map(([k, v]) => `${v} ${RES[k] || esc(k)}`).join(', ') || 'none'}</small></td></tr>`).join('')}</tbody></table></div></div>` : ''}
       <div class="panel"><h2>Status ${MODE[0]}</h2><p>${MODE[1]}</p>
         <dl class="facts"><dt>${I.bell}Sends from</dt><dd>${esc(st.sender || 'Not set')}</dd><dt>${I.key}Twilio account</dt><dd>${esc(st.account || 'Not set')}${st.account && !st.has_token ? ' (auth token missing)' : ''}</dd></dl>
@@ -2685,10 +2685,10 @@
         <label class="toggle"><input type="checkbox" name="sms_shift_reminders" ${s.sms_shift_reminders ? 'checked' : ''}><span class="sw"></span><small>Text a reminder about 24 hours before each shift (weekend and holiday events get theirs the business day before, at 3 PM)</small></label>
         <input type="hidden" name="sms_reminder_time" value="${esc(s.sms_reminder_time)}">
         <button class="btn red">Save</button></form>
-      <div class="panel"><div class="btnrow" style="justify-content:space-between"><h2>Message log (latest 100)</h2><button class="btn ghost sm" id="smsCsv" type="button">${I.download}CSV</button></div>
+      <div class="panel"><div class="btnrow" style="justify-content:space-between"><h2>Message Log (Latest 100)</h2><button class="btn ghost sm" id="smsCsv" type="button">${I.download}CSV</button></div>
         ${d.rows.length ? `<div class="tablewrap"><table class="stbl tight"><thead><tr><th>When</th><th>To</th><th>Type</th><th>Status</th><th>Message</th></tr></thead><tbody>
         ${d.rows.map(x => `<tr><td>${when(x.sent_at || x.created_at)}</td><td>${esc(x.name || '')} ${esc(x.to_phone || '')}</td><td>${KIND[x.kind] || esc(x.kind)}</td><td>${STS[x.status] || esc(x.status)}${x.reason ? `<br><small>${esc(WHY[x.reason] || x.reason)}${x.error_code ? ` (error ${esc(x.error_code)})` : ''}</small>` : ''}</td><td><small>${esc(x.body)}</small></td></tr>`).join('')}</tbody></table></div>` : '<p class="muted">No texts yet.</p>'}</div>
-      <div class="panel"><h2>Replies (latest 50)</h2>
+      <div class="panel"><h2>Replies (Latest 50)</h2>
         ${d.inbound.length ? `<div class="tablewrap"><table class="stbl tight"><thead><tr><th>When</th><th>From</th><th>Keyword</th></tr></thead><tbody>
         ${d.inbound.map(x => `<tr><td>${when(x.received_at)}</td><td>${esc(x.name || 'Unknown number')} ${esc(x.from_phone)}</td><td>${esc((x.keyword || 'other').toUpperCase())}</td></tr>`).join('')}</tbody></table></div>` : '<p class="muted">No replies yet. STOP, START and HELP replies show here.</p>'}</div>`;
     const f = $('#bcf');
@@ -2748,7 +2748,7 @@
     const e = s.encryption;
     const when = x => new Date(x).toLocaleString('en-US', { dateStyle: 'short', timeStyle: 'short' });
     main.innerHTML = `<h1>Security</h1>
-      <div class="detail even"><div class="panel"><h2>Protection status</h2>
+      <div class="detail even"><div class="panel"><h2>Protection Status</h2>
         <dl class="facts">
           <dt>${I.lock}Contact details</dt><dd>${e.on ? `<span class="pill ok">Encrypted</span> ${e.plain ? `<span class="pill warn">${e.plain} not yet encrypted (restart the app)</span>` : ''}` : '<span class="pill warn">Not encrypted</span> Add PII_KEY in the hosting dashboard.'}</dd>
           <dt>${I.people}On file</dt><dd>${e.work} work emails · ${e.phone} mobile numbers${e.personal ? ` · ${e.personal} personal emails (no longer collected)` : ''}</dd>
@@ -2756,7 +2756,7 @@
           <dt>${I.bell}Alerts sent outside the app</dt><dd>${s.webhook ? '<span class="pill ok">Yes (webhook)</span>' : 'Not set up. Add ALERT_WEBHOOK_URL to post alerts to a Teams or Slack channel.'}</dd>
         </dl>
         ${s.adminsWithoutTwoStep.length ? `<small class="muted">Not set up yet: ${s.adminsWithoutTwoStep.map(x => `<a href="#/admin/person/${x.id}">${esc(x.name)}</a>`).join(', ')}. Their admin tools stay off until they do.</small>` : ''}</div>
-      <form class="panel" id="cxf"><h2>Contact list for a mail merge</h2>
+      <form class="panel" id="cxf"><h2>Contact List for a Mail Merge</h2>
         <p class="muted" style="margin:0">The only way to see everyone's contact details at once. Each export is logged with your reason and raises a security alert. Delete the file when you're done.</p>
         <div class="field"><label for="cxp">Why do you need it?</label><input class="input" id="cxp" name="purpose" maxlength="200" required placeholder="e.g. Mailing volunteer award letters"></div>
         <div class="formgrid"><div class="field"><label for="cxm">Market</label><select class="input" id="cxm" name="market_id"><option value="">All markets</option>${S.meta.markets.map(m => `<option value="${m.id}">${esc(m.name)}</option>`).join('')}</select></div>
@@ -2802,10 +2802,10 @@
   async function vAdminEmail() {
     const d = await get('/admin/email');
     const e = d.everyone;
-    main.innerHTML = `<a class="back" href="#/admin">${I.left}Your tools</a><h1>Email from the bank ${emailService(d.service)}</h1>
+    main.innerHTML = `<a class="back" href="#/admin">${I.left}Your Tools</a><h1>Email from the Bank ${emailService(d.service)}</h1>
       <div class="formgrid">
       <div class="panel"><h2>Sending</h2><p style="margin:0">${emailServiceNote(d.service)}</p></div>
-      <div class="panel"><h2>Who email reaches</h2><p style="margin:0">${reachLine(e)}.</p>
+      <div class="panel"><h2>Who Email Reaches</h2><p style="margin:0">${reachLine(e)}.</p>
         <p class="muted" style="margin:6px 0 0">Work emails come from the roster import. Many employees don't check their CNB email, so post important news on Home too.</p></div>
       </div>
       <a class="btn red xwide" href="#/admin/email/new">${I.plus}New email</a>
@@ -2828,7 +2828,7 @@
     const ro = draft ? '' : 'disabled';
     const checks = (name, list, sel) => `<div class="chips" style="display:flex;flex-wrap:wrap;gap:6px">${list.map(x => `<label class="chip" style="display:inline-flex;gap:6px;align-items:center"><input type="checkbox" name="${name}" value="${x.id}" ${sel.includes(x.id) ? 'checked' : ''} ${ro}>${esc(x.name)}</label>`).join('')}</div>`;
     const groups = o.groups.map(([k, l]) => ({ id: k, name: l }));
-    main.innerHTML = `<a class="back" href="#/admin/email">${I.left}Email from the bank</a><h1>${isNew ? 'New email' : esc(m.subject)} ${EST[m.status]} ${emailService(sv)}</h1>
+    main.innerHTML = `<a class="back" href="#/admin/email">${I.left}Email from the bank</a><h1>${isNew ? 'New Email' : esc(m.subject)} ${EST[m.status]} ${emailService(sv)}</h1>
       ${!draft ? `<div class="panel"><h2>Sent</h2><p style="margin:0">Sent by ${esc(m.sent_name || '')} on ${new Date(m.sent_at).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' })} through ${esc(m.provider || '')}.
         <b>${m.n_sent}</b> sent${m.n_pending ? `, ${m.n_pending} still going out` : ''}${m.n_failed ? `, <b>${m.n_failed}</b> failed` : ''}${m.n_skipped ? `, ${m.n_skipped} skipped (stopped emails or no work email)` : ''}.</p>
         ${d.failures.length ? `<ul>${d.failures.map(f => `<li>${esc(f.who)}: ${esc(f.error)}</li>`).join('')}</ul>` : ''}</div>` : ''}
@@ -2838,7 +2838,7 @@
           <small>Plain text. A blank line starts a new paragraph. **Two stars** make bold. Links must start with https://. {first_name} becomes each person's first name. Don't include customer information or anything confidential.</small></div>
         <div class="formgrid"><div class="field"><label for="ebl">Button text (optional)</label><input class="input" id="ebl" name="button_label" maxlength="40" value="${esc(m.button_label || '')}" placeholder="Sign up" ${ro}></div>
           <div class="field"><label for="ebu">Button link (optional)</label><input class="input" id="ebu" name="button_url" maxlength="500" value="${esc(m.button_url || '')}" placeholder="https://…" ${ro}><small>Leave empty to link to the app.</small></div></div>
-        <h2>Who gets it</h2><p class="muted" style="margin-top:0">Leave a section empty to include everyone. Picks in different sections narrow the list.</p>
+        <h2>Who Gets It</h2><p class="muted" style="margin-top:0">Leave a section empty to include everyone. Picks in different sections narrow the list.</p>
         <div class="field"><label>Market</label>${checks('markets', o.markets, a.markets)}</div>
         <div class="field"><label>Department</label>${checks('departments', o.departments, a.departments)}</div>
         <div class="field"><label>Branch</label>${checks('branches', o.branches, a.branches)}</div>
@@ -2935,7 +2935,7 @@
     const list = pick === 'mine' ? albums.filter(a => a.market === market) : albums;
     const groups = [];
     for (const a of list) { const m = monthName(a.date); const g = groups[groups.length - 1]; if (g && g.m === m) g.items.push(a); else groups.push({ m, items: [a] }); }
-    main.innerHTML = band(`<h1>Photo gallery</h1><p>${list.length} events, ${list.reduce((x, a) => x + a.count, 0).toLocaleString('en-US')} photos</p>`)
+    main.innerHTML = band(`<h1>Photo Gallery</h1><p>${list.length} events, ${list.reduce((x, a) => x + a.count, 0).toLocaleString('en-US')} photos</p>`)
       + `<div class="btnrow galshare"><a class="btn red" href="#/share-photos">${I.camera}Share your photos</a></div>
       ${markets.length > 1 || pick === 'mine' ? `<div class="xseg" role="tablist"><a role="tab" href="#" data-gm="mine" aria-selected="${pick === 'mine'}">${esc(market)}</a><a role="tab" href="#" data-gm="all" aria-selected="${pick !== 'mine'}">All of CNB</a></div>` : ''}
       ${groups.length ? groups.map(g => `<section class="galmonth"><h2>${esc(g.m)}</h2><div class="galgrid">${g.items.map(a => `<a class="galbum" href="#/gallery/${esc(a.id)}"><img src="${esc(a.cover)}" alt="" loading="lazy"><span><b>${esc(a.title)}</b><small>${a.count} photo${a.count === 1 ? '' : 's'}</small></span></a>`).join('')}</div></section>`).join('')
@@ -2947,7 +2947,7 @@
     const paras = t => esc(t).split(/\n{2,}/).map(x => `<p>${x.replace(/\n/g, '<br>')}</p>`).join('');
     main.innerHTML = `<a class="back" href="#/gallery">${I.left}Photo gallery</a>
       <header class="galhead"><h1>${esc(a.title)}</h1><p class="muted">${a.date ? fmtDate(a.date, { month: 'long', day: 'numeric', year: 'numeric' }) + ' · ' : ''}${esc(a.market)}</p></header>
-      <div class="galdesc" id="gdesc">${a.description ? `<h2>What we did</h2>${paras(a.description)}` : ''}
+      <div class="galdesc" id="gdesc">${a.description ? `<h2>What We Did</h2>${paras(a.description)}` : ''}
         ${canEdit ? `<button class="btn ghost sm" type="button" id="gdEdit">${a.description ? 'Edit description' : `${I.plus}Add what we did`}</button>` : ''}</div>
       <div class="btnrow galshare"><a class="btn ghost sm" href="#/share-photos/${esc(a.id)}">${I.camera}Add your photos</a></div>
       ${canEdit ? '<p class="xnote" style="margin:0 0 8px">Tap a photo, then "Make cover" to pick the album cover.</p>' : ''}
@@ -3002,7 +3002,7 @@
     const picks = []; // { file, url }
     const ST = { pending: ['Waiting for approval', 'warn'], approved: ['In the gallery', 'ok'], rejected: ['Not approved', 'bad'] };
     main.innerHTML = `<a class="back" href="${albumId ? '#/gallery/' + esc(albumId) : '#/gallery'}">${I.left}Photo gallery</a>
-      <header class="galhead"><h1>Share your photos</h1><p class="muted">Marketing reviews photos before they show in the gallery.</p></header>
+      <header class="galhead"><h1>Share Your Photos</h1><p class="muted">Marketing reviews photos before they show in the gallery.</p></header>
       <form id="spf" class="panel" novalidate>
         <div class="field"><label class="flabel" for="spa">Which event?</label><select class="input" id="spa" name="album">
           ${albums.map(a => `<option value="${esc(a.id)}" ${a.id === albumId ? 'selected' : ''}>${esc(a.title)}${a.date ? ' · ' + fmtDate(a.date, { month: 'short', day: 'numeric' }) : ''}</option>`).join('')}
@@ -3017,7 +3017,7 @@
         <div id="spe" class="err" role="alert" hidden></div>
         <div class="btnrow"><button class="btn red" type="submit" id="spgo" disabled>Send for approval</button></div>
       </form>
-      ${mine.length ? `<section class="panel"><h2>Your shared photos</h2><ul class="xlist">${mine.map(x => `<li><div class="spmine">${x.photos.slice(0, 3).map(pid => `<img src="/api/gallery-share/photo/${pid}?size=t" alt="">`).join('')}</div>
+      ${mine.length ? `<section class="panel"><h2>Your Shared Photos</h2><ul class="xlist">${mine.map(x => `<li><div class="spmine">${x.photos.slice(0, 3).map(pid => `<img src="/api/gallery-share/photo/${pid}?size=t" alt="">`).join('')}</div>
         <span class="xtx"><b>${esc(x.album_title)}</b><small>${x.photos.length} photo${x.photos.length === 1 ? '' : 's'} · sent ${fmtDate(String(x.submitted_at).slice(0, 10), { month: 'short', day: 'numeric' })}${x.decision_note ? ' · ' + esc(x.decision_note) : ''}</small></span>
         <span class="pill ${ST[x.status][1]}">${ST[x.status][0]}</span></li>`).join('')}</ul></section>` : ''}`;
     const other = () => { $('#spo').hidden = !!$('#spa').value; };
@@ -3068,7 +3068,7 @@
   // ================= admin: shared photos to approve =================
   async function vAdminPhotos() {
     const { rows, albums } = await get('/admin/gallery-submissions');
-    main.innerHTML = `<a class="back" href="#/admin">${I.left}Your tools</a>
+    main.innerHTML = `<a class="back" href="#/admin">${I.left}Your Tools</a>
       <header class="galhead"><h1>Photos</h1><p class="muted">Photos employees shared. Nothing shows in the gallery until you approve it.</p></header>
       <div class="toolbar"><span class="chip" aria-pressed="true">Photos to approve</span><a class="chip" href="#/admin/import/photos">Event albums</a></div>
       ${rows.length ? rows.map(x => `<section class="panel spq" data-sid="${x.id}">
@@ -3097,7 +3097,7 @@
   // ================= admin: terms and disclosures =================
   async function vAdminTerms() {
     const t = await get('/admin/terms');
-    main.innerHTML = `<a class="back" href="#/admin">${I.left}Your tools</a><h1>Terms and disclosures</h1>
+    main.innerHTML = `<a class="back" href="#/admin">${I.left}Your Tools</a><h1>Terms and Disclosures</h1>
       <div class="kpis"><div class="kpi"><b>${t.counts.accepted}</b><span>Accepted version ${t.version}</span></div><div class="kpi"><b>${t.counts.declined}</b><span>Declined</span><small><a href="#/admin/approvals">Follow up</a></small></div><div class="kpi"><b>${t.counts.with_signin}</b><span>People with a sign-in</span></div></div>
       <div class="note"><b>Everyone sees these the first time they sign in</b>, and again after you publish a new version. Agreeing includes agreeing to texts (with a mobile number). "I don't agree" signs them out and lists them under Approvals so someone can reach out.${t.isDefault ? ' <b>This is the draft wording.</b> Have Compliance and HR review it before employees start signing in.' : ''}</div>
       <form class="panel" id="tmf"><h2>Wording</h2>
@@ -3119,14 +3119,14 @@
     const when = x => x ? new Date(x).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '—';
     const REP = { none: 'Once', weekly: 'Every week', monthly: 'Every month' };
     const KIND = { shift_reminder: 'Shift reminder', campaign: 'Scheduled message', day_of: 'Day-of update' };
-    main.innerHTML = `<a class="back" href="#/admin">${I.left}Your tools</a><h1>App notifications</h1>
+    main.innerHTML = `<a class="back" href="#/admin">${I.left}Your Tools</a><h1>App Notifications</h1>
       <div class="kpis"><div class="kpi"><b>${st.people}</b><span>People with notifications on</span><small>of ${st.employees} employees</small></div><div class="kpi"><b>${st.devices}</b><span>Devices</span></div><div class="kpi"><b>${w.openNow ? 'Open' : 'Closed'}</b><span>Sending window now</span><small>${w.openNow ? 'Until 5 PM Central' : 'Next: ' + when(w.nextOpen)}</small></div></div>
       <div class="note"><b>When anything goes out</b> (texts, notifications, emails): 8 AM to 5 PM Central, Monday to Friday, never on Federal Reserve holidays or the extra closed days below. Shift reminders go about ${set.push_reminder_hours} hours ahead; a weekend or holiday event gets its reminder the business day before, at 3 PM. The only exception is a day-of update an event's organizer sends from the event's sign-up list. iPhones need the app added to the Home Screen (iOS 16.4 or later) to get notifications.</div>
-      <form class="panel" id="psf2" style="max-width:560px"><h2>Shift reminders</h2>
+      <form class="panel" id="psf2" style="max-width:560px"><h2>Shift Reminders</h2>
         <label class="toggle"><input type="checkbox" name="push_shift_reminders" ${set.push_shift_reminders ? 'checked' : ''}><span class="sw"></span><small>Remind people before each shift they signed up for</small></label>
         <div class="field"><label for="prh">Hours before</label><input class="input" id="prh" name="push_reminder_hours" type="number" min="1" max="72" value="${set.push_reminder_hours}"><small>Also used for text reminders.</small></div>
         <button class="btn red">Save</button></form>
-      <form class="panel" id="pcf" style="max-width:640px"><h2>Schedule a message</h2>
+      <form class="panel" id="pcf" style="max-width:640px"><h2>Schedule a Message</h2>
         <p class="muted" style="margin:0">For program news like "New volunteer opportunities are up." Goes to everyone who turned on notifications.</p>
         <div class="formgrid"><div class="field span"><label for="pct">Title</label><input class="input" id="pct" name="title" maxlength="60" required placeholder="New ways to help this month"></div>
           <div class="field span"><label for="pcb">Message</label><textarea class="input" id="pcb" name="body" maxlength="200" rows="2" required placeholder="Check out the new volunteer opportunities in your market."></textarea></div>
@@ -3140,12 +3140,12 @@
       <div class="panel"><h2>Scheduled</h2>${d.campaigns.length ? `<div class="list">${d.campaigns.map(c => `<div class="row"><div class="grow"><b>${esc(c.title)}</b> <span class="pill ${c.status === 'scheduled' ? 'ok' : ''}">${esc(c.status)}</span><br><small class="muted">${esc(c.body)}</small><br>
           <small>${REP[c.repeat]} · ${esc(c.market || 'Everyone')} · next ${when(c.next_at)}${c.sends ? ` · sent ${c.sends}×` : ''}</small></div>
           <button class="btn ghost sm" data-pc="${c.id}" data-a="test" type="button">Send me a test</button>${c.status === 'scheduled' ? `<button class="btn ghost sm" data-pc="${c.id}" data-a="pause" type="button">Pause</button>` : c.status === 'paused' ? `<button class="btn ghost sm" data-pc="${c.id}" data-a="resume" type="button">Resume</button>` : ''}${['scheduled', 'paused'].includes(c.status) ? `<button class="iconbtn" data-pc="${c.id}" data-a="cancel" type="button" title="Cancel">${I.x}</button>` : ''}</div>`).join('')}</div>` : '<p class="muted">Nothing scheduled.</p>'}</div>
-      <form class="panel" id="swf" style="max-width:640px"><h2>Holidays and closed days</h2>
+      <form class="panel" id="swf" style="max-width:640px"><h2>Holidays and Closed Days</h2>
         <p class="muted" style="margin:0">Nothing goes out on these upcoming Federal Reserve holidays (built in, updated automatically each year):</p>
         <ul class="hol">${w.holidays.map(h => `<li>${fmtDate(h.date, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })} · ${esc(h.name)}</li>`).join('')}</ul>
         <div class="field"><label for="swx">Extra closed days (one date per line, like 2026-12-24)</label><textarea class="input" id="swx" name="extra" rows="3">${esc(w.extra.join('\n'))}</textarea></div>
         <button class="btn red">Save closed days</button></form>
-      <div class="panel"><h2>Sent (latest 50)</h2>${d.log.length ? `<div class="tablewrap"><table class="stbl tight"><thead><tr><th>When</th><th>Type</th><th>Title</th><th class="num">People</th><th class="num">Delivered</th></tr></thead><tbody>
+      <div class="panel"><h2>Sent (Latest 50)</h2>${d.log.length ? `<div class="tablewrap"><table class="stbl tight"><thead><tr><th>When</th><th>Type</th><th>Title</th><th class="num">People</th><th class="num">Delivered</th></tr></thead><tbody>
         ${d.log.map(x => `<tr><td>${when(x.at)}</td><td>${KIND[x.kind] || esc(x.kind)}</td><td>${esc(x.title)}</td><td class="num">${x.people}</td><td class="num">${x.delivered}</td></tr>`).join('')}</tbody></table></div>` : '<p class="muted">Nothing sent yet.</p>'}</div>`;
     $('#psf2').addEventListener('submit', async e => {
       e.preventDefault(); const f = e.target;

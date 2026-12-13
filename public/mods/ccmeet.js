@@ -1,5 +1,5 @@
 /* Culture Committee hub: Meetings (agenda builder, ideas box, minutes, attendance, quorum and votes, action items).
-   Same screens and words as the preview's Committee hub Meetings tab (mockup v89). The server enforces every rule. */
+   Same screens and words as the preview's Committee Hub Meetings tab (mockup v89). The server enforces every rule. */
 (function () {
   const C = () => window.CC;
   const st = { open: null, idea: false, anon: false, rec: null };
@@ -10,7 +10,7 @@
     const d = await get('/cc/meetings'); st.d = d;
     const runIt = d.role.run; const nx = d.next;
     const head = window.CC_CCHEAD ? window.CC_CCHEAD('meet', runIt ? 'You run meetings: build the agenda, record attendance, minutes and votes.' : 'Agendas, minutes and votes. Share an idea for the agenda anytime, with or without your name.')
-      : `<a class="back" href="#/cc">${C().I.left}Committee hub</a><h1>Meetings</h1>`;
+      : `<a class="back" href="#/cc">${C().I.left}Committee Hub</a><h1>Meetings</h1>`;
     const mins = nx ? nx.agenda.reduce((a, i) => a + i.minutes, 0) : 0;
     const ag = nx ? `<div class="panel" style="gap:10px"><div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center"><div style="flex:1"><span class="eyebrow">Next meeting · agenda</span><h2>${md(nx.date)} · ${C().fmtT(nx.start)}</h2><small class="muted">${esc(nx.location || '')}${nx.agenda.length ? ' · ' + mins + ' minutes' : ''}</small></div>
         ${runIt ? (nx.published ? '<span class="pill ok">Published</span>' : `<button class="btn sm red" type="button" data-mpub="${nx.date}" ${nx.agenda.length ? '' : 'disabled'}>Publish agenda</button>`) : ''}${nx.agenda.length ? '<button class="btn sm ghost" type="button" data-mprint>⤓ Save agenda</button>' : ''}</div>
@@ -18,7 +18,7 @@
           : `<p class="muted" style="margin:0">${runIt ? 'No agenda items yet. Add items below or from the ideas box.' : "The agenda isn't published yet."}</p>`}
         ${runIt ? `<div style="display:flex;gap:6px;flex-wrap:wrap"><input class="input" id="ma-t" placeholder="Add an agenda item" maxlength="200" style="flex:2;min-width:180px"><input class="input" id="ma-w" placeholder="Who" maxlength="80" style="flex:1;min-width:110px"><select class="input" id="ma-m" style="width:auto">${[5, 10, 15, 20, 30].map(n => `<option value="${n}" ${n === 10 ? 'selected' : ''}>${n} min</option>`).join('')}</select><button class="btn sm red" type="button" data-madd="${nx.date}">Add</button></div><small class="muted">Members see the agenda once it's published, and get a push 2 days before the meeting.</small>` : ''}</div>`
       : '<div class="panel"><p class="muted" style="margin:0">No committee meeting on the calendar.</p></div>';
-    const ideas = `<div class="panel" style="gap:10px"><div style="display:flex;align-items:center;gap:8px"><h2 style="flex:1">Ideas box (${d.ideas.length})</h2><button class="btn sm red" type="button" data-midea>💡 Share an idea</button></div>
+    const ideas = `<div class="panel" style="gap:10px"><div style="display:flex;align-items:center;gap:8px"><h2 style="flex:1">Ideas Box (${d.ideas.length})</h2><button class="btn sm red" type="button" data-midea>💡 Share an idea</button></div>
       ${st.idea ? `<div class="trbcard" style="border:2px solid var(--navy);gap:8px;display:flex;flex-direction:column"><textarea class="input" id="mi-t" maxlength="600" placeholder="What should the committee talk about?"></textarea>
         <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="mi-a" ${st.anon ? 'checked' : ''}> Share anonymously <small class="muted">(your name isn't saved at all)</small></label>
         <div class="btnrow"><button class="btn sm red" type="button" data-misend>Send idea</button><button class="btn sm ghost" type="button" data-micancel>Cancel</button></div></div>` : ''}
@@ -32,7 +32,7 @@
         ${on ? pastBody(m, runIt) : ''}</div>`;
     }).join('');
     main.innerHTML = `${head}<div id="mtP"><div class="detail even" style="align-items:start;margin-top:12px"><div style="display:flex;flex-direction:column;gap:14px">${ag}</div>${ideas}</div>
-      <h2 style="margin-top:18px">Past meetings and minutes</h2>${pm || '<p class="muted">No past meetings yet.</p>'}
+      <h2 style="margin-top:18px">Past Meetings and Minutes</h2>${pm || '<p class="muted">No past meetings yet.</p>'}
       <small class="muted">Quorum is ${d.quorum} voting members; the liaison attends but doesn't count. Votes pass with a simple majority of votes cast; a tie fails (Culture Committee Guide, Appendix B).</small></div>`;
     wire();
   }
@@ -60,7 +60,7 @@
     const { esc } = C(); const nx = st.d.next; if (!nx) return;
     const w = window.open('', '_blank'); if (!w) return C().toast('Allow pop-ups to save the agenda.');
     w.document.write(`<!DOCTYPE html><html><head><title>Culture Committee agenda ${nx.date}</title><style>body{font-family:Arial,sans-serif;margin:40px;color:#1f2933}h1{color:#26337a;margin:0}ol li{margin:10px 0}small{color:#5f6b7a}</style></head><body>
-      <small>COMMUNITY NATIONAL BANK · CULTURE COMMITTEE</small><h1>Meeting agenda</h1><p>${esc(md(nx.date, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }))} · ${esc(C().fmtT(nx.start))} · ${esc(nx.location || '')}</p>
+      <small>COMMUNITY NATIONAL BANK · CULTURE COMMITTEE</small><h1>Meeting Agenda</h1><p>${esc(md(nx.date, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }))} · ${esc(C().fmtT(nx.start))} · ${esc(nx.location || '')}</p>
       <ol>${nx.agenda.map(i => `<li><b>${esc(i.title)}</b><br><small>${esc(i.who || 'Anyone')} · ${i.minutes} min</small></li>`).join('')}</ol>
       <small>Quorum is ${st.d.quorum} voting members. Votes pass with a simple majority of votes cast; a tie fails.</small><script>window.print()<\/script></body></html>`);
     w.document.close();

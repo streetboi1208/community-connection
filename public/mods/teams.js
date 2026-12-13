@@ -137,7 +137,7 @@
       return;
     }
     panel.innerHTML = `<b>Teams are set</b>${m.team ? `<span>You're on <b>${esc(m.team)}</b>${m.level ? ` (${esc(m.level)})` : ''}.</span>${m.mates && m.mates.length ? `<small class="muted">Your team: ${m.mates.map(esc).join(', ')}</small>` : ''}` : '<span>You are not on a team yet. Check in with an organizer.</span>'}
-      ${(t.brackets || []).map(b => `<h3 style="margin:8px 0 0">${b.level ? esc(b.level) + ' bracket' : 'Bracket'}</h3>${bracket(b.rounds, t.teams, false, b.level)}`).join('')}`;
+      ${(t.brackets || []).map(b => `<h3 style="margin:8px 0 0">${b.level ? esc(b.level) + ' Bracket' : 'Bracket'}</h3>${bracket(b.rounds, t.teams, false, b.level)}`).join('')}`;
     detail.appendChild(panel);
   }
   function signupBody() { return su && !(su.d.teams.mine) ? pickBody(su.cur) : {}; }
@@ -191,14 +191,14 @@
     const br = d.brackets[L];
     const unplaced = here.filter(u => !u.team_id || !teams.some(t => t.id === u.team_id));
     main.innerHTML = `<a class="back" href="#/admin/roster/${id}">${I.left}Sign-ups</a>
-      <div class="btnrow" style="justify-content:space-between"><h1>${esc(d.opp.title)}: teams</h1>
+      <div class="btnrow" style="justify-content:space-between"><h1>${esc(d.opp.title)}: Teams</h1>
         <label class="toggle"><input type="checkbox" id="tmpub" ${cfg.published ? 'checked' : ''}><span class="sw"></span><small>Show teams and bracket to employees</small></label></div>
       <p class="muted" style="margin:0">${d.units.length} signed up · ${players(d.units)} players · teams of ${cfg.team_size}. Families stay together; Build teams evens out team sizes${cfg.group_by === 'none' ? '' : `, keeps ${GB.find(g => g[0] === cfg.group_by)[1].toLowerCase()} coworkers together`} and spreads kids evenly. 📌 = stays put when you rebuild.</p>
       ${cfg.levels.length ? `<div class="tmlevels" role="tablist">${levels.map(l => `<button class="chip" role="tab" data-lv="${esc(l)}" aria-pressed="${l === L}">${esc(l)} (${players(d.units.filter(u => u.level === l))})</button>`).join('')}</div>` : ''}
       ${noLevel.length ? `<div class="panel" style="gap:6px"><b>No level picked (${noLevel.length})</b><small class="muted">Signed up before levels were set. Pick a level for each.</small>${noLevel.map(u => `<div class="btnrow"><span style="flex:1">${esc(u.name)}</span><select class="input" style="width:auto" data-setlv="${u.employee_id}"><option value="">Level…</option>${cfg.levels.map(l => `<option>${esc(l)}</option>`).join('')}</select></div>`).join('')}</div>` : ''}
       <div class="btnrow"><button class="btn red" id="tmbuild">${teams.length ? 'Rebuild teams' : 'Build teams'}</button><button class="btn ghost" id="tmadd">${I.plus} Add a team</button></div>
       <div class="tmboard" id="tmb">${col(null, unplaced)}${teams.map(t => col(t, here.filter(u => u.team_id === t.id))).join('')}</div>
-      <section class="panel" style="gap:8px"><div class="btnrow" style="justify-content:space-between"><h2 style="margin:0">${L ? esc(L) + ' bracket' : 'Bracket'}</h2>
+      <section class="panel" style="gap:8px"><div class="btnrow" style="justify-content:space-between"><h2 style="margin:0">${L ? esc(L) + ' Bracket' : 'Bracket'}</h2>
         <div class="btnrow"><button class="btn sm ${br ? 'ghost' : 'red'}" id="bkmake">${br ? 'Remake bracket' : 'Make bracket'}</button><button class="btn sm ghost" id="bkshuf">${br ? 'Remake, shuffled' : 'Make, shuffled'}</button>${br ? '<button class="btn sm ghost" id="bkdel">Delete bracket</button>' : ''}</div></div>
         ${br ? `<small class="muted">Tap the team that won each game. Tap again to undo.</small>${bracket(br, d.teams, true, L)}` : '<small class="muted">Single elimination. Seeds follow the order of the teams above (or shuffled); extra spots are byes.</small>'}</section>`;
     wire(d);
