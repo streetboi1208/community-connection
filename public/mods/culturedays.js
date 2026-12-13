@@ -2,7 +2,7 @@
    #/culture             the year's calendar, month by month
    Home                  a "Coming up" card once a day is inside its window (14 days ahead by default, adjustable per day)
    #/cc/culture/add      planners paste a year of days at once
-   Committee hub day page: an "Employee calendar" panel (show it, description, emoji, how far ahead it shows on Home).
+   Committee Hub day page: an "Employee calendar" panel (show it, description, emoji, how far ahead it shows on Home).
    The server enforces every rule. */
 (function () {
   const C = () => window.CC;
@@ -25,17 +25,17 @@
   async function vCal(y) {
     const { get, esc, band, main } = C();
     let d;
-    try { d = await get('/culture-days' + (y ? '?year=' + y : '')); } catch (e) { main.innerHTML = band('<h1>Culture days</h1>') + `<div class="empty">${esc(e.message)}</div>`; return; }
+    try { d = await get('/culture-days' + (y ? '?year=' + y : '')); } catch (e) { main.innerHTML = band('<h1>Culture Days</h1>') + `<div class="empty">${esc(e.message)}</div>`; return; }
     const T = d.today;
     const years = [...new Set([...d.years, Number(T.slice(0, 4)), d.year])].sort();
     const months = [];
     for (const x of d.days) { const k = x.date.slice(0, 7); let m = months.find(z => z.k === k); if (!m) months.push(m = { k, list: [] }); m.list.push(x); }
     const next = d.days.find(x => x.date >= T);
-    main.innerHTML = band(`<h1>Culture days</h1><p>Where #WeAreCommunity meets a little fun: dress-up days, surprises, and days we thank the people who serve our community. Each one shows on Home ahead of time so you can plan.</p>`)
+    main.innerHTML = band(`<h1>Culture Days</h1><p>Where #WeAreCommunity meets a little fun: dress-up days, surprises, and days we thank the people who serve our community. Each one shows on Home ahead of time so you can plan.</p>`)
       + `<div id="cdP" style="display:flex;flex-direction:column;gap:16px">
         <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><div role="group" aria-label="Year" style="display:flex;gap:6px;flex:1;flex-wrap:wrap">${years.map(v => `<button class="chip" type="button" data-cy="${v}" aria-pressed="${v === d.year}">${v}</button>`).join('')}</div>
-          ${d.canPlan ? '<a class="btn sm ghost" href="#/cc/days">Manage in the Committee hub</a>' : ''}</div>
-        ${d.soon.length ? `<section class="xsec"><div class="xsh"><h2>Coming up</h2></div>${d.soon.map(x => ticket(x, T)).join('')}</section>` : ''}
+          ${d.canPlan ? '<a class="btn sm ghost" href="#/cc/days">Manage in the Committee Hub</a>' : ''}</div>
+        ${d.soon.length ? `<section class="xsec"><div class="xsh"><h2>Coming Up</h2></div>${d.soon.map(x => ticket(x, T)).join('')}</section>` : ''}
         ${months.length ? months.map(m => `<section class="xsec"><div class="xgrp">${md(m.k + '-01', { month: 'long', year: 'numeric' })}</div>${m.list.map(x => ticket(x, T)).join('')}</section>`).join('')
           : `<div class="empty">No culture days on the ${d.year} calendar yet.${d.year >= Number(T.slice(0, 4)) ? ' Check back soon.' : ''}</div>`}
         ${!d.soon.length && next ? `<p class="xnote">Next up: ${esc(next.name)} on ${md(next.date, { weekday: 'long', month: 'long', day: 'numeric' })}.</p>` : ''}</div>`;
@@ -46,7 +46,7 @@
   async function home() {
     const d = await C().get('/culture-days/soon');
     if (!d.soon.length) return '';
-    return `<section class="xsec"><div class="xsh"><h2>${d.soon.length > 1 ? 'Culture days coming up' : 'Culture day coming up'}</h2><a href="#/culture">Full calendar</a></div>${d.soon.slice(0, 3).map(x => ticket(x, d.today, '#/culture')).join('')}</section>`;
+    return `<section class="xsec"><div class="xsh"><h2>${d.soon.length > 1 ? 'Culture Days Coming Up' : 'Culture Day Coming Up'}</h2><a href="#/culture">Full calendar</a></div>${d.soon.slice(0, 3).map(x => ticket(x, d.today, '#/culture')).join('')}</section>`;
   }
 
   // ---------- planners: the "Employee calendar" panel on a committee day ----------
@@ -55,7 +55,7 @@
     let d;
     try { d = await get(`/cc/days/${id}/calendar`); } catch { slot.innerHTML = ''; return; }
     const known = LEADS.some(([v]) => v === d.promote_days);
-    slot.innerHTML = `<div class="panel" style="gap:10px"><h2>Employee calendar</h2>
+    slot.innerHTML = `<div class="panel" style="gap:10px"><h2>Employee Calendar</h2>
       <label class="toggle"><input type="checkbox" id="cd-on" ${d.on_calendar ? 'checked' : ''}><span class="sw"></span><span><b>Show on the employee calendar</b><br><small class="muted">Every employee sees it in Culture days, and on Home ahead of time.</small></span></label>
       <div class="formgrid"><div class="field" style="grid-column:1/-1"><label for="cd-b">What it is and how to join in</label><textarea class="input" id="cd-b" rows="2" maxlength="600" placeholder="e.g. Wear your loudest socks and post a photo in the gallery.">${esc(d.blurb || '')}</textarea></div>
         <div class="field"><label for="cd-e">Emoji (optional)</label><input class="input" id="cd-e" maxlength="16" value="${esc(d.emoji || '')}" placeholder="🧦"></div>
@@ -75,7 +75,7 @@
   async function vAdd() {
     const { esc, main, I } = C();
     if (!C().can('ccdays.plan')) { main.innerHTML = `<a class="back" href="#/cc/days">${I.left}Back</a><div class="empty">Committee officers and the liaison add culture days.</div>`; return; }
-    main.innerHTML = `<div id="caP" style="display:flex;flex-direction:column;gap:14px"><a class="back" href="#/cc/days">${I.left}Culture &amp; impact days</a><h1>Add culture days</h1>
+    main.innerHTML = `<div id="caP" style="display:flex;flex-direction:column;gap:14px"><a class="back" href="#/cc/days">${I.left}Culture &amp; impact days</a><h1>Add Culture Days</h1>
       <div class="panel" style="gap:10px"><p class="muted" style="margin:0">Paste one day per line: <b>date | name | what it is and how to join in (optional) | emoji (optional)</b>. Dates can be 2027-01-15 or 1/15/2027. Each day goes straight on the employee calendar, without the 8-week planning timeline. Add a timeline or volunteer spots later from the day's page if it needs one.</p>
         <textarea class="input" id="ca-t" rows="10" style="font-family:ui-monospace,Menlo,monospace;font-size:.85rem" placeholder="1/15/2027 | Crazy Sock Day | Wear your loudest socks and post a photo. | 🧦">${esc(st.text)}</textarea>
         <div class="field" style="max-width:260px"><label for="ca-k">Kind</label><select class="input" id="ca-k">${['Culture day', 'Community impact day'].map(k => `<option ${k === st.kind ? 'selected' : ''}>${k}</option>`).join('')}</select></div>

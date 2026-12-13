@@ -1,12 +1,12 @@
 /* Culture Committee hub: Culture & impact days (timeline, owners, volunteer spots, post to the Volunteer page).
-   Same screens and words as the preview's Committee hub tab (mockup v89). The server enforces every rule. */
+   Same screens and words as the preview's Committee Hub tab (mockup v89). The server enforces every rule. */
 (function () {
   const C = () => window.CC;
   const st = { add: false, post: false };
   const md = (d, o) => C().fmtDate(d, o || { month: 'short', day: 'numeric' });
   const head = run => window.CC_CCHEAD
     ? window.CC_CCHEAD('days', run ? 'Plan each culture day or impact day: the timeline, who owns what, volunteers and the budget.' : 'Plans for upcoming culture and impact days. Sign up for a spot, and check off the tasks you own.')
-    : `<a class="back" href="#/cc">${C().I.left}Committee hub</a><h1>Culture &amp; impact days</h1>`;
+    : `<a class="back" href="#/cc">${C().I.left}Committee Hub</a><h1>Culture &amp; Impact Days</h1>`;
   const addD = (iso, n) => { const d = new Date(iso + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
   const ownerOpts = d => [...(d.roster || []).map(p => [`e:${p.id}`, p.name]), ...(d.subs || []).map(s => [`s:${s.id}`, s.name]), ['Volunteers', 'Volunteers']];
 
@@ -25,7 +25,7 @@
     main.innerHTML = `${head(run)}<div id="dyP" style="display:flex;flex-direction:column;gap:14px;margin-top:12px">
       <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center"><p class="muted" style="flex:1;margin:0">Plan each culture day or community impact day in one place: the to-do timeline, who's doing what, volunteers and the budget.</p>${run ? '<a class="btn ghost" href="#/cc/culture/add">Add culture days to the calendar</a><button class="btn red" type="button" data-dnew>+ Plan a new day</button>' : ''}</div>
       ${st.add && run ? form : ''}
-      <div class="panel" style="gap:8px"><h2>Coming up next</h2>${d.next.map(t => { const late = t.due < T; return `<div class="ccag" style="align-items:center"><span class="ccst ${late ? 'bad' : t.due <= addD(T, 7) ? 'warn' : 'ok'}" style="min-width:64px;text-align:center">${md(t.due)}</span><span style="flex:1"><b>${esc(t.title)}</b><br><small class="muted">${esc(t.event || '')} · ${esc(t.who)}${late ? ' · overdue' : ''}</small></span><a class="btn sm ghost" href="#/cc/days/${t.event_id}">Open</a></div>`; }).join('') || '<small class="muted">Nothing due.</small>'}</div>
+      <div class="panel" style="gap:8px"><h2>Coming Up Next</h2>${d.next.map(t => { const late = t.due < T; return `<div class="ccag" style="align-items:center"><span class="ccst ${late ? 'bad' : t.due <= addD(T, 7) ? 'warn' : 'ok'}" style="min-width:64px;text-align:center">${md(t.due)}</span><span style="flex:1"><b>${esc(t.title)}</b><br><small class="muted">${esc(t.event || '')} · ${esc(t.who)}${late ? ' · overdue' : ''}</small></span><a class="btn sm ghost" href="#/cc/days/${t.event_id}">Open</a></div>`; }).join('') || '<small class="muted">Nothing due.</small>'}</div>
       ${d.days.length ? `<div class="ccgrid">${d.days.map(e => `<a class="panel" style="gap:8px;text-align:left;text-decoration:none;color:inherit" href="#/cc/days/${e.id}"><span class="eyebrow">${esc(e.kind)} · ${md(e.date, { month: 'short', day: 'numeric', year: 'numeric' })}</span><b style="font-size:1.1rem">${esc(e.name)}</b><small class="muted">Lead: ${esc(e.lead || 'TBD')}</small><small>✅ ${e.done} of ${e.tasks} tasks · 🙋 ${e.got} of ${e.cap} volunteer spots${e.posted ? ' · on the Volunteer page' : ''}${e.on_calendar ? ' · 📅 on the employee calendar' : ''}</small></a>`).join('')}</div>`
         : `<div class="panel"><p class="muted" style="margin:0">No upcoming days planned yet.${run ? ' Plan the first one above.' : ''}</p></div>`}</div>`;
     wire(vDays);

@@ -150,7 +150,7 @@
     const parts = [];
     const hasWear = r.dress || r.dress_note || r.shoes || r.shoes_note || r.shirt || r.photo;
     if (hasWear) {
-      parts.push(`<section class="wear" aria-label="Dress code"><h2>${I.shirt}Dress code: what to wear</h2><div class="wbody">
+      parts.push(`<section class="wear" aria-label="Dress code"><h2>${I.shirt}Dress Code: What to Wear</h2><div class="wbody">
         ${r.dress || r.dress_note ? `<div class="wrow"><b>Dress code</b><span>${r.dress ? `<span class="wtag">${esc(r.dress)}</span>` : ''}${r.dress && r.dress_note ? '<br>' : ''}${esc(r.dress_note || '')}</span></div>` : ''}
         ${r.shoes || r.shoes_note ? `<div class="wrow"><b>Shoes</b><span>${r.shoes ? `<span class="wtag">${esc(r.shoes)}</span>` : ''}${r.shoes && r.shoes_note ? '<br>' : ''}${esc(r.shoes_note || '')}</span></div>` : ''}
         ${r.shirt || r.photo ? `<div class="wrow"><b>Shirt</b><span class="wshirt">${r.photo ? `<a href="${esc(r.photo)}" target="_blank" rel="noopener"><img class="rqshirt" src="${esc(r.photo)}" alt="${esc(r.shirt || 'The shirt to wear')}"></a>` : ''}${r.shirt ? `<span class="wtag">${esc(r.shirt)}</span>` : ''}</span></div>` : ''}

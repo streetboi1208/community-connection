@@ -16,7 +16,7 @@
       const wrap = document.createElement('div');
       wrap.className = 'ccmodal'; wrap.setAttribute('role', 'dialog'); wrap.setAttribute('aria-modal', 'true'); wrap.setAttribute('aria-labelledby', 'cxT');
       const h = chk.hours_before;
-      wrap.innerHTML = `<form class="ccbox sheet"><h2 id="cxT">Cancel this shift?</h2>
+      wrap.innerHTML = `<form class="ccbox sheet"><h2 id="cxT">Cancel This Shift?</h2>
         <p class="muted" style="margin:0">${esc(chk.title)}. Any guests you added are canceled with you.</p>
         ${chk.late ? `<div class="note" style="border-color:var(--red,#cc0000);color:var(--red,#cc0000)">This shift starts in ${h < 1 ? 'under an hour' : Math.round(h) + ' hours'}. Cancelling now counts as a late cancellation, and the event's organizer is notified right away.</div>` : ''}
         <label class="sr-only" for="cxr">Reason</label><select class="input" id="cxr" name="reason"><option value="">Reason (optional)</option>${REASONS.map(x => `<option>${x}</option>`).join('')}</select>
@@ -57,11 +57,11 @@
     const { get, api, esc, I, main, toast, fmtDate, fmtT, go } = C();
     const { missed: m, reasons } = await get('/missed/' + shiftId);
     const when = `${fmtDate(m.date, { weekday: 'long', month: 'long', day: 'numeric' })}, ${fmtT(m.start)}`;
-    main.innerHTML = `<a class="back" href="#/activity">${I.left}My activity</a><h1>We missed you</h1>
+    main.innerHTML = `<a class="back" href="#/activity">${I.left}My activity</a><h1>We Missed You</h1>
       <div class="panel"><h2 style="margin:0">${esc(m.title)}</h2><p class="muted" style="margin:0">${when}</p>
         ${m.status === 'excused' ? '<p style="margin:0"><span class="pill">Excused</span> The organizer excused this one, so no points came off.</p>'
           : `<p style="margin:0">You were signed up but weren't marked as there. ${m.points ? `A no-show takes ${pts(m.points)} off your total.` : ''} If something came up, tell us. The organizer sees your answer and can excuse it, which gives the ${m.points ? 'points' : 'mark'} back.</p>`}</div>
-      ${m.status === 'excused' ? '' : `<form class="panel" id="msF"><h2 style="margin:0">What happened?</h2>
+      ${m.status === 'excused' ? '' : `<form class="panel" id="msF"><h2 style="margin:0">What Happened?</h2>
         <div class="field"><label for="msR">Reason</label><select class="input" id="msR" name="reason" required><option value="">Choose one</option>${reasons.map(x => `<option ${m.reason === x ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select></div>
         <div class="field"><label for="msN">Anything else? (optional)</label><textarea class="input" id="msN" name="note" maxlength="500" rows="3">${esc(m.reason_note || '')}</textarea></div>
         <p class="muted" style="margin:0;font-size:.8rem">Next time, cancel from My activity if plans change. Cancelling is never a no-show.</p>
@@ -79,7 +79,7 @@
     const open = d.missed.filter(x => !x.reason);
     if (!open.length) return;
     const sec = document.createElement('section'); sec.className = 'xsec'; sec.id = 'missedCard';
-    sec.innerHTML = `<div class="xsh"><h2>We missed you</h2></div><div class="xlist">${open.map(x => `<a href="#/missed/${x.shift_id}"><span class="xtx"><b>${esc(x.title)}</b><small>${fmtDate(x.date, { month: 'short', day: 'numeric', year: 'numeric' })} · Marked no-show${x.points ? ` · −${pts(x.points)}` : ''} · Tell us what happened</small></span></a>`).join('')}</div>`;
+    sec.innerHTML = `<div class="xsh"><h2>We Missed You</h2></div><div class="xlist">${open.map(x => `<a href="#/missed/${x.shift_id}"><span class="xtx"><b>${esc(x.title)}</b><small>${fmtDate(x.date, { month: 'short', day: 'numeric', year: 'numeric' })} · Marked no-show${x.points ? ` · −${pts(x.points)}` : ''} · Tell us what happened</small></span></a>`).join('')}</div>`;
     const first = main.querySelector('.xsec');
     if (first) first.before(sec); else main.appendChild(sec);
   }
@@ -115,7 +115,7 @@
     const [d, st] = await Promise.all([get('/admin/attendance?' + qs()), get('/admin/attendance/settings').catch(() => ({ noshowPoints: 1, canEdit: false }))]);
     rs.from = d.from; rs.to = d.to;
     const T = d.totals;
-    main.innerHTML = `<a class="back" href="#/admin">${I.left}Your tools</a><h1>Attendance and cancellations</h1>
+    main.innerHTML = `<a class="back" href="#/admin">${I.left}Your Tools</a><h1>Attendance and Cancellations</h1>
       <p class="muted" style="margin:-8px 0 0">A cancellation within ${d.lateHours} hours of the start counts as late. No-shows come from the roster after each event; anyone who checked in at the kiosk counts as attended. Each no-show takes points off (Excused takes nothing) and asks the person why. Sign-up priority isn't affected.</p>
       <div class="panel" style="flex-direction:row;flex-wrap:wrap;align-items:flex-end;gap:10px"><div class="field" style="margin:0"><label for="arP">Points off per no-show</label><input class="input" type="number" id="arP" min="0" max="10" step="0.25" value="${st.noshowPoints}" ${st.canEdit ? '' : 'disabled'} style="max-width:110px"></div>
         ${st.canEdit ? '<button class="btn sm ghost" type="button" id="arPs">Save</button>' : ''}<small class="muted" style="flex:1 1 220px">${st.canEdit ? 'Applies to no-shows marked from now on; earlier ones keep their amount. 0 turns it off.' : 'Set by Administrators.'} One after-hours volunteer hour earns 1 point.</small></div>
@@ -127,11 +127,11 @@
         <div class="kpi"><span>Cancellations</span><b>${T.cancels}</b><small>${T.late} were late (under ${d.lateHours} hrs)</small></div>
         <div class="kpi"><span>Repeat no-shows</span><b ${T.repeat ? 'style="color:var(--red,#cc0000)"' : ''}>${T.repeat}</b><small>people with 2 or more</small></div>
         <div class="kpi"><span>Not marked yet</span><b>${T.unmarked}</b><small>past sign-ups to mark on the roster</small></div></div>
-      <h2>By employee</h2><small class="muted" style="margin-top:-8px">Sorted with the most no-shows and late cancellations first. ${fmtDate(d.from, { month: 'short', day: 'numeric', year: 'numeric' })} to ${fmtDate(d.to, { month: 'short', day: 'numeric', year: 'numeric' })}.</small>
+      <h2>By Employee</h2><small class="muted" style="margin-top:-8px">Sorted with the most no-shows and late cancellations first. ${fmtDate(d.from, { month: 'short', day: 'numeric', year: 'numeric' })} to ${fmtDate(d.to, { month: 'short', day: 'numeric', year: 'numeric' })}.</small>
       <div class="tablewrap"><table class="stbl" style="min-width:680px"><thead><tr><th>Employee</th><th class="num">Attended</th><th class="num">No-shows</th><th class="num">Excused</th><th class="num">Cancellations</th><th class="num">Late</th><th class="num">Show rate</th></tr></thead><tbody>
         ${d.people.map(p => `<tr><td><b>${esc(p.name)}</b>${p.repeat ? ' <span class="pill" style="background:var(--red,#cc0000);color:#fff">Repeat</span>' : ''}<br><small class="muted">${esc([p.department, p.market].filter(Boolean).join(' · '))}</small></td><td class="num">${p.attended}</td><td class="num">${p.no_show ? `<b style="color:var(--red,#cc0000)">${p.no_show}</b>` : '0'}</td><td class="num">${p.excused}</td><td class="num">${p.cancels}</td><td class="num">${p.late ? `<b style="color:var(--red,#cc0000)">${p.late}</b>` : '0'}</td><td class="num">${p.showRate == null ? '—' : p.showRate + '%'}</td></tr>`).join('') || '<tr><td colspan="7" class="muted">No sign-ups or cancellations in these dates.</td></tr>'}
       </tbody></table></div>
-      <h2>No-shows and their reasons</h2>
+      <h2>No-Shows and Their Reasons</h2>
       <div class="tablewrap"><table class="stbl" style="min-width:600px"><thead><tr><th>Date</th><th>Employee</th><th>Opportunity</th><th>Reason they gave</th></tr></thead><tbody>
         ${(d.noShows || []).map(x => `<tr><td>${fmtDate(x.date, { month: 'short', day: 'numeric' })}</td><td>${esc(x.name)}</td><td>${esc(x.title)}</td><td>${x.reason ? esc(x.reason) + (x.note ? `<br><small class="muted">${esc(x.note)}</small>` : '') : '<span class="muted">No answer yet</span>'}</td></tr>`).join('') || '<tr><td colspan="4" class="muted">No no-shows in these dates.</td></tr>'}
       </tbody></table></div>`;
@@ -158,7 +158,7 @@
   window.CC_MODS.push({
     name: 'attendance',
     routes: [[/^#\/admin\/attendance$/, vReport], [/^#\/missed\/(\d+)$/, vMissed]],
-    tools: () => [['attendance.report', '#/admin/attendance', 'check', 'Attendance and cancellations']],
+    tools: () => [['attendance.report', '#/admin/attendance', 'check', 'Attendance and Cancellations']],
     after
   });
 })();

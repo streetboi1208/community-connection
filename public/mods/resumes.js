@@ -39,7 +39,7 @@
     const paint = () => {
       const list = people();
       const allOn = list.length && list.every(p => st.sel.has(p.id));
-      main.innerHTML = `<a class="back" href="#/admin">${I.left}Your tools</a><h1>Résumés</h1>
+      main.innerHTML = `<a class="back" href="#/admin">${I.left}Your Tools</a><h1>Résumés</h1>
         <p class="muted">Every employee's volunteer résumé, ready to open, download, print or email. Only approved hours count.</p>${tabs('r')}
         <div class="rsbar"><input class="input" id="rsS" placeholder="Find a name, department or branch" value="${esc(st.q)}">
           ${d.markets.length > 1 ? `<select class="input" id="rsM" aria-label="Market"><option value="">All markets</option>${d.markets.map(m => `<option value="${m.id}" ${String(m.id) === st.market ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}</select>` : ''}
@@ -96,7 +96,7 @@
     const [d, r0] = await Promise.all([get('/admin/team'), get('/admin/resumes')]);
     const sv = r0.canEmail ? await emailState() : null;
     const qs = () => `year=${st.year}${st.quarter ? '&quarter=' + st.quarter : ''}`;
-    main.innerHTML = `<a class="back" href="#/admin">${I.left}Your tools</a><h1>Résumés</h1>
+    main.innerHTML = `<a class="back" href="#/admin">${I.left}Your Tools</a><h1>Résumés</h1>
       <p class="muted">A year or quarter overview for each supervisor of how the people who report to them volunteered. A supervisor's team comes from the HR reporting lines, every level down, so nobody sees anyone else's people.</p>${tabs('t')}
       ${!r0.managersLoaded ? `<div class="note">Reporting lines aren't loaded yet. Add each person's manager in the HR roster import (Data imports) or under Departments and managers, and supervisors will show up here.</div>` : ''}
       <div class="rsbar">${yearPick(st.year, st.quarter)}<span style="flex:1"></span>
@@ -127,22 +127,22 @@
     const qs = `year=${st.year}${st.quarter ? '&quarter=' + st.quarter : ''}`;
     const base = adminId ? `/admin/team/${adminId}` : '/team';
     let t;
-    try { t = await get(`${base}?${qs}`); } catch (err) { main.innerHTML = `<h1>My team's volunteering</h1><p class="muted">${esc(err.message)}</p>`; return; }
+    try { t = await get(`${base}?${qs}`); } catch (err) { main.innerHTML = `<h1>My Team's Volunteering</h1><p class="muted">${esc(err.message)}</p>`; return; }
     const T = t.totals; const maxQ = Math.max(1, ...t.quarters.map(q => q.hours));
     const mname = `${t.manager.first_name} ${t.manager.last_name}`;
-    main.innerHTML = (adminId ? `<a class="back" href="#/admin/resumes/team">${I.left}Supervisor overviews</a><h1>${esc(mname)}'s team</h1>` : `<a class="back" href="#/more">${I.left}More</a><h1>My team's volunteering</h1>`)
+    main.innerHTML = (adminId ? `<a class="back" href="#/admin/resumes/team">${I.left}Supervisor overviews</a><h1>${esc(mname)}'s Team</h1>` : `<a class="back" href="#/more">${I.left}More</a><h1>My Team's Volunteering</h1>`)
       + `<p class="muted">The people who report to ${adminId ? esc(t.manager.first_name) : 'you'}${T.people > T.direct ? ', directly or through their managers' : ''}. Approved hours only. ${esc(t.period.long)}.</p>
       <div class="rsbar">${yearPick(t.period.year, t.period.quarter || '')}<span style="flex:1"></span><a class="btn sm red" href="/api${base}/pdf?${qs}" target="_blank" rel="noopener">Open PDF</a><button class="btn sm ghost" type="button" id="rsDl">${I.download}Download</button></div>
       <div class="kpis"><div class="kpi"><span>Volunteer hours</span><b>${n1(T.hours)}</b><small>${esc(t.period.label)}</small></div>
         <div class="kpi"><span>Took part</span><b>${T.participated} of ${T.people}</b><small>${T.pct}% participation</small></div>
         <div class="kpi"><span>Activities</span><b>${T.activities}</b><small>${t.orgs.length} organization${t.orgs.length === 1 ? '' : 's'}</small></div>
         <div class="kpi"><span>Community impact</span><b>${money(T.impact)}</b><small>at $${T.rate}/hr</small></div></div>
-      <div class="panel" style="margin-top:14px"><h2>${t.period.year} by quarter</h2><div class="rsq">${t.quarters.map(q => `<div><b>${n1(q.hours)} h</b><i class="${t.period.quarter && t.period.quarter !== q.q ? 'off' : ''}" style="height:${Math.max(3, q.hours / maxQ * 100)}px"></i><small>Q${q.q} · ${q.people} ${q.people === 1 ? 'person' : 'people'}</small></div>`).join('')}</div></div>
-      <div class="panel" style="margin-top:14px"><h2>Your team, ${esc(t.period.label)}</h2>
+      <div class="panel" style="margin-top:14px"><h2>${t.period.year} by Quarter</h2><div class="rsq">${t.quarters.map(q => `<div><b>${n1(q.hours)} h</b><i class="${t.period.quarter && t.period.quarter !== q.q ? 'off' : ''}" style="height:${Math.max(3, q.hours / maxQ * 100)}px"></i><small>Q${q.q} · ${q.people} ${q.people === 1 ? 'person' : 'people'}</small></div>`).join('')}</div></div>
+      <div class="panel" style="margin-top:14px"><h2>Your Team, ${esc(t.period.label)}</h2>
         <div class="tablewrap"><table class="stbl tight"><thead><tr><th>Name</th><th>Role</th><th style="text-align:right">Activities</th><th style="text-align:right">${esc(t.period.label)}</th>${t.period.quarter ? `<th style="text-align:right">${t.period.year}</th>` : ''}</tr></thead><tbody>
         ${t.people.map(p => `<tr><td><b>${esc(p.first_name + ' ' + p.last_name)}</b>${p.direct ? '' : ' <small class="muted">(indirect)</small>'}</td><td><small>${esc([p.title, p.branch || p.department].filter(Boolean).join(' · '))}</small></td><td style="text-align:right">${p.activities}</td><td style="text-align:right"><b>${n1(p.hours)}</b></td>${t.period.quarter ? `<td style="text-align:right">${n1(p.year_hours)}</td>` : ''}</tr>`).join('') || '<tr><td colspan="5" class="muted">No one yet.</td></tr>'}
         </tbody></table></div></div>
-      ${t.orgs.length ? `<div class="panel" style="margin-top:14px"><h2>Where the team served</h2>${t.orgs.map(o => `<div class="row"><span class="grow">${esc(o.org)}</span><small class="muted">${o.people} ${o.people === 1 ? 'person' : 'people'}</small>&nbsp;<b>${n1(o.hours)} h</b></div>`).join('')}</div>` : ''}`;
+      ${t.orgs.length ? `<div class="panel" style="margin-top:14px"><h2>Where the Team Served</h2>${t.orgs.map(o => `<div class="row"><span class="grow">${esc(o.org)}</span><small class="muted">${o.people} ${o.people === 1 ? 'person' : 'people'}</small>&nbsp;<b>${n1(o.hours)} h</b></div>`).join('')}</div>` : ''}`;
     const re = () => { st.year = Number(document.getElementById('rsY').value); st.quarter = document.getElementById('rsQ').value; vTeam(adminId); };
     document.getElementById('rsY').addEventListener('change', re);
     document.getElementById('rsQ').addEventListener('change', re);
@@ -152,6 +152,6 @@
   window.CC_MODS.push({
     name: 'resumes',
     routes: [[/^#\/admin\/resumes$/, vList], [/^#\/admin\/resumes\/team$/, vTeams], [/^#\/admin\/resumes\/team\/(\d+)$/, id => vTeam(Number(id))], [/^#\/team$/, () => vTeam(null)]],
-    tools: () => [['resumes.manage', '#/admin/resumes', 'doc', 'Résumés and team overviews']]
+    tools: () => [['resumes.manage', '#/admin/resumes', 'doc', 'Résumés and Team Overviews']]
   });
 })();

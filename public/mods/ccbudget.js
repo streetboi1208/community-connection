@@ -30,7 +30,7 @@
     .concat((window.CC_MODS || []).flatMap(m => (m.ccTabs ? m.ccTabs() : []))).sort((a, b) => a[3] - b[3]);
   window.CC_CCHEAD = (active, note) => {
     const { esc } = C(); const keys = hubTabs().map(t => t[0]);
-    return `<div class="cchero"><div style="flex:1;min-width:220px"><span class="eyebrow" style="color:#ffd27a">Culture Committee · ${C().S.meta.today.slice(0, 4)}</span><h1>Committee hub</h1><small>${note || ''}</small></div></div>
+    return `<div class="cchero"><div style="flex:1;min-width:220px"><span class="eyebrow" style="color:#ffd27a">Culture Committee · ${C().S.meta.today.slice(0, 4)}</span><h1>Committee Hub</h1><small>${note || ''}</small></div></div>
       <div class="notif">${hubTabs().map(([k, h, l]) => `<a class="chip" style="text-decoration:none" href="${h}" aria-pressed="${active === k}">${esc(l)}</a>`).join('')}${keys.includes('meet') ? '' : '<a class="chip" style="text-decoration:none" href="#/committee">Meetings</a>'}${['meet', 'subs', 'days', 'prizes', 'payouts'].every(k => keys.includes(k)) ? '' : '<a class="chip" style="text-decoration:none" href="/preview?view=cc">More hub tools <span class="xtag">Preview</span></a>'}</div>`;
   };
   async function vCC() {
@@ -112,7 +112,7 @@
     const { esc } = C();
     return `<div class="note">Event budgets show as % used. The Treasurer and liaison keep the receipts and dollar detail.</div>
       <div class="ccgrid">${d.events.map(e => `<a class="panel" style="gap:8px;text-decoration:none;color:inherit" href="#/cc/event/${e.id}"><b>${esc(e.name)}</b>${e.mine ? '<span class="pill ok" style="width:max-content">Your event: open to propose and track</span>' : ''}<small class="muted">${md(e.date)} · ${esc(e.category)}</small>${meter(e.pct)}<small>${e.pct}% of budget used</small></a>`).join('') || '<div class="panel muted">No event budgets yet.</div>'}</div>
-      <div class="panel" style="gap:8px"><h2>Turn In a Receipt</h2><small class="muted">Spent your own money on a committee event? Snap the receipt The Treasurer reviews it and an Administrator approves the reimbursement.</small>${st.exp ? expForm(d) : '<div><button class="btn red sm" type="button" data-ccexpnew>Add a receipt</button></div>'}</div>
+      <div class="panel" style="gap:8px"><h2>Turn in a Receipt</h2><small class="muted">Spent your own money on a committee event? Snap the receipt The Treasurer reviews it and an Administrator approves the reimbursement.</small>${st.exp ? expForm(d) : '<div><button class="btn red sm" type="button" data-ccexpnew>Add a receipt</button></div>'}</div>
       ${d.myExpenses.length ? `<div class="panel" style="gap:8px"><h2>My Receipts</h2>${d.myExpenses.map(x => expRow(x, false)).join('')}</div>` : ''}`;
   }
   function money_(d) {
@@ -221,6 +221,6 @@
     name: 'ccbudget',
     routes: [[/^#\/cc$/, vCC], [/^#\/cc\/money$/, vCC], [/^#\/cc\/event\/(\d+)$/, vEvent]],
     links: { cc: () => (C().can('cc.member') ? '#/cc' : null) },
-    tools: () => [['cc.finance', '#/cc', 'people', 'Committee budgets']]
+    tools: () => [['cc.finance', '#/cc', 'people', 'Committee Budgets']]
   });
 })();

@@ -1,12 +1,12 @@
 /* Culture Committee hub: Prizes (with receipt split and employee picker), the HR report, and Lead payouts.
-   Same screens and words as the preview's Committee hub tabs (mockup v89). The server enforces every rule. */
+   Same screens and words as the preview's Committee Hub tabs (mockup v89). The server enforces every rule. */
 (function () {
   const C = () => window.CC;
   const st = { pnew: false, pw: null, ln: false };
   const md = d => C().fmtDate(d, { month: 'short', day: 'numeric' });
   const m0 = v => C().money(v).replace('.00', '');
   const m2 = n => '$' + Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); // to the penny
-  const head = (key, note) => window.CC_CCHEAD ? window.CC_CCHEAD(key, note) : `<a class="back" href="#/cc">${C().I.left}Committee hub</a>`;
+  const head = (key, note) => window.CC_CCHEAD ? window.CC_CCHEAD(key, note) : `<a class="back" href="#/cc">${C().I.left}Committee Hub</a>`;
 
   // ================= employee picker =================
   // Type two letters of a first or last name, pick the person. Stops "Joe", "Joe Rodriguez" and "Daniel Rodriguez"
@@ -85,7 +85,7 @@
     const { esc } = C();
     const open = st.split && d.receipts.find(x => x.id === st.split.id);
     const list = d.receipts.map(x => `<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;border-top:1px solid var(--line);padding-top:8px"><span style="flex:1;min-width:200px"><b>${esc(x.vendor)}</b> <small class="muted">${md(x.date)}${x.event ? ' · ' + esc(x.event) : ''}${x.status !== 'Approved' ? ' · ' + esc(x.status.toLowerCase()) : ''}</small></span><b>${m2(x.amount)}</b>${x.split ? `<span class="pill ok">${x.split} prize${x.split === 1 ? '' : 's'}</span><button class="btn sm ghost" type="button" data-ppunsplit="${x.id}">Undo split</button>` : `<button class="btn sm red" type="button" data-ppsplit="${x.id}">Split into prizes</button>`}</div>`).join('');
-    return `<div class="panel" style="gap:10px"><h2>Split a Receipt into Prizes</h2>
+    return `<div class="panel" style="gap:10px"><h2>Split a Receipt Into Prizes</h2>
       <small class="muted">For committee receipts in the Raffle prizes category. Enter each prize at its price before tax. The sales tax on the receipt is shared across the prizes by price, so each prize carries its full cost and the prizes add up to the receipt exactly.</small>
       ${open ? splitForm(open) : list || '<small class="muted">No receipts in the Raffle prizes category yet. Add one under Budgets &amp; Spending.</small>'}</div>`;
   }

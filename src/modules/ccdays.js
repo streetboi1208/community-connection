@@ -281,7 +281,7 @@ async function tick(now = new Date()) {
     if (x.owner_sub_id) ids = (await many('SELECT employee_id FROM cc_sub_members WHERE sub_id=$1', [x.owner_sub_id]).catch(() => [])).map(m => m.employee_id);
     if (!ids.length) continue;
     const day = new Date(x.due + 'T12:00:00Z').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' });
-    try { await require('../push').sendTo(ids, { title: `Due ${day}: ${x.title}`, body: `${x.event}. Check it off in the Committee hub when it's done.`, url: `/#/cc/days/${x.event_id}`, tag: key }); sent += ids.length; } catch (e) { console.error('ccdays push:', e.message); }
+    try { await require('../push').sendTo(ids, { title: `Due ${day}: ${x.title}`, body: `${x.event}. Check it off in the Committee Hub when it's done.`, url: `/#/cc/days/${x.event_id}`, tag: key }); sent += ids.length; } catch (e) { console.error('ccdays push:', e.message); }
   }
   return sent;
 }

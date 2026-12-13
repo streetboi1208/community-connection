@@ -27,7 +27,7 @@ const { Bad, str, int, isoDate, hhmm, oneOf, today } = require('../util');
 const SW = require('../sendwindow');
 
 const name = 'tickets';
-const TIERS = ['Executive officers', 'SVPs', 'Banking officers', 'Culture Committee', 'All employees'];
+const TIERS = ['Executive Officers', 'SVPs', 'Banking officers', 'Culture Committee', 'All employees'];
 const KINDS = { evening: 'Evening event · 0.75 pt for showing up', luncheon: 'Luncheon · 0.38 pt for showing up', none: 'No points' };
 const DRESS = ['Casual', 'Business casual', 'Business professional', 'Cocktail attire', 'Black tie', 'Western or ranch wear', 'Bank shirt or CNB gear', 'See notes'];
 

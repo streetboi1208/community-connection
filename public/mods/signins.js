@@ -9,18 +9,18 @@
     const d = await get('/admin/signins');
     const c = d.counts, s = d.starter, M = d.canManage;
     const stat = (n, label) => `<div class="stat"><b>${n}</b><small>${label}</small></div>`;
-    main.innerHTML = `<a class="back" href="#/admin">${I.left}Your tools</a><h1>Sign-ins</h1>
+    main.innerHTML = `<a class="back" href="#/admin">${I.left}Your Tools</a><h1>Sign-Ins</h1>
       <p class="muted">Everyone's username is their work email without @cnbtx.com (emontoya@cnbtx.com signs in as <b>emontoya</b>). Change one on the person's page.</p>
-      <div class="panel"><h2>Where things stand</h2><div class="stats" style="display:flex;flex-wrap:wrap;gap:18px">
+      <div class="panel"><h2>Where Things Stand</h2><div class="stats" style="display:flex;flex-wrap:wrap;gap:18px">
         ${stat(c.active, 'active employees')}${stat(c.activated, 'signed in and chose a password')}${stat(c.waiting, 'have a temporary password, not signed in yet')}${stat(c.noSignin, 'no sign-in yet')}</div>
         ${c.starterExpired ? `<p class="err" style="margin:8px 0 0">${c.starterExpired} starter ${c.starterExpired === 1 ? 'password has' : 'passwords have'} expired. Use "Restart the clock" below or reset them one by one.</p>` : ''}</div>
 
-      ${M ? `<div class="panel"><h2>Usernames from work email</h2>
+      ${M ? `<div class="panel"><h2>Usernames From Work Email</h2>
         <p class="muted" style="margin:0">${c.usernameDiffers ? `${c.usernameDiffers} ${c.usernameDiffers === 1 ? 'person has' : 'people have'} no username yet or one that isn't their email name.` : 'Everyone with a CNB work email already has their email name.'} ${c.noWorkEmail} without a CNB work email keep first.last (set those by hand).</p>
         <label class="toggle"><input type="checkbox" id="unAll"><span class="sw"></span><small>Also switch people who already use the app (you'll need to tell them)</small></label>
         <div class="btnrow"><button class="btn ghost" id="unPrev" type="button">Preview changes</button></div><div id="unOut"></div></div>` : ''}
 
-      <div class="panel"><h2>Starter password for launch</h2>
+      <div class="panel"><h2>Starter Password for Launch</h2>
         <p class="muted" style="margin:0">One password you give everyone at launch. To keep a shared password safe: it only opens accounts that have never been used, it makes them choose their own password at first sign-in, it stops working after the number of days you pick, it is never given to anyone with admin tools (they get their own temporary password and two-step sign-in), and 5 wrong tries locks an account for 15 minutes. It is stored scrambled and is never shown again, not even to you.</p>
         <p style="margin:10px 0 0">${s.set ? `<span class="pill ok">Set</span> by ${esc(s.setBy || 'an Administrator')} on ${day(s.setAt)} · lasts <b>${s.days}</b> days per person` : '<span class="pill warn">Not set</span>'}</p>
         ${M ? `<form id="stf" class="formgrid" style="margin-top:10px">
@@ -34,14 +34,14 @@
             <small class="muted">Changing the starter password doesn't change it for people already given the old one. Restart the clock to move them to the new one.</small></div>` : ''}` : ''}
         <p class="err" id="lae" hidden></p></div>
 
-      <div class="panel"><h2>Haven't signed in yet (${d.waiting.length})</h2>
+      <div class="panel"><h2>Haven't Signed in Yet (${d.waiting.length})</h2>
         ${C().tbl(['Name', 'Username', 'Market', 'Password', 'Good until'], d.waiting.map(w => `<tr><td><a href="#/admin/person/${w.id}">${esc(w.name)}</a></td><td>${esc(w.username || '')}</td><td>${esc(w.market)}</td><td>${w.kind === 'starter' ? 'Starter' : 'Personal temporary'}</td><td>${w.kind === 'starter' ? (w.expired ? '<span class="pill">Expired</span>' : day(w.until)) : 'Until they sign in'}</td></tr>`))}</div>
 
-      <div class="panel"><h2>Signed in with the starter password</h2>
+      <div class="panel"><h2>Signed in With the Starter Password</h2>
         <p class="muted" style="margin:0">If someone says they never signed in but they're on this list, reset their password on their page and tell an Administrator. The network address helps IT look into it.</p>
         ${C().tbl(['Name', 'Username', 'First signed in', 'Network address'], d.used.map(u => `<tr><td><a href="#/admin/person/${u.id}">${esc(u.name)}</a></td><td>${esc(u.username || '')}</td><td>${when(u.at)}</td><td>${esc(u.ip || '')}</td></tr>`))}</div>
 
-      ${d.noEmail.length ? `<div class="panel"><h2>No CNB work email (${d.noEmail.length})</h2><p class="muted" style="margin:0">These people can't get the starter password. Open their page to create a sign-in by hand, or add their work email with a roster import.</p>
+      ${d.noEmail.length ? `<div class="panel"><h2>No CNB Work Email (${d.noEmail.length})</h2><p class="muted" style="margin:0">These people can't get the starter password. Open their page to create a sign-in by hand, or add their work email with a roster import.</p>
         <div class="list">${d.noEmail.map(p => `<a class="row" href="#/admin/person/${p.id}"><span class="grow">${esc(p.name)}</span><small class="muted">${esc(p.market)}</small></a>`).join('')}</div></div>` : ''}`;
     if (M) wire(d);
   }
@@ -95,6 +95,6 @@
   window.CC_MODS.push({
     name: 'signins',
     routes: [[/^#\/admin\/signins$/, vSignins]],
-    tools: () => [['signins.view', '#/admin/signins', 'key', 'Sign-ins and starter password']]
+    tools: () => [['signins.view', '#/admin/signins', 'key', 'Sign-Ins and Starter Password']]
   });
 })();

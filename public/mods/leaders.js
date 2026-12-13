@@ -50,12 +50,12 @@
     const qs = new URLSearchParams({ sort: st.rs, ...(st.ry ? { year: st.ry } : {}), ...(st.rm ? { market: st.rm } : {}) });
     const R = await get('/admin/leaders?' + qs);
     const rv = R.reveal || {};
-    slot.innerHTML = `<div class="panel" style="gap:12px;border:2px solid var(--navy)"><div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center"><h2 style="flex:1">Reveal the top 10</h2><span class="pill">Main admins only</span><span class="pill ${R.revealed ? 'ok' : 'warn'}">${R.revealed ? 'Revealed: everyone sees names and hours' : 'Hidden from employees'}</span></div>
+    slot.innerHTML = `<div class="panel" style="gap:12px;border:2px solid var(--navy)"><div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center"><h2 style="flex:1">Reveal the Top 10</h2><span class="pill">Main admins only</span><span class="pill ${R.revealed ? 'ok' : 'warn'}">${R.revealed ? 'Revealed: everyone sees names and hours' : 'Hidden from employees'}</span></div>
         <div class="formgrid"><div class="field"><label for="lb-rv">Reveal on</label><input class="input" type="datetime-local" id="lb-rv" value="${esc(rv.at || '')}" min="${R.current}-01-01T00:00" max="${R.current}-12-31T23:59"><small class="muted">Central Time. At this moment every name and hour total shows for everyone, and stays visible through Dec 31.</small></div>
         <div class="field"><label for="lb-lab">Occasion (optional)</label><input class="input" id="lb-lab" value="${esc(rv.label || '')}" placeholder="e.g. Christmas party" maxlength="60"><small class="muted">Employees see "Revealed at the ${esc(rv.label || '…')}".</small></div></div>
         <div><button class="btn sm red" type="button" id="lb-save">Save reveal</button></div>
         <small class="muted">The volunteer year runs Jan 1 to Dec 31. On Jan 1 the board resets and the new year is hidden again until its reveal date. Past years stay in the report below.</small></div>
-      <div class="panel" style="gap:10px"><div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center"><h2 style="flex:1">Volunteer hours report</h2><button class="btn sm ghost" type="button" id="lb-csv">Download CSV</button></div>
+      <div class="panel" style="gap:10px"><div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center"><h2 style="flex:1">Volunteer Hours Report</h2><button class="btn sm ghost" type="button" id="lb-csv">Download CSV</button></div>
         <div style="display:flex;flex-wrap:wrap;gap:8px"><span class="seg2">${[...R.years.map(v => [String(v), String(v)]), ['all', 'All years']].map(([v, l]) => `<button class="chip" type="button" data-lbry="${v}" aria-pressed="${String(R.year) === v}">${l}</button>`).join('')}</span>
           <select class="input" style="max-width:220px" id="lb-rs" aria-label="Sort by">${[['hrs', 'Sort: most hours'], ['ev', 'Sort: most events'], ['np', 'Sort: most nonprofits'], ['tr', 'Sort: most training'], ['name', 'Sort: name'], ['market', 'Sort: market']].map(([v, l]) => `<option value="${v}" ${R.sort === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
           <select class="input" style="max-width:200px" id="lb-rm" aria-label="Market"><option value="">All markets</option>${R.markets.map(x => `<option value="${x.id}" ${String(x.id) === st.rm ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></div>
@@ -74,6 +74,6 @@
     name: 'leaders',
     routes: [[/^#\/leaders$/, vLeaders]],
     links: { leaders: () => '#/leaders' },
-    tools: () => [['leaders.main', '#/leaders', 'trophy', 'Leaderboard and reveal']]
+    tools: () => [['leaders.main', '#/leaders', 'trophy', 'Leaderboard and Reveal']]
   });
 })();

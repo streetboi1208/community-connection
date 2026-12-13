@@ -26,7 +26,7 @@
   function pairScreen(msg) {
     root.innerHTML = `<div class="tvpair"><form id="pf" autocomplete="off">
       <img src="/img/logo-white.png" alt="Community National Bank">
-      <h1>Connect this TV</h1>
+      <h1>Connect This TV</h1>
       <p>Type the 6-digit TV code from the Dashboard (Administrators: Dashboard, TV mode setup). You only do this once on each TV.</p>
       ${msg ? `<div class="err" role="alert">${esc(msg)}</div>` : ''}
       <label for="pc">TV code</label><input class="code" id="pc" inputmode="numeric" pattern="[0-9]*" maxlength="6" required autofocus>
@@ -57,7 +57,7 @@
       paint(); arm();
     } catch (e) {
       if (e.status === 401) return pairScreen();
-      root.innerHTML = `<div class="tvpair"><form><h1>TV mode</h1><p>${esc(e.message)}</p></form></div>`;
+      root.innerHTML = `<div class="tvpair"><form><h1>TV Mode</h1><p>${esc(e.message)}</p></form></div>`;
       setTimeout(start, 60000);
     }
   }
