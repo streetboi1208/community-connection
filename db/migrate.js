@@ -514,6 +514,8 @@ async function migrate() {
     ip text,
     user_agent text,
     revoked_at timestamptz)`);
+  // Feature modules (tickets, raffles, rewards store...) create their own tables. See src/modules/index.js.
+  await require('../src/modules').migrate(pool);
 }
 
 if (require.main === module) {
