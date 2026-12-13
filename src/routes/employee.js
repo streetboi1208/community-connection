@@ -151,7 +151,8 @@ r.post('/push/test', async (req, res) => {
 // ---------- photo gallery ----------
 // Live for everyone signed in: the 2026 albums built into the app plus albums published under Event photos.
 r.get('/gallery', async (req, res) => {
-  res.json({ albums: await require('../gallery').albums(), market: req.user.market });
+  const markets = (await many('SELECT name FROM markets ORDER BY id')).map(m => m.name);
+  res.json({ albums: await require('../gallery').albums(), market: req.user.market, markets });
 });
 r.get('/gallery/:id', async (req, res) => {
   const a = await require('../gallery').album(req.params.id);

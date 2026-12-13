@@ -14,6 +14,8 @@ function builtIn() {
   try { built = JSON.parse(fs.readFileSync(path.join(GDIR, 'albums.json'), 'utf8')); } catch (e) { built = []; }
   return built;
 }
+// The built-in folder list says DFW; the app calls that market Dallas.
+const mk = m => (!m ? 'Permian Basin' : m === 'DFW' ? 'Dallas' : m);
 const n3 = i => String(i).padStart(3, '0');
 const builtPhotos = a => Array.from({ length: a.count }, (_, i) => ({ th: `/preview/photos/${a.key}/${n3(i + 1)}t.jpg`, src: `/preview/photos/${a.key}/${n3(i + 1)}.jpg` }));
 
@@ -36,7 +38,7 @@ async function metaMap() {
 }
 async function albums() {
   const [meta, xc] = await Promise.all([metaMap(), extraCounts()]);
-  const out = builtIn().map(a => { const id = 'b-' + a.key; return { id, title: a.ev, date: a.date, market: a.market || 'Permian Basin', count: a.count + (xc[id] || 0), cover: `/preview/photos/${a.key}/${n3(1)}t.jpg` }; });
+  const out = builtIn().map(a => { const id = 'b-' + a.key; return { id, title: a.ev, date: a.date, market: mk(a.market), count: a.count + (xc[id] || 0), cover: `/preview/photos/${a.key}/${n3(1)}t.jpg` }; });
   let db = [];
   try {
     db = await many(`SELECT a.id, a.title, to_char(a.event_date,'YYYY-MM-DD') AS date, COALESCE(m.name,'Permian Basin') AS market,
@@ -82,7 +84,7 @@ async function albumBase(id) {
   if (m[1] === 'b') {
     const a = builtIn().find(x => x.key === m[2]);
     if (!a) return null;
-    base = { id, title: a.ev, date: a.date, market: a.market || 'Permian Basin', photos: builtPhotos(a) };
+    base = { id, title: a.ev, date: a.date, market: mk(a.market), photos: builtPhotos(a) };
   } else {
     if (!/^\d+$/.test(m[2])) return null;
     const a = await one(`SELECT a.id, a.title, to_char(a.event_date,'YYYY-MM-DD') AS date, COALESCE(mk.name,'Permian Basin') AS market

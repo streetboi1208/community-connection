@@ -2873,27 +2873,31 @@
   }
 
   // ================= photo gallery (live) =================
-  // Kept simple (Eddie, Dec 13 2026): albums grouped by month, each card just a cover, a name and a photo count.
+  // Kept simple (Eddie, Dec 13 2026): albums grouped by month in a tight photo grid; the date and photo count sit on a
+  // navy bar inside each cover. No event names (they may be wrong).
   const monthName = iso => iso ? d8(iso.slice(0, 7) + '-15').toLocaleDateString('en-US', { month: 'long', year: 'numeric' }) : 'Other';
   async function vGallery() {
-    const { albums, market } = await get('/gallery');
-    const pick = sessionStorage.getItem('cc_galm') || 'all';
-    const markets = [...new Set(albums.map(a => a.market))];
-    const list = pick === 'mine' ? albums.filter(a => a.market === market) : albums;
+    const { albums, market, markets: allMk = [] } = await get('/gallery');
+    // Market picker: your market, any other market, or all of CNB.
+    const markets = [...new Set([...allMk, ...albums.map(a => a.market)])].sort((x, y) => (x === market ? -1 : y === market ? 1 : x.localeCompare(y)));
+    let pick = sessionStorage.getItem('cc_galm') || 'all';
+    if (pick === 'mine') pick = market;
+    if (pick !== 'all' && !markets.includes(pick)) pick = 'all';
+    const list = pick === 'all' ? albums : albums.filter(a => a.market === pick);
     const groups = [];
     for (const a of list) { const m = monthName(a.date); const g = groups[groups.length - 1]; if (g && g.m === m) g.items.push(a); else groups.push({ m, items: [a] }); }
-    main.innerHTML = band(`<h1>Photo gallery</h1><p>${list.length} events, ${list.reduce((x, a) => x + a.count, 0).toLocaleString('en-US')} photos</p>`)
-      + `<div class="btnrow galshare"><a class="btn red" href="#/share-photos">${I.camera}Share your photos</a></div>
-      ${markets.length > 1 || pick === 'mine' ? `<div class="xseg" role="tablist"><a role="tab" href="#" data-gm="mine" aria-selected="${pick === 'mine'}">${esc(market)}</a><a role="tab" href="#" data-gm="all" aria-selected="${pick !== 'mine'}">All of CNB</a></div>` : ''}
-      ${groups.length ? groups.map(g => `<section class="galmonth"><h2>${esc(g.m)}</h2><div class="galgrid">${g.items.map(a => `<a class="galbum" href="#/gallery/${esc(a.id)}"><img src="${esc(a.cover)}" alt="" loading="lazy"><span><b>${a.date ? fmtDate(a.date, { month: 'short', day: 'numeric' }) : 'Photos'}</b><small>${a.count} photo${a.count === 1 ? '' : 's'}${pick === 'mine' ? '' : ' · ' + esc(a.market)}</small></span></a>`).join('')}</div></section>`).join('')
-        : '<div class="panel empty">No albums yet.</div>'}`;
-    main.querySelectorAll('[data-gm]').forEach(b => b.addEventListener('click', e => { e.preventDefault(); sessionStorage.setItem('cc_galm', b.dataset.gm); vGallery(); }));
+    main.innerHTML = band(`<h1>Photo gallery</h1><p>${pick === 'all' ? '' : esc(pick) + ': '}${list.length} events, ${list.reduce((x, a) => x + a.count, 0).toLocaleString('en-US')} photos</p>`)
+      + `<div class="galtop"><a class="btn red sm" href="#/share-photos">${I.camera}Share photos</a>
+        ${markets.length > 1 ? `<label class="galsel"><span class="sr">Market</span><select class="input" id="galm">${[...markets, 'all'].map(m => `<option value="${esc(m)}" ${pick === m ? 'selected' : ''}>${m === 'all' ? 'All of CNB' : esc(m)}</option>`).join('')}</select></label>` : ''}</div>
+      ${groups.length ? groups.map(g => `<section class="galmonth"><h2>${esc(g.m)}</h2><div class="galgrid">${g.items.map(a => `<a class="galbum" href="#/gallery/${esc(a.id)}" aria-label="${a.date ? fmtDate(a.date, { month: 'long', day: 'numeric' }) : 'Photos'}, ${a.count} photos, ${esc(a.market)}"><img src="${esc(a.cover)}" alt="" loading="lazy"><span class="galbar"><b>${a.date ? fmtDate(a.date, { month: 'short', day: 'numeric' }) : 'Photos'}</b><small>${I.camera}${a.count}</small></span></a>`).join('')}</div></section>`).join('')
+        : `<div class="panel empty">No albums${pick === 'all' ? '' : ' from ' + esc(pick)} yet. <a href="#/share-photos">Share your photos</a></div>`}`;
+    if ($('#galm')) $('#galm').addEventListener('change', e => { sessionStorage.setItem('cc_galm', e.target.value); vGallery(); });
   }
   async function vGalleryAlbum(id) {
     const { album: a, canEdit } = await get('/gallery/' + encodeURIComponent(id));
     const paras = t => esc(t).split(/\n{2,}/).map(x => `<p>${x.replace(/\n/g, '<br>')}</p>`).join('');
     main.innerHTML = `<a class="back" href="#/gallery">${I.left}Photo gallery</a>
-      <header class="galhead"><h1>${a.date ? fmtDate(a.date, { month: 'long', day: 'numeric', year: 'numeric' }) : 'Photos'}</h1><p class="muted">${esc(a.market)} · ${a.count} photo${a.count === 1 ? '' : 's'}</p>
+      <header class="galhead"><h1>${a.date ? fmtDate(a.date, { month: 'long', day: 'numeric', year: 'numeric' }) : 'Photos'}<small>${a.count} photos · ${esc(a.market)}</small></h1>
         ${canEdit ? `<p class="galname">Event name <b>${esc(a.title)}</b> <small class="muted">(not shown in the gallery; used when people share photos)</small> <button class="btn ghost sm" type="button" id="gnEdit">Rename</button></p>` : ''}</header>
       <div class="galdesc" id="gdesc">${a.description ? `<h2>What we did</h2>${paras(a.description)}` : ''}
         ${canEdit ? `<button class="btn ghost sm" type="button" id="gdEdit">${a.description ? 'Edit description' : `${I.plus}Add what we did`}</button>` : ''}</div>
