@@ -46,8 +46,10 @@ r.get('/me', async (req, res) => {
   // Chat helper: null (hidden) until the API key is set and an admin has it switched on.
   const assistant = p.must_change ? null : await require('../assistant').publicStatus();
   // Terms and disclosures still to accept (null when done). The password change comes first.
-  const terms = p.must_change ? null : await Terms.stateFor(req.user.id);
-  res.json({ user: p, perms, dash: await require('./tv').canDash(req.user), hub: hub && !req.user.mfaPending, checkin: await checkinState(req.user.id), assistant, terms });
+  if (req.viewAs) p.must_change = false;
+  const terms = p.must_change || req.viewAs ? null : await Terms.stateFor(req.user.id);
+  res.json({ user: p, perms, dash: await require('./tv').canDash(req.user), hub: hub && !req.user.mfaPending, checkin: req.viewAs ? null : await checkinState(req.user.id), assistant, terms,
+    viewAs: req.viewAs ? { id: req.viewAs.targetId, name: req.viewAs.targetName, by: req.viewAs.adminName } : null });
 });
 
 // Once or twice a year, employees confirm their work details or ask for a change.
