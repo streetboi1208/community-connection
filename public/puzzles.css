@@ -217,3 +217,13 @@
 .gart-timeline i:nth-child(2) { width: 34%; background: #fff; } .gart-timeline i:nth-child(3) { width: 22%; }
 .gart-products { font-size: .9em; }
 .gart-products b { color: var(--sun, #f7a21b); }
+
+/* Play zones (Dec 14 2026): Bank and CNB games first, then Just for Fun */
+.xzone{display:flex;flex-direction:column;gap:18px;border-radius:18px;padding:16px 14px 18px}
+.xzone.xbank{background:#fff;border:2px solid var(--navy)}
+.xzone.xfun{background:#fafafa;border:1px dashed #c9ccd1}
+.xzh h2{font-size:1.6rem;margin:4px 0 2px}.xzh p{margin:0;color:var(--xmut,#5c6069)}
+.xztag{display:inline-block;font-size:.75rem;font-weight:700;letter-spacing:.06em;text-transform:uppercase;padding:4px 10px;border-radius:99px}
+.xbank .xztag{background:var(--navy);color:#fff}.xfun .xztag{background:var(--sun);color:var(--navy-deep)}
+.xzone+.xzone{margin-top:22px}
+@media (min-width:700px){.xzone{padding:20px 22px 22px}}

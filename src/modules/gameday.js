@@ -4,7 +4,8 @@
 //     (this month's priority first, then product and money questions), 1 Know CNB, 1 just for fun. Each person gets
 //     their own rotation (no repeats until they've seen everything). One counted play a day.
 //   - Streaks: days in a row with at least one game played.
-//   - Scratch card: unlocks once today's Daily Five and two of today's puzzles are done. Reveals 1 to 3 bonus entries.
+//   - Scratch card: unlocks once today's Daily Five and one other bank game are done (Eddie, Dec 14: bank games are
+//     the ones we push). Reveals 1 to 3 bonus entries.
 //   - Monthly bingo: a 5x5 card per person per month. Squares fill in by themselves from real activity in the app
 //     (volunteer hours, events, training, games). A line earns bonus entries once a month.
 //   - Game Day Drawing entries: 1 for each day's Daily Five, scratch card bonuses, 2 for every 7-day streak, 3 for a
@@ -15,6 +16,7 @@ const express = require('express');
 const crypto = require('crypto');
 const { q, one, many, tx } = require('../db');
 const C = require('../content');
+const G = require('../games');
 const { Bad, int, today } = require('../util');
 
 const name = 'gameday';
@@ -122,9 +124,10 @@ async function streakBonus(me) {
 // ---------- scratch card ----------
 async function scratchState(me, day) {
   const d5 = await one('SELECT finished_at FROM daily5_days WHERE employee_id=$1 AND day=$2', [me, day]);
-  const puzzles = (await one(`SELECT count(DISTINCT game)::int AS n FROM game_plays WHERE employee_id=$1 AND day=$2`, [me, day])).n;
+  // Bank games played today (any time today, Central), not counting the Daily Five itself.
+  const puzzles = (await one(`SELECT count(DISTINCT game)::int AS n FROM game_plays WHERE employee_id=$1 AND game = ANY($3) AND ${TZ_DAY('played_at')} = $2`, [me, day, G.BANK])).n;
   const card = await one('SELECT prize FROM scratch_cards WHERE employee_id=$1 AND day=$2', [me, day]);
-  return { daily5: !!(d5 && d5.finished_at), puzzles, need: 2, unlocked: !!(d5 && d5.finished_at) && puzzles >= 2, prize: card ? card.prize : null };
+  return { daily5: !!(d5 && d5.finished_at), puzzles, need: 1, unlocked: !!(d5 && d5.finished_at) && puzzles >= 1, prize: card ? card.prize : null };
 }
 
 // ---------- bingo ----------
@@ -257,7 +260,7 @@ r.post('/gameday/scratch', async (req, res) => {
   const id = me(req), t = today();
   const st = await scratchState(id, t);
   if (st.prize != null) return res.json(st);
-  if (!st.unlocked) throw new Bad(`Finish today's Daily Five and ${st.need} of today's puzzles to unlock your card.`);
+  if (!st.unlocked) throw new Bad('Finish today\'s Daily Five and one more bank game to unlock your card.');
   // 1 entry most days, sometimes 2, now and then 3. Decided on the server.
   const roll = crypto.randomInt(100), prize = roll < 60 ? 1 : roll < 90 ? 2 : 3;
   await tx(async c => {

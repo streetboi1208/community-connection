@@ -34,7 +34,10 @@ test('no sample data: Daily Five says it is empty until questions are approved; 
   assert.equal(g.status, 200);
   assert.equal(g.data.daily5.ready, false);
   assert.deepEqual((await C.a.get('/api/gameday/daily5')).data, { empty: true });
-  assert.equal((await C.a.get('/api/games')).data.preview, undefined);
+  const games = (await C.a.get('/api/games')).data;
+  assert.equal(games.preview, undefined);
+  assert.deepEqual(games.games.filter(x => x.bank).map(x => x.key).sort(), ['quiz', 'scam'], 'bank games are marked; knowledge games join once they have content');
+  assert.ok(games.games.some(x => !x.bank), 'fun games stay');
   await addQ('product', 1, { status: 'draft' });
   assert.equal((await C.a.get('/api/gameday')).data.daily5.ready, false, 'drafts never reach a game');
 });
@@ -67,9 +70,12 @@ test('Daily Five: slots, hidden answers, one try each, entry on finish, no repea
   assert.equal(fresh.length, 3, 'unseen questions before any repeat');
 });
 
-test('scratch card unlocks after Daily Five and two puzzles, and pays out once', async () => {
+test('scratch card unlocks after Daily Five and one more bank game, and pays out once', async () => {
   assert.equal((await C.a.post('/api/gameday/scratch')).status, 400);
+  // Fun puzzles don't unlock it; a bank game does.
   for (const game of ['sunword', 'huddle']) await q(`INSERT INTO game_plays (employee_id, game, week, score, day) VALUES ($1,$2,'2026-W51',50,$3)`, [id.a, game, today()]);
+  assert.equal((await C.a.post('/api/gameday/scratch')).status, 400, 'fun puzzles alone do not unlock the card');
+  await q(`INSERT INTO game_plays (employee_id, game, week, score) VALUES ($1,'scam','2026-W51',80)`, [id.a]);
   const s = (await C.a.post('/api/gameday/scratch')).data;
   assert.ok([1, 2, 3].includes(s.prize));
   const s2 = (await C.a.post('/api/gameday/scratch')).data;
