@@ -508,3 +508,16 @@ a.xcmpc:hover,a.xcmpc:focus-visible{border-color:var(--navy)}
 .acctmenu .avbdg{margin-left:auto;background:var(--red);color:#fff;border-radius:999px;font-size:.75rem;font-weight:700;min-width:22px;height:22px;display:grid;place-items:center;padding:0 6px}
 .acctmenu .avsep{height:1px;background:#ececec;margin:4px 6px}
 .acctmenu .avout,.acctmenu .avout svg{color:var(--red)}
+
+/* Smart admin lists (tables.js + People): click-to-sort headings, search and quick filters */
+th.sortable{cursor:pointer;user-select:none;white-space:nowrap}
+th.sortable:hover,th.sortable:focus-visible{color:var(--navy,#26337a);text-decoration:underline;outline:none}
+th.sortable.sorted{color:var(--navy,#26337a)}
+th.sortable .sarrow{display:inline-block;margin-left:4px;font-size:.7em;opacity:.45}
+th.sortable.sorted .sarrow{opacity:1;color:#cc0000}
+.stools{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0 10px}
+.stools .search{flex:1 1 220px;max-width:420px;margin-left:0}
+.stools [hidden]{display:none!important}
+.stools select{flex:0 1 auto;width:auto;min-width:130px}
+.stools small{margin-left:auto}
+tr[hidden],.list>[hidden]{display:none!important}
