@@ -10,15 +10,16 @@ const SW = require('./sendwindow');
 //    addresses are never used.
 //  - Addresses are read (and decrypted, when the data-protection key is on) only at the moment of sending.
 //    The send log keeps the employee id and the result, never the address.
-//  - Every email has a "stop these emails" link, and people who stopped them are skipped.
+//  - No opt-out (Eddie, Dec 14 2026): these are work emails sent from the bank's own mailbox by bank-owned
+//    software to bank email, so employees can't turn them off. Old opt-outs were cleared (db/migrate.js).
+//    Texts are different: they stay opt-out-able (TCPA, carrier rules; src/sms.js).
 //  - Keys live only in the Render environment. They are never shown, logged or sent to the browser.
 //
 // Services (MAIL_PROVIDER):
 //  - graph:    Microsoft 365 through Microsoft Graph. Needs GRAPH_TENANT_ID, GRAPH_CLIENT_ID, GRAPH_CLIENT_SECRET.
 //              The app registration should be limited to the culture@ mailbox (RBAC for Applications).
 //              Copies land in the mailbox's Sent Items, so the bank's mail retention keeps them.
-//  - postmark: Postmark. Needs POSTMARK_SERVER_TOKEN (and POSTMARK_STREAM, default "broadcast").
-const crypto = require('crypto');
+//  - postmark: Postmark. Needs POSTMARK_SERVER_TOKEN (and POSTMARK_STREAM, default "outbound", the transactional stream).
 const { q, one, many } = require('./db');
 
 // Contact details may be encrypted (data-protection change). Work either way.
@@ -33,7 +34,7 @@ const LIMITS = { subject: 150, body: 20000, testsPerHour: 10 };
 
 function config() {
   const provider = PROVIDERS[env('MAIL_PROVIDER').toLowerCase()] ? env('MAIL_PROVIDER').toLowerCase() : null;
-  // PUBLIC_BASE_URL is needed for the stop-these-emails link, so no email goes out without one.
+  // PUBLIC_BASE_URL is needed for the button that opens the app, so no email goes out without one.
   const missing = provider ? [...PROVIDERS[provider].needs, 'PUBLIC_BASE_URL'].filter(k => !env(k)) : [];
   const from = env('MAIL_FROM') || 'culture@cnbtx.com';
   const fromName = env('MAIL_FROM_NAME') || 'CNB Culture Committee';
@@ -85,20 +86,19 @@ async function resolveAudience(audience, opts = {}) {
   const a = cleanAudience(audience);
   let { where, params } = audienceSql(a);
   if (opts.attachment === 'team') where += ' AND ' + GROUPS.supervisors;
-  const rows = await many(`SELECT e.id, e.first_name, e.work_email, e.email_optout_at FROM employees e WHERE ${where} ORDER BY e.id`, params);
+  const rows = await many(`SELECT e.id, e.first_name, e.work_email FROM employees e WHERE ${where} ORDER BY e.id`, params);
   const c = config();
-  const out = { total: rows.length, reach: [], noEmail: 0, otherDomain: 0, optedOut: 0 };
+  const out = { total: rows.length, reach: [], noEmail: 0, otherDomain: 0 };
   for (const r of rows) {
     let addr = null;
     try { addr = pii.decrypt(r.work_email); } catch { addr = null; }
     if (!addr) out.noEmail++;
     else if (!allowed(addr, c.domains)) out.otherDomain++;
-    else if (r.email_optout_at) out.optedOut++;
     else out.reach.push({ id: r.id, first_name: r.first_name });
   }
   return out;
 }
-const counts = r => ({ total: r.total, reach: r.reach.length, noEmail: r.noEmail, otherDomain: r.otherDomain, optedOut: r.optedOut });
+const counts = r => ({ total: r.total, reach: r.reach.length, noEmail: r.noEmail, otherDomain: r.otherDomain });
 
 // ---------- turning the admin's text into an email ----------
 const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -112,17 +112,15 @@ function bodyHtml(text) {
   }).join('');
 }
 const baseUrl = () => (env('PUBLIC_BASE_URL') || '').replace(/\/+$/, '');
-// One email for one person. unsubUrl is personal; firstName fills {first_name}.
-function render({ subject, body, button }, { firstName = 'there', unsubUrl = null } = {}) {
+// One email for one person. firstName fills {first_name}.
+function render({ subject, body, button }, { firstName = 'there' } = {}) {
   const fill = s => String(s || '').replace(/\{first_name\}/g, firstName);
   const text = fill(body);
   const site = baseUrl();
   // No link given: the button opens the app (with the author's button text, if any).
   const label = (button && button.label) || null;
   const btn = button && button.url ? { label: label || 'Open', url: button.url } : (site ? { label: label || 'Open Community Connection', url: site } : null);
-  const footer = unsubUrl
-    ? `You're getting this because you're a CNB employee in Community Connection. <a href="${esc(unsubUrl)}" style="color:#5b6472">Stop these emails</a>.`
-    : `You're getting this because you're a CNB employee in Community Connection.`;
+  const footer = `You're getting this at your CNB work email because you're a CNB employee in Community Connection.`;
   const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(fill(subject))}</title></head>
 <body style="margin:0;padding:0;background:#f3f4f6;font-family:Arial,Helvetica,sans-serif;color:#1f2933">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f3f4f6"><tr><td align="center" style="padding:24px 12px">
@@ -133,21 +131,9 @@ ${btn ? `<p style="margin:8px 0 0"><a href="${esc(btn.url)}" style="display:inli
 </td></tr>
 <tr><td style="padding:16px 24px;background:#f9fafb;color:#5b6472;font-size:12px;line-height:1.5">${footer}<br>Community National Bank · Midland, Texas</td></tr>
 </table></td></tr></table></body></html>`;
-  const plain = `${text}\n\n${btn ? `${btn.label}: ${btn.url}\n\n` : ''}--\nYou're getting this because you're a CNB employee in Community Connection.${unsubUrl ? `\nStop these emails: ${unsubUrl}` : ''}\n`;
+  const plain = `${text}\n\n${btn ? `${btn.label}: ${btn.url}\n\n` : ''}--\nYou're getting this at your CNB work email because you're a CNB employee in Community Connection.\n`;
   return { subject: fill(subject), html, text: plain };
 }
-
-// ---------- stop-these-emails links ----------
-// Each person has a random token; the link carries it. Opening the link shows a button (so email security
-// scanners that open links don't unsubscribe anyone); pressing the button records the opt-out.
-async function unsubToken(employeeId) {
-  const r = await one(`SELECT email_token FROM employees WHERE id=$1`, [employeeId]);
-  if (r && r.email_token) return r.email_token;
-  const t = crypto.randomBytes(24).toString('base64url');
-  await q(`UPDATE employees SET email_token=$2 WHERE id=$1 AND email_token IS NULL`, [employeeId, t]);
-  return (await one(`SELECT email_token FROM employees WHERE id=$1`, [employeeId])).email_token;
-}
-const unsubUrl = token => (baseUrl() ? `${baseUrl()}/email/stop?t=${encodeURIComponent(token)}` : null);
 
 // ---------- the sending services ----------
 let fetchImpl = (...a) => fetch(...a);
@@ -185,9 +171,8 @@ async function deliver(to, msg) {
     const r = await fetchImpl('https://api.postmarkapp.com/email', {
       method: 'POST', headers: { accept: 'application/json', 'content-type': 'application/json', 'X-Postmark-Server-Token': env('POSTMARK_SERVER_TOKEN') },
       body: JSON.stringify({ From: `${c.fromName} <${c.from}>`, To: to, Subject: msg.subject, HtmlBody: msg.html, TextBody: msg.text,
-        MessageStream: env('POSTMARK_STREAM') || 'broadcast', TrackOpens: false, TrackLinks: 'None',
-        ...(msg.attachments && msg.attachments.length ? { Attachments: msg.attachments.map(a => ({ Name: a.name, Content: a.data.toString('base64'), ContentType: a.type })) } : {}),
-        Headers: msg.unsubUrl ? [{ Name: 'List-Unsubscribe', Value: `<${msg.unsubUrl}>` }] : [] })
+        MessageStream: env('POSTMARK_STREAM') || 'outbound', TrackOpens: false, TrackLinks: 'None',
+        ...(msg.attachments && msg.attachments.length ? { Attachments: msg.attachments.map(a => ({ Name: a.name, Content: a.data.toString('base64'), ContentType: a.type })) } : {}) })
     });
     const d = await r.json().catch(() => ({}));
     if (r.ok && d.ErrorCode === 0) return { id: d.MessageID || null };
@@ -235,7 +220,7 @@ async function work() {
       // Emails go out 8 AM to 5 PM Central on business days only; the rest wait (src/sendwindow.js).
       await SW.loadExtra();
       if (!SW.isOpen()) break;
-      const row = await one(`SELECT r.id, r.message_id, r.employee_id, m.subject, m.body, m.button_label, m.button_url, m.attachment, m.attach_period, e.first_name, e.work_email, e.email_optout_at
+      const row = await one(`SELECT r.id, r.message_id, r.employee_id, m.subject, m.body, m.button_label, m.button_url, m.attachment, m.attach_period, e.first_name, e.work_email
           FROM email_recipients r JOIN email_messages m ON m.id=r.message_id JOIN employees e ON e.id=r.employee_id
          WHERE r.status='pending' AND m.status='sending' ORDER BY r.id LIMIT 1`);
       if (!row) {
@@ -245,15 +230,12 @@ async function work() {
       }
       let status = 'sent'; let error = null; let pid = null;
       let addr = null; try { addr = pii.decrypt(row.work_email); } catch { addr = null; }
-      if (row.email_optout_at) status = 'skipped';
-      else if (!addr || !allowed(addr, c.domains)) { status = 'skipped'; error = 'No CNB work email'; }
+      if (!addr || !allowed(addr, c.domains)) { status = 'skipped'; error = 'No CNB work email'; }
       else {
         try {
-          const token = await unsubToken(row.employee_id);
-          const url = unsubUrl(token);
-          const msg = render({ subject: row.subject, body: row.body, button: { label: row.button_label, url: row.button_url } }, { firstName: row.first_name, unsubUrl: url });
+          const msg = render({ subject: row.subject, body: row.body, button: { label: row.button_label, url: row.button_url } }, { firstName: row.first_name });
           const attachments = await attachmentFor(row.attachment, row.attach_period, row.employee_id);
-          pid = (await deliver(addr, { ...msg, unsubUrl: url, attachments })).id;
+          pid = (await deliver(addr, { ...msg, attachments })).id;
         } catch (e) { status = 'failed'; error = String(e.message || e).slice(0, 300); }
       }
       addr = null;
@@ -268,5 +250,5 @@ const kick = () => { setImmediate(() => work().catch(() => {})); };
 
 module.exports = {
   PROVIDERS, LIMITS, GROUPS, config, publicConfig, allowed, cleanAudience, resolveAudience, counts,
-  render, bodyHtml, unsubToken, unsubUrl, deliver, work, kick, ATTACHMENTS, attachmentFor, _setFetch, _isRunning: () => running
+  render, bodyHtml, deliver, work, kick, ATTACHMENTS, attachmentFor, _setFetch, _isRunning: () => running
 };

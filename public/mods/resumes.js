@@ -50,7 +50,7 @@
           <td><b>${esc(p.first_name + ' ' + p.last_name)}</b>${p.title ? `<br><small class="muted">${esc(p.title)}</small>` : ''}</td>
           <td><small>${esc([p.department, p.branch].filter(Boolean).join(' · ') || p.market)}</small></td>
           <td style="text-align:right">${n1(p.year_hours)}</td><td style="text-align:right"><b>${n1(p.hours)}</b></td>
-          <td>${p.has_work_email ? (p.email_off ? '<small class="muted">Turned off</small>' : '<span class="pill ok">Yes</span>') : '<small class="muted">None</small>'}</td>
+          <td>${p.has_work_email ? '<span class="pill ok">Yes</span>' : '<small class="muted">None</small>'}</td>
           <td style="white-space:nowrap"><a class="btn sm ghost" href="/api/admin/resumes/${p.id}/pdf" target="_blank" rel="noopener">Open</a> <button class="btn sm ghost" type="button" data-one="${p.id}">Download</button></td></tr>`).join('') || '<tr><td colspan="7" class="muted">No one matches.</td></tr>'}
         </tbody></table></div>
         <div class="rsbulk"><b>${st.sel.size ? `${st.sel.size} selected` : `${list.length} shown`}</b>
