@@ -32,6 +32,9 @@ const oneOf = (v, name, list) => { if (!list.includes(v)) throw new Bad(`${name}
 const TZ = process.env.APP_TZ || 'America/Chicago';
 const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
 
+// The earliest date someone can self-log hours: one year before today.
+const yearAgo = () => { const d = new Date(today() + 'T12:00:00Z'); d.setUTCFullYear(d.getUTCFullYear() - 1); return d.toISOString().slice(0, 10); };
+
 // CSV helpers (RFC 4180-ish)
 function parseCsv(text) {
   const rows = []; let row = []; let f = ''; let i = 0; let inQ = false;
@@ -57,4 +60,4 @@ const csvCell = v => {
 };
 const toCsv = (headers, rows) => [headers.map(csvCell).join(','), ...rows.map(r => r.map(csvCell).join(','))].join('\r\n') + '\r\n';
 
-module.exports = { Bad, str, int, bool, isoDate, hhmm, oneOf, today, parseCsv, toCsv, TZ };
+module.exports = { Bad, str, int, bool, isoDate, hhmm, oneOf, today, yearAgo, parseCsv, toCsv, TZ };

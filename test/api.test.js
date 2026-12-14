@@ -14,6 +14,7 @@ const { pool, one, q } = require('../src/db');
 const { migrate } = require('../db/migrate');
 const { hashPassword } = require('../src/auth');
 const { createApp } = require('../src/server');
+const { passTwoStep } = require('./_two-step');
 const { today } = require('../src/util');
 
 let base, server;
@@ -35,7 +36,7 @@ class Client {
   }
   get(p, o) { return this.req('GET', p, null, o); }
   post(p, b, o) { return this.req('POST', p, b || {}, o); }
-  async login(u, pw = PW) { const r = await this.post('/api/login', { username: u, password: pw }); assert.equal(r.status, 200, JSON.stringify(r.data)); return this; }
+  async login(u, pw = PW) { const r = await this.post('/api/login', { username: u, password: pw }); assert.equal(r.status, 200, JSON.stringify(r.data)); await passTwoStep(this, u, r.data, { one, q }); return this; }
 }
 
 let M, ids = {};
@@ -129,23 +130,23 @@ test('Administrator creates an opportunity; sign-up respects capacity', async ()
 
 test('self-logged hours go to approvals; you cannot approve your own', async () => {
   const e = await new Client().login('eli.emp');
-  assert.equal((await e.post('/api/hours', { date: addDays(1), hours: 2, org_name: 'X', details: 'Y' })).status, 400, 'no future dates');
-  const h = await e.post('/api/hours', { date: addDays(-2), hours: 2, org_name: 'Habitat', details: 'Framing' });
+  assert.equal((await e.post('/api/hours', { no_photo_reason: 'Phone battery died at the event', date: addDays(1), hours: 2, org_name: 'X', details: 'Y' })).status, 400, 'no future dates');
+  const h = await e.post('/api/hours', { no_photo_reason: 'Phone battery died at the event', date: addDays(-2), hours: 2, org_name: 'Habitat', details: 'Framing' });
   assert.equal(h.status, 200);
   const a = await new Client().login('ana.admin');
   const ap = await a.get('/api/admin/approvals');
   assert.ok(ap.data.rows.some(x => x.id === h.data.id));
   assert.equal((await a.post(`/api/admin/hours/${h.data.id}/decide`, { decision: 'approved' })).status, 200);
   assert.equal((await a.post(`/api/admin/hours/${h.data.id}/decide`, { decision: 'approved' })).status, 409, 'already decided');
-  const mine = await a.post('/api/hours', { date: addDays(-1), hours: 1, org_name: 'Z', details: 'Z' });
+  const mine = await a.post('/api/hours', { no_photo_reason: 'Phone battery died at the event', date: addDays(-1), hours: 1, org_name: 'Z', details: 'Z' });
   assert.equal((await a.post(`/api/admin/hours/${mine.data.id}/decide`, { decision: 'approved' })).status, 403);
 });
 
 test('Market admin is limited to the market on their profile', async () => {
   const lbk = await new Client().login('leo.lbk');
-  const ph = await lbk.post('/api/hours', { date: addDays(-1), hours: 1, org_name: 'Food Bank', details: 'Sort' });
+  const ph = await lbk.post('/api/hours', { no_photo_reason: 'Phone battery died at the event', date: addDays(-1), hours: 1, org_name: 'Food Bank', details: 'Sort' });
   const pb = await new Client().login('eva.emp');
-  const pbh = await pb.post('/api/hours', { date: addDays(-1), hours: 1, org_name: 'Food Bank', details: 'Sort' });
+  const pbh = await pb.post('/api/hours', { no_photo_reason: 'Phone battery died at the event', date: addDays(-1), hours: 1, org_name: 'Food Bank', details: 'Sort' });
   const m = await new Client().login('lu.mkta');
   const ap = await m.get('/api/admin/approvals');
   assert.ok(ap.data.rows.some(x => x.id === ph.data.id), 'sees Lubbock');
@@ -221,7 +222,9 @@ test('kiosk: committee opens it, people check in and out, hours are logged', asy
   assert.deepEqual(h, { status: 'approved', guests: 1, source: 'kiosk' });
   const gh = await one('SELECT host_ids, minutes FROM guest_hours WHERE import_key IS NULL');
   assert.deepEqual(gh.host_ids, [ids.emp2], 'kiosk guests count as friends and family for their host');
-  assert.equal((await kc.req('POST', '/api/kiosk/close', {}, H)).status, 200);
+  assert.equal((await kc.req('POST', '/api/kiosk/close', {}, H)).status, 403, 'closing needs the coordinator PIN');
+  assert.equal((await kc.req('POST', '/api/kiosk/pin', { pin: '2468' }, H)).status, 200);
+  assert.equal((await kc.req('POST', '/api/kiosk/close', {}, { headers: { 'x-kiosk': k.data.token, 'x-kiosk-pin': '2468' } })).status, 200);
   assert.equal((await kc.get('/api/kiosk/state', H)).status, 401, 'closed kiosk stops working');
   // Employees cannot open kiosks
   const e = await new Client().login('eli.emp');
@@ -398,7 +401,7 @@ test('CRA questions on events and logged hours feed the CRA export', async () =>
   assert.deepEqual(await row(one1.data.id), { cra: false, cra_lmi: true, cra_finance: false });
   assert.deepEqual(await row(soc.data.id), { cra: false, cra_lmi: false, cra_finance: false }, 'off-the-clock events never count');
   const e = await new Client().login('eva.emp');
-  const h = await e.post('/api/hours', { date: addDays(-3), hours: 2, org_name: 'Casa de Amigos', details: 'Taught budgeting', cra_lmi: true, cra_finance: true });
+  const h = await e.post('/api/hours', { no_photo_reason: 'Phone battery died at the event', date: addDays(-3), hours: 2, org_name: 'Casa de Amigos', details: 'Taught budgeting', cra_lmi: true, cra_finance: true });
   assert.equal((await a.post(`/api/admin/hours/${h.data.id}/decide`, { decision: 'approved' })).status, 200);
   const c = await new Client().login('cy.comp');
   const csv = await c.get(`/api/admin/reports/hours?year=${today().slice(0, 4)}&cra=1&format=csv`);
@@ -476,17 +479,68 @@ test('report builder: groups, filters, top N, who has not volunteered, CSV, save
   assert.equal((await e.get('/api/admin/reports/custom')).status, 403);
 });
 
+test('self-logged hours must be from the last 12 months', async () => {
+  const e = await new Client().login('eli.emp');
+  assert.equal((await e.post('/api/hours', { no_photo_reason: 'Phone battery died at the event', date: '1900-01-01', hours: 1, org_name: 'X', details: 'Y' })).status, 400);
+  assert.equal((await e.post('/api/hours', { no_photo_reason: 'Phone battery died at the event', date: addDays(-400), hours: 1, org_name: 'X', details: 'Y' })).status, 400);
+  assert.equal((await e.post('/api/hours', { no_photo_reason: 'Phone battery died at the event', date: addDays(-300), hours: 1, org_name: 'X', details: 'Y' })).status, 200);
+});
+
+test('game library: weekly featured game, scores, top board, admin pin', async () => {
+  const G = require('../src/games');
+  assert.match(G.isoWeek('2026-12-08'), /^2026-W50$/);
+  assert.equal(G.isoWeek('2027-01-01'), '2026-W53');
+  // Rotation moves every week and covers the whole library.
+  const seen = new Set(Array.from({ length: G.SOLO.length }, (_, i) => G.featuredFor(`2027-W${String(i + 1).padStart(2, '0')}`, 'auto')));
+  assert.equal(seen.size, G.SOLO.length);
+  const e = await new Client().login('eli.emp');
+  let r = await e.get('/api/games');
+  assert.equal(r.status, 200);
+  assert.ok(G.SOLO.some(g => g.key === r.data.featured));
+  assert.notEqual(r.data.next, r.data.featured);
+  const f = r.data.featured;
+  assert.equal((await e.post(`/api/games/${f}/play`, { score: 60 })).data.best, 60);
+  assert.equal((await e.post(`/api/games/${f}/play`, { score: 40 })).data.best, 60, 'keeps the best');
+  assert.equal((await e.post(`/api/games/${f}/play`, { score: 101 })).status, 400);
+  assert.equal((await e.post(`/api/games/${f}/play`, { score: 'abc' })).status, 400);
+  assert.equal((await e.post('/api/games/nope/play', { score: 1 })).status, 400);
+  r = await e.get('/api/games');
+  assert.equal(r.data.mine[f].best, 60);
+  assert.ok(r.data.board.some(b => b.me && b.score === 60));
+  // Admin pins a game; employees can't.
+  assert.equal((await e.req('PUT', '/api/admin/settings', { impact_rate: 30, featured_game: 'match' })).status, 403);
+  const a = await new Client().login('ana.admin');
+  const s = (await a.get('/api/admin/settings')).data;
+  assert.equal((await a.req('PUT', '/api/admin/settings', { impact_rate: s.impact_rate, helpdesk_email: s.helpdesk_email, featured_game: 'nope' })).status, 400);
+  assert.equal((await a.req('PUT', '/api/admin/settings', { impact_rate: s.impact_rate, helpdesk_email: s.helpdesk_email, featured_game: 'match' })).status, 200);
+  assert.equal((await e.get('/api/games')).data.featured, 'match');
+  await a.req('PUT', '/api/admin/settings', { impact_rate: s.impact_rate, helpdesk_email: s.helpdesk_email, featured_game: 'auto' });
+});
+
+test('preview fits phones and opens regular employees on the employee side', async () => {
+  const e = await new Client().login('eli.emp');
+  const r = await e.get('/preview?view=games');
+  assert.equal(r.status, 200);
+  assert.match(r.data, /^<!doctype html>/);
+  assert.match(r.data, /name="viewport"/);
+  assert.match(r.data, /pv-emp/);
+  const a = await new Client().login('ana.admin');
+  assert.doesNotMatch((await a.get('/preview')).data, /classList\.add\('pv-emp'\)/);
+});
+
 test('app usage: visits and time on screen are recorded and reported', async () => {
   const e = await new Client().login('eli.emp');
   assert.equal((await e.post('/api/track', { views: [{ id: 'visit-0001', page: 'Games', seconds: 0 }] })).status, 200);
   await e.post('/api/track', { views: [{ id: 'visit-0001', page: 'Games', seconds: 95 }] });
   await e.post('/api/track', { views: [{ id: 'visit-0001', page: 'Games', seconds: 20 }] }); // a late, shorter update never lowers the time
   await e.post('/api/track', { views: [{ id: 'visit-0002', page: 'Training', seconds: 99999 }, { id: 'bad', page: 'x' }, { id: 'visit-0003', page: '<script>' }] });
+  // Beacons sent as a page closes have no CSRF header and still count.
+  assert.equal((await e.post('/api/track', { views: [{ id: 'visit-0004', page: 'Volunteer Résumé', seconds: 5 }] }, { csrf: false })).status, 200);
   const e2 = await new Client().login('eva.emp');
   await e2.post('/api/track', { views: [{ id: 'visit-0001', page: 'Games', seconds: 30 }] });
   assert.equal((await new Client().post('/api/track', { views: [] })).status, 401, 'signed-out visits are not recorded');
   const rows = (await q('SELECT page, seconds FROM page_views ORDER BY id')).rows;
-  assert.deepEqual(rows.map(x => [x.page, x.seconds]), [['Games', 95], ['Training', 1800], ['Games', 30]]);
+  assert.deepEqual(rows.map(x => [x.page, x.seconds]), [['Games', 95], ['Training', 1800], ['Volunteer Résumé', 5], ['Games', 30]]);
   const a = await new Client().login('ana.admin');
   const r = await a.get('/api/admin/reports/usage');
   assert.equal(r.status, 200, JSON.stringify(r.data));
@@ -502,4 +556,7 @@ test('app usage: visits and time on screen are recorded and reported', async () 
   assert.equal(lr.status, 200);
   assert.equal(lr.data.total.visits, 0, 'Permian Basin visits are not shown to a Lubbock market admin');
   assert.equal((await e.get('/api/admin/reports/usage')).status, 403);
+  // The full preview loads the tracker; survey paths are skipped by the tracker itself.
+  assert.match((await e.get('/preview')).data, /src="\/track\.js"/);
+  assert.ok(require('fs').readFileSync(require('path').join(__dirname, '..', 'public', 'track.js'), 'utf8').includes('(hub\\/)?s'));
 });

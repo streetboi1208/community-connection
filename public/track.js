@@ -14,8 +14,10 @@
     } catch (e) { /* tracking never interrupts the app */ }
   }
   function end(leaving) { if (cur) { send({ id: cur.id, page: cur.page, seconds: secs() }, leaving); cur = null; } }
+  // Survey pages are never tracked, so anonymous surveys stay anonymous.
+  const off = () => /^\/(hub\/)?s(\/|$)/.test(location.pathname);
   window.ccTrack = function (page) {
-    if (!page || (cur && cur.page === page)) return;
+    if (!page || off() || (cur && cur.page === page)) return;
     end();
     cur = { id: newId(), page: String(page).slice(0, 60), acc: 0, since: document.hidden ? 0 : Date.now() };
     send({ id: cur.id, page: cur.page, seconds: 0 });

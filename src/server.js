@@ -27,6 +27,12 @@ function createApp() {
     strictTransportSecurity: process.env.NODE_ENV === 'production' ? { maxAge: 31536000, includeSubDomains: true } : false
   }));
 
+  // Team Hub CSV imports and admin data imports (spreadsheets, resized photos) can be larger than other requests.
+  app.use('/api/admin/import', express.json({ limit: '12mb' }));
+  app.use('/api/admin/content/import', express.json({ limit: '12mb' }));
+  app.use('/api/hub', express.json({ limit: '8mb' }));
+  // Logged hours carry up to 4 resized proof photos.
+  app.use('/api/hours', express.json({ limit: '8mb' }));
   app.use('/api', express.json({ limit: '3mb' }));
 
   // CSRF defense: every state-changing API call must carry this header, which
@@ -44,16 +50,44 @@ function createApp() {
   const loginLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: Number(process.env.LOGIN_RATE_LIMIT || 30), standardHeaders: 'draft-7', legacyHeaders: false,
     message: { error: 'Too many sign-in attempts from this device. Try again in 15 minutes.' } });
   app.use('/api/login', loginLimiter);
+  app.use(['/api/mfa/verify', '/api/mfa/enable'], loginLimiter);
   app.use('/api', rateLimit({ windowMs: 60 * 1000, limit: 600, standardHeaders: 'draft-7', legacyHeaders: false }));
 
+  // "Stop these emails" link: no sign-in, the link carries a personal token.
+  app.use('/email', require('./routes/email').pub);
   app.get('/healthz', (req, res) => res.json({ ok: true }));
+  // Twilio webhooks (inbound STOP/START/HELP and delivery receipts). Signed by Twilio, so no session or CSRF header.
+  require('./sms').mountWebhooks(app, express);
   app.use('/api/kiosk', require('./routes/kiosk'));
+  // Office TV slideshow: a paired TV has its own device cookie, no employee session (src/routes/tv.js).
+  app.use('/api/tv', require('./routes/tv').tv);
   app.use('/api', loadUser);
+  app.use('/api', require('./viewas').guard);
+  // Terms and disclosures must be accepted before anything else works (src/terms.js).
+  app.use('/api', require('./terms').gate);
+  app.use('/api/mfa', require('./routes/mfa'));
+  app.use('/api/hub', require('./routes/hub'));
+  app.use('/api/admin/import', require('./routes/imports'));
+  app.use('/api/admin/content', require('./routes/content'));
+  app.use('/api/admin/601', require('./routes/the601'));
+  const assistant = require('./routes/assistant');
+  app.use('/api/admin/assistant', assistant.adm);
+  app.use('/api/admin/org', require('./routes/org'));
+  app.use('/api/assistant', assistant.emp);
+  const email = require('./routes/email');
+  app.use('/api/admin/email', email.adm);
+  app.use('/api/email-prefs', email.emp);
+  app.use('/api/committee', require('./routes/committee'));
+  app.use('/api/dashboard', require('./routes/tv').dash);
+  // Feature modules (tickets, raffles, rewards store...): one file each in src/modules.
+  require('./modules').mount(app);
   app.use('/api/admin', require('./routes/admin'));
   app.use('/api', require('./routes/employee'));
   app.use('/api', (req, res) => res.status(404).json({ error: 'Not found.' }));
 
+  require('./modules').serveClient(app);
   require('./preview')(app);
+  require('./hub/pages')(app);
 
   app.use(express.static(path.join(__dirname, '..', 'public'), { extensions: ['html'], maxAge: process.env.NODE_ENV === 'production' ? '1h' : 0 }));
   app.get(/^\/(?!api\/).*/, (req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'index.html')));
@@ -61,17 +95,24 @@ function createApp() {
   // Errors: show friendly messages for validation errors, hide internals otherwise.
   // eslint-disable-next-line no-unused-vars
   app.use((err, req, res, next) => {
-    if (err.status && err.status < 500) return res.status(err.status).json({ error: err.message });
+    if (err.status && err.status < 500) return res.status(err.status).json({ error: err.message, ...(err.extra || {}) });
     if (err.type === 'entity.parse.failed') return res.status(400).json({ error: 'Bad request.' });
     console.error(err);
     res.status(500).json({ error: 'Something went wrong. Please try again.' });
   });
+  // Finish any email that was mid-send when the server restarted.
+  if (process.env.NODE_ENV !== 'test') setTimeout(() => require('./mail').kick(), 5000).unref();
   return app;
 }
 
 if (require.main === module) {
   const port = Number(process.env.PORT || 3000);
   createApp().listen(port, () => console.log(`Community Connection listening on :${port}`));
+  const sms = require('./sms');
+  sms.startWorker(); // releases texts held for quiet hours and sends day-before shift reminders
+  console.log(`Text messages: ${sms.mode()}`);
+  require('./push').startWorker(); // shift reminders and scheduled app notifications
+  require('./modules').startWorker(); // feature modules: ticket releases, raffle and store notices
 }
 
 module.exports = { createApp };

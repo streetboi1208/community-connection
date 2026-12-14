@@ -5,6 +5,9 @@ const A = require('../auth');
 const { Bad, str, int, bool, isoDate, hhmm, oneOf, today, parseCsv, toCsv } = require('../util');
 
 const { promoteWaitlist, SPOTS } = require('../waitlist');
+const pii = require('../pii');
+const security = require('../security');
+const U = require('../usernames');
 const r = express.Router();
 
 // Every admin route needs a signed-in user with at least one role.
@@ -119,6 +122,8 @@ async function saveOpp(req, id) {
           [oppId, s.date, s.start, s.end, s.capacity, s.label]);
       }
     }
+    // Feature modules save their own parts of the form (repeats...) in the same transaction.
+    for (const m of require('../modules').mods) if (m.afterOppSave) await m.afterOppSave(c, oppId, b, req.user, { isNew: !id });
     await audit(req.user.id, id ? 'opp.update' : 'opp.create', `opp:${oppId}`, { title, status }, c);
     return oppId;
   });
@@ -139,11 +144,12 @@ r.get('/opps/:id/roster', A.requirePerm('rosters.view', 'kiosk.run'), async (req
        LEFT JOIN branches b ON b.id=e.branch_id
       WHERE s.opp_id=$1 ORDER BY s.date, s.start_time, e.last_name`, [id]);
   if (req.query.format === 'csv') {
+    await security.exported(req, `event roster ${id}`, rows.filter(x => x.employee_id).length);
     res.type('text/csv').attachment(`roster-${id}.csv`);
     // One row per person; guests follow their host, marked as guests.
-    return res.send(toCsv(['Date', 'Start', 'End', 'Shift', 'First', 'Last', 'Branch', 'Shirt', 'Guest of'],
-      rows.filter(x => x.employee_id).flatMap(x => [[x.date, x.start, x.end, x.label, x.first_name, x.last_name, x.branch, x.shirt_size, ''],
-        ...x.guests.map(g => { const [f, ...l] = g.name.split(' '); return [x.date, x.start, x.end, x.label, f, l.join(' '), '', g.size || '', `${x.first_name} ${x.last_name}`]; })])));
+    return res.send(toCsv(['Date', 'Start', 'End', 'Shift', 'First', 'Last', 'Branch', 'Shirt', 'Guest of', 'Age group'],
+      rows.filter(x => x.employee_id).flatMap(x => [[x.date, x.start, x.end, x.label, x.first_name, x.last_name, x.branch, x.shirt_size, '', ''],
+        ...x.guests.map(g => { const [f, ...l] = g.name.split(' '); return [x.date, x.start, x.end, x.label, f, l.join(' '), '', g.size || '', `${x.first_name} ${x.last_name}`, g.age ? g.age + (g.free ? ' (free)' : '') : '']; })])));
   }
   const waiting = await many(
     `SELECT w.shift_id, e.first_name, e.last_name, jsonb_array_length(w.guests) AS guests, w.created_at FROM waitlist w JOIN shifts s ON s.id=w.shift_id JOIN employees e ON e.id=w.employee_id
@@ -155,11 +161,19 @@ r.get('/opps/:id/roster', A.requirePerm('rosters.view', 'kiosk.run'), async (req
 r.get('/approvals', A.requirePerm('hours.approve'), async (req, res) => {
   const m = A.marketScope(req.user);
   const rows = await many(
-    `SELECT h.id, h.date, h.minutes, h.otype, h.org_name, h.details, h.created_at, h.cra_lmi, h.cra_finance, e.id AS employee_id, e.first_name, e.last_name,
-            mk.name AS market, b.name AS branch
+    `SELECT h.id, h.date, h.minutes, h.otype, h.org_name, h.details, h.created_at, h.cra_lmi, h.cra_finance, h.no_photo_reason, h.source, e.id AS employee_id, e.first_name, e.last_name,
+            mk.name AS market, b.name AS branch,
+            COALESCE((SELECT array_agg(hp.id ORDER BY hp.id) FROM hours_photos hp WHERE hp.hours_id=h.id), '{}') AS photos
        FROM hours h JOIN employees e ON e.id=h.employee_id JOIN markets mk ON mk.id=e.market_id LEFT JOIN branches b ON b.id=e.branch_id
       WHERE h.status='pending' AND ($1::int IS NULL OR e.market_id=$1) ORDER BY h.created_at`, [m]);
-  res.json({ rows });
+  // Board service hours members logged against an approved seat (no photo needed).
+  const board = await many(
+    `SELECT bh.id, bh.date, bh.minutes, bh.details, bh.created_at, bs.org_name, bs.title, e.id AS employee_id, e.first_name, e.last_name,
+            mk.name AS market, b.name AS branch
+       FROM board_hours bh JOIN board_seats bs ON bs.id=bh.board_seat_id JOIN employees e ON e.id=bh.employee_id
+       JOIN markets mk ON mk.id=e.market_id LEFT JOIN branches b ON b.id=e.branch_id
+      WHERE bh.status='pending' AND ($1::int IS NULL OR e.market_id=$1) ORDER BY bh.created_at`, [m]);
+  res.json({ rows, board });
 });
 
 r.post('/hours/:id/decide', A.requirePerm('hours.approve'), async (req, res) => {
@@ -174,6 +188,65 @@ r.post('/hours/:id/decide', A.requirePerm('hours.approve'), async (req, res) => 
   await q('UPDATE hours SET status=$2, decided_by=$3, decided_at=now(), decision_note=$4 WHERE id=$1', [id, decision, req.user.id, note]);
   await audit(req.user.id, `hours.${decision}`, `hours:${id}`, { note });
   res.json({ ok: true });
+});
+
+r.post('/board-hours/:id/decide', A.requirePerm('hours.approve'), async (req, res) => {
+  const id = int(req.params.id, 'id', { min: 1 });
+  const decision = oneOf(req.body?.decision, 'Decision', ['approved', 'rejected']);
+  const note = str(req.body?.note, 'Note', { max: 300, required: decision === 'rejected' });
+  const h = await one('SELECT bh.id, bh.status, bh.employee_id, e.market_id FROM board_hours bh JOIN employees e ON e.id=bh.employee_id WHERE bh.id=$1', [id]);
+  if (!h) throw new Bad('Not found.', 404);
+  assertMarket(req.user, h.market_id);
+  if (h.employee_id === req.user.id) throw new Bad("You can't approve your own hours.", 403);
+  if (h.status !== 'pending') throw new Bad('That entry was already decided.', 409);
+  await q('UPDATE board_hours SET status=$2, decided_by=$3, decided_at=now(), decision_note=$4 WHERE id=$1', [id, decision, req.user.id, note]);
+  await audit(req.user.id, `board_hours.${decision}`, `board_hours:${id}`, { note });
+  res.json({ ok: true });
+});
+
+// ---------- shared photos waiting for approval (Marketing and admins) ----------
+r.get('/gallery-submissions', A.requirePerm('photos.manage'), async (req, res) => {
+  const rows = await many(`SELECT s.id, s.album_key, s.event_title, to_char(s.event_date,'YYYY-MM-DD') AS event_date, s.caption, s.submitted_at,
+      e.id AS employee_id, e.first_name, e.last_name, mk.name AS market, b.name AS branch,
+      COALESCE((SELECT array_agg(u.id ORDER BY u.id) FROM gallery_uploads u WHERE u.submission_id=s.id AND NOT u.removed), '{}') AS photos
+    FROM gallery_submissions s JOIN employees e ON e.id=s.employee_id LEFT JOIN markets mk ON mk.id=e.market_id LEFT JOIN branches b ON b.id=e.branch_id
+    WHERE s.status='pending' ORDER BY s.submitted_at`);
+  const albums = (await require('../gallery').albums()).map(a => ({ id: a.id, title: a.title, date: a.date }));
+  const titles = Object.fromEntries(albums.map(a => [a.id, a.title]));
+  res.json({ rows: rows.map(x => ({ ...x, album_title: titles[x.album_key] || null })), albums });
+});
+r.post('/gallery-submissions/:id/decide', A.requirePerm('photos.manage'), async (req, res) => {
+  const id = int(req.params.id, 'id', { min: 1 });
+  const b = req.body || {};
+  const decision = oneOf(b.decision, 'Decision', ['approved', 'rejected']);
+  const note = str(b.note, 'Note', { max: 300, required: decision === 'rejected' });
+  const s = await one('SELECT * FROM gallery_submissions WHERE id=$1', [id]);
+  if (!s) throw new Bad('Not found.', 404);
+  if (s.employee_id === req.user.id) throw new Bad("You can't approve your own photos.", 403);
+  if (s.status !== 'pending') throw new Bad('Those photos were already decided.', 409);
+  const remove = (Array.isArray(b.remove) ? b.remove : []).map(x => int(x, 'Photo', { min: 1 }));
+  let albumKey = s.album_key;
+  if (decision === 'approved') {
+    if (!bool(b.releases)) throw new Bad('Confirm no guests, children or other non-employees appear, or that their photo releases are on file.');
+    if (b.album) { if (!await require('../gallery').albumBase(String(b.album))) throw new Bad('Pick an album from the list.'); albumKey = String(b.album); }
+    const left = (await one('SELECT count(*)::int AS n FROM gallery_uploads WHERE submission_id=$1 AND NOT removed AND NOT (id = ANY($2::int[]))', [id, remove])).n;
+    if (!left) throw new Bad('Keep at least one photo, or decline the upload.');
+  }
+  await tx(async c => {
+    if (remove.length) await c.query('UPDATE gallery_uploads SET removed=true WHERE submission_id=$1 AND id = ANY($2::int[])', [id, remove]);
+    if (decision === 'approved' && !albumKey) {
+      // "Another event": approving starts a new published album for it.
+      const e = (await c.query('SELECT market_id FROM employees WHERE id=$1', [s.employee_id])).rows[0];
+      const a = (await c.query(`INSERT INTO photo_albums (title, event_date, market_id, status, releases_confirmed_by, releases_confirmed_at, created_by)
+        VALUES ($1,$2,$3,'published',$4,now(),$4) RETURNING id`, [s.event_title || 'Shared photos', s.event_date, e ? e.market_id : null, req.user.id])).rows[0];
+      albumKey = 'u-' + a.id;
+      if (s.caption) await c.query(`INSERT INTO gallery_meta (album_key, description, updated_by) VALUES ($1,$2,$3) ON CONFLICT (album_key) DO NOTHING`, [albumKey, s.caption, req.user.id]);
+    }
+    await c.query(`UPDATE gallery_submissions SET status=$2, album_key=$3, decided_by=$4, decided_at=now(), decision_note=$5, releases_confirmed=$6 WHERE id=$1`,
+      [id, decision, albumKey, req.user.id, note, decision === 'approved']);
+  });
+  await audit(req.user.id, `gallery.${decision}`, `gallery_submission:${id}`, { album: albumKey, removed: remove.length, note });
+  res.json({ ok: true, album: albumKey });
 });
 
 // Admin adds hours for someone (approved right away)
@@ -199,16 +272,30 @@ r.post('/hours', A.requirePerm('hours.approve'), async (req, res) => {
 r.get('/people', A.requirePerm('people.view', 'accounts.reset'), async (req, res) => {
   const m = A.marketScope(req.user);
   const s = String(req.query.q || '').trim().toLowerCase().slice(0, 60);
+  // Filters: market, branch, role, status (active | inactive | all), sign-in (yes | no). 50 a page.
+  const mk = m != null ? m : (Number(req.query.market) || null);
+  const br = Number(req.query.branch) || null;
+  const role = /^[a-z]{1,12}$/.test(String(req.query.role || '')) ? String(req.query.role) : '';
+  const status = ['inactive', 'all'].includes(req.query.status) ? req.query.status : 'active';
+  const signin = ['yes', 'no'].includes(req.query.signin) ? req.query.signin : '';
+  const per = 50, page = Math.max(1, Math.min(1000, Number(req.query.page) || 1));
+  const where = `WHERE ($1::int IS NULL OR e.market_id=$1)
+        AND ($2 = '' OR lower(e.first_name||' '||e.last_name) LIKE '%'||$2||'%' OR lower(COALESCE(e.username,'')) LIKE '%'||$2||'%' OR e.emp_no = $2)
+        AND ($3::int IS NULL OR e.branch_id=$3)
+        AND ($4 = '' OR ($4 = 'none' AND cardinality(e.roles) = 0) OR $4 = ANY(e.roles))
+        AND ($5 = 'all' OR ($5 = 'active') = e.active)
+        AND ($6 = '' OR ($6 = 'yes') = (e.username IS NOT NULL))`;
+  const args = [mk, s, br, role, status, signin];
+  const { n } = await one(`SELECT count(*)::int AS n FROM employees e ${where}`, args);
   const rows = await many(
     `SELECT e.id, e.emp_no, e.first_name, e.last_name, e.username, e.roles, e.active, e.officer, e.title,
             mk.name AS market, b.name AS branch, d.name AS department,
-            (SELECT COALESCE(sum(minutes),0)::int FROM hours WHERE employee_id=e.id AND status='approved' AND date >= date_trunc('year', $3::date)) AS ytd_min
+            (SELECT COALESCE(sum(minutes),0)::int FROM hours WHERE employee_id=e.id AND status='approved' AND date >= date_trunc('year', $7::date)) AS ytd_min
        FROM employees e JOIN markets mk ON mk.id=e.market_id LEFT JOIN branches b ON b.id=e.branch_id LEFT JOIN departments d ON d.id=e.department_id
-      WHERE ($1::int IS NULL OR e.market_id=$1)
-        AND ($2 = '' OR lower(e.first_name||' '||e.last_name) LIKE '%'||$2||'%' OR lower(COALESCE(e.username,'')) LIKE '%'||$2||'%' OR e.emp_no = $2)
-      ORDER BY e.active DESC, e.last_name, e.first_name LIMIT 500`, [m, s, today()]);
+      ${where}
+      ORDER BY e.active DESC, e.last_name, e.first_name LIMIT ${per} OFFSET ${(page - 1) * per}`, [...args, today()]);
   if (!A.can(req.user, 'people.view')) rows.forEach(r => { r.ytd_min = null; }); // help desk doesn't need hours
-  res.json({ rows });
+  res.json({ rows, total: n, page, per, marketLocked: m != null });
 });
 
 r.get('/people/:id', A.requirePerm('people.view', 'accounts.reset'), async (req, res) => {
@@ -221,14 +308,43 @@ r.get('/people/:id', A.requirePerm('people.view', 'accounts.reset'), async (req,
   }
   const e = await one(
     `SELECT e.id, e.emp_no, e.first_name, e.last_name, e.username, e.roles, e.active, e.officer, e.title, e.hire_date,
-            e.market_id, e.branch_id, e.department_id, e.manager_name, e.info_confirmed_at, e.shirt_size, e.must_change, e.locked_until,
-            (e.pass_hash IS NOT NULL) AS has_account,
-            CASE WHEN $2 THEN e.phone END AS phone, CASE WHEN $2 THEN e.personal_email END AS personal_email
+            e.market_id, e.branch_id, e.department_id, e.manager_name, e.manager_id, (SELECT mm.first_name || ' ' || mm.last_name FROM employees mm WHERE mm.id=e.manager_id) AS manager_link, e.info_confirmed_at, e.shirt_size, e.must_change, e.locked_until,
+            (e.pass_hash IS NOT NULL) AS has_account, (e.totp_enabled_at IS NOT NULL) AS mfa_enrolled,
+            CASE WHEN $2 THEN e.phone END AS phone, CASE WHEN $2 THEN e.personal_email END AS personal_email,
+            CASE WHEN $2 THEN e.work_email END AS work_email, e.executive, e.officer_title
        FROM employees e WHERE e.id=$1`, [e0.id, req.user.roles.includes('admin')]);
+  e.exec_by_title = A.EXEC_TITLE.test(e.officer_title || '');
+  // Contact details are shown masked. The full value is one logged click away (POST /people/:id/contact).
+  e.phone = pii.maskPhone(pii.decrypt(e.phone));
+  e.personal_email = pii.maskEmail(pii.decrypt(e.personal_email));
+  e.work_email = pii.maskEmail(pii.decrypt(e.work_email));
   const hours = await many(
     `SELECT h.id, h.date, h.minutes, h.status, h.source, COALESCE(o.title, h.org_name) AS what
        FROM hours h LEFT JOIN opportunities o ON o.id=h.opp_id WHERE h.employee_id=$1 ORDER BY h.date DESC LIMIT 100`, [e0.id]);
-  res.json({ person: e, hours });
+  const seats = await many(`SELECT id, org_name, title, is_current, start_date, end_date, status FROM board_seats WHERE employee_id=$1 ORDER BY is_current DESC, start_date DESC`, [e0.id]);
+  res.json({ person: e, hours, seats });
+});
+
+// A coordinator marks someone as a board member by adding the seat for them (approved right away).
+r.post('/people/:id/board-seats', A.requirePerm('hours.approve'), async (req, res) => {
+  const e = await employeeInScope(req.user, int(req.params.id, 'id', { min: 1 }));
+  const b = req.body || {};
+  const org = str(b.org_name, 'Organization', { max: 120 });
+  const title = str(b.title, 'Title', { max: 80 });
+  const start = isoDate(b.start_date, 'Start date');
+  const row = await one(`INSERT INTO board_seats (employee_id, org_name, title, is_current, start_date, description, cra_lmi, cra_finance, status, decided_by, decided_at, added_by)
+    VALUES ($1,$2,$3,true,$4,$5,$6,$7,'approved',$8,now(),$8) RETURNING id`,
+  [e.id, org, title, start, str(b.description, 'Description', { max: 1000, required: false }) || '', bool(b.cra_lmi), bool(b.cra_finance), req.user.id]);
+  await audit(req.user.id, 'board_seat.added_for', `board_seat:${row.id}`, { employee: e.id, org });
+  res.json({ ok: true, id: row.id });
+});
+r.post('/people/:id/board-seats/:sid/end', A.requirePerm('hours.approve'), async (req, res) => {
+  const e = await employeeInScope(req.user, int(req.params.id, 'id', { min: 1 }));
+  const sid = int(req.params.sid, 'seat', { min: 1 });
+  const u = await q(`UPDATE board_seats SET is_current=false, end_date=GREATEST(start_date, CURRENT_DATE), updated_at=now() WHERE id=$1 AND employee_id=$2 AND is_current`, [sid, e.id]);
+  if (!u.rowCount) throw new Bad('Not found.', 404);
+  await audit(req.user.id, 'board_seat.ended', `board_seat:${sid}`, { employee: e.id });
+  res.json({ ok: true });
 });
 
 r.patch('/people/:id', A.requirePerm('people.edit'), async (req, res) => {
@@ -241,6 +357,19 @@ r.patch('/people/:id', A.requirePerm('people.edit'), async (req, res) => {
   if (b.title !== undefined) set.title = str(b.title, 'Title', { max: 80, required: false });
   if (b.manager_name !== undefined) set.manager_name = str(b.manager_name, 'Manager', { max: 120, required: false }) || null;
   if (b.officer !== undefined) set.officer = bool(b.officer);
+  if (b.manager_id !== undefined) {
+    const mid = b.manager_id ? int(b.manager_id, 'Manager', { min: 1 }) : null;
+    if (mid === e.id) throw new Bad('Someone can\'t be their own manager.');
+    if (mid) {
+      if (!(await one('SELECT 1 FROM employees WHERE id=$1', [mid]))) throw new Bad('Manager not found.');
+      if ((await require('../scope').reportsOf(e.id)).includes(mid)) throw new Bad('That person already reports to this employee.');
+    }
+    set.manager_id = mid;
+  }
+  if (b.executive !== undefined) {
+    if (!isAdmin) throw new Bad('Only Administrators can mark someone as an executive.', 403);
+    set.executive = bool(b.executive);
+  }
   if (b.active !== undefined) set.active = bool(b.active);
   if (b.branch_id !== undefined) set.branch_id = b.branch_id ? int(b.branch_id, 'Branch', { min: 1 }) : null;
   if (b.department_id !== undefined) set.department_id = b.department_id ? int(b.department_id, 'Department', { min: 1 }) : null;
@@ -264,6 +393,28 @@ r.patch('/people/:id', A.requirePerm('people.edit'), async (req, res) => {
   await q(`UPDATE employees SET ${keys.map((k, i) => `${k}=$${i + 2}`).join(', ')}, updated_at=now() WHERE id=$1`, [e.id, ...keys.map(k => set[k])]);
   if (set.active === false) await q('DELETE FROM sessions WHERE employee_id=$1', [e.id]);
   await audit(req.user.id, set.roles ? 'roles.changed' : 'person.updated', `employee:${e.id}`, set);
+  if (set.roles && set.roles.some(x => !e.roles.includes(x))) {
+    await security.raise('role_granted', `${req.user.first_name} ${req.user.last_name} gave ${e.first_name} ${e.last_name} the role(s): ${set.roles.filter(x => !e.roles.includes(x)).join(', ')}.`, { key: `g${e.id}-${Date.now()}` }, { dedupeMinutes: 0 });
+  }
+  res.json({ ok: true });
+});
+
+// Administrators only: show one person's full contact details. Every view is logged.
+r.post('/people/:id/contact', A.requirePerm('contacts.export'), async (req, res) => {
+  const e = await employeeInScope(req.user, int(req.params.id, 'id', { min: 1 }));
+  const c = await one('SELECT work_email, personal_email, phone FROM employees WHERE id=$1', [e.id]);
+  await audit(req.user.id, 'contact.viewed', `employee:${e.id}`);
+  res.json({ work_email: pii.decrypt(c.work_email), personal_email: pii.decrypt(c.personal_email), phone: pii.decrypt(c.phone) });
+});
+
+// Administrators only: clear someone's two-step sign-in (lost phone). They set it up again at next sign-in.
+r.post('/people/:id/mfa-reset', A.requirePerm('security.view'), async (req, res) => {
+  const e = await employeeInScope(req.user, int(req.params.id, 'id', { min: 1 }));
+  if (e.id === req.user.id) throw new Bad('Ask another Administrator to reset your two-step sign-in.', 400);
+  await q(`UPDATE employees SET totp_secret=NULL, totp_pending=NULL, totp_enabled_at=NULL, totp_last_step=NULL, totp_recovery='{}', mfa_failed=0, updated_at=now() WHERE id=$1`, [e.id]);
+  await q('DELETE FROM sessions WHERE employee_id=$1', [e.id]);
+  await audit(req.user.id, 'mfa.reset', `employee:${e.id}`);
+  await security.raise('mfa_reset', `${req.user.first_name} ${req.user.last_name} reset two-step sign-in for ${e.first_name} ${e.last_name}.`, { key: `m${e.id}-${Date.now()}` }, { dedupeMinutes: 0 });
   res.json({ ok: true });
 });
 
@@ -274,20 +425,29 @@ r.post('/people/:id/account', A.requirePerm('people.edit', 'accounts.reset'), as
   // reset can't be used to take over a more powerful account.
   if (e.roles.length && !req.user.roles.includes('admin')) throw new Bad('Only an Administrator can reset the sign-in for someone with an admin role.', 403);
   if (e.id === req.user.id) throw new Bad('Use Change password on your own profile.', 400);
-  const active = await one('SELECT active FROM employees WHERE id=$1', [e.id]);
-  if (!active.active) throw new Bad("That person is marked inactive. An admin must reactivate them first.", 409);
+  const cur = await one('SELECT active, work_email, first_name, last_name, id FROM employees WHERE id=$1', [e.id]);
+  if (!cur.active) throw new Bad("That person is marked inactive. An admin must reactivate them first.", 409);
+  // Username: the one the admin typed, else the one they already have, else from their work email (emontoya@cnbtx.com -> emontoya).
+  const typedName = String(req.body?.username || '').trim().toLowerCase();
   let username = e.username;
-  if (!username) {
-    const base = `${e.first_name}.${e.last_name}`.toLowerCase().normalize('NFD').replace(/[^a-z.]/g, '').slice(0, 40) || `user${e.id}`;
-    username = base;
-    for (let i = 2; await one('SELECT 1 FROM employees WHERE lower(username)=$1', [username]); i++) username = `${base}${i}`;
+  if (typedName) {
+    if (!U.RULE.test(typedName)) throw new Bad(U.RULE_TEXT);
+    if (await U.taken(typedName, e.id)) throw new Bad(`The username ${typedName} is already taken.`, 409);
+    username = typedName;
+  } else if (!username) username = await U.unique(U.suggested(cur), e.id);
+  // Temporary password: the one the admin typed, else a random readable one.
+  const typedPw = String(req.body?.password || '');
+  if (typedPw) {
+    const prob = A.passwordProblem(typedPw, username);
+    if (prob) throw new Bad(`Temporary password: ${prob}`);
   }
-  const temp = A.tempPassword();
-  await q(`UPDATE employees SET username=$2, pass_hash=$3, must_change=true, failed_logins=0, locked_until=NULL, updated_at=now() WHERE id=$1`,
+  const temp = typedPw || A.tempPassword();
+  await q(`UPDATE employees SET username=$2, pass_hash=$3, must_change=true, starter_until=NULL, failed_logins=0, locked_until=NULL, updated_at=now() WHERE id=$1`,
     [e.id, username, A.hashPassword(temp)]);
   await q('DELETE FROM sessions WHERE employee_id=$1', [e.id]);
-  await audit(req.user.id, e.username ? 'account.reset' : 'account.created', `employee:${e.id}`);
-  res.json({ ok: true, username, tempPassword: temp });
+  await audit(req.user.id, e.username ? 'account.reset' : 'account.created', `employee:${e.id}`, { typed_password: !!typedPw, typed_username: !!typedName });
+  // A password the admin typed is never sent back; they already know it.
+  res.json({ ok: true, username, tempPassword: typedPw ? null : temp, typed: !!typedPw });
 });
 
 // ================= Roster import (all employees, for participation %) =================
@@ -357,7 +517,8 @@ function yearRange(req) {
 r.get('/reports/participation', A.requirePerm('reports.hours'), async (req, res) => {
   const [from, to, year] = yearRange(req);
   const by = oneOf(req.query.by || 'market', 'Group by', ['market', 'branch', 'department', 'officer']);
-  const m = A.marketScope(req.user);
+  // Market admins stay in their own market; everyone else may pick one market or see all.
+  const m = A.marketScope(req.user) || (req.query.market ? int(req.query.market, 'Market', { min: 1 }) : null);
   const rate = Number(await setting('impact_rate', 34.99));
   const grp = { market: 'mk.name', branch: "COALESCE(b.name,'(no branch)')", department: "COALESCE(d.name,'(no department)')", officer: "CASE WHEN e.officer THEN 'Officers' ELSE 'Non-officers' END" }[by];
   const rows = await many(
@@ -376,64 +537,49 @@ r.get('/reports/participation', A.requirePerm('reports.hours'), async (req, res)
   tot.participation = tot.employees ? Math.round((tot.volunteers / tot.employees) * 1000) / 10 : 0;
   tot.hours = Math.round(tot.hours * 10) / 10;
   if (req.query.format === 'csv') {
+    await security.exported(req, `participation by ${by} ${year}`, out.length);
     res.type('text/csv').attachment(`participation-${by}-${year}.csv`);
     return res.send(toCsv([by, 'Employees on roster', 'Volunteers', 'Participation %', 'Hours', `Impact $ (community hrs x $${rate})`],
       [...out.map(x => [x.group, x.employees, x.volunteers, x.participation, x.hours, x.impact]), ['Total', tot.employees, tot.volunteers, tot.participation, tot.hours, tot.impact]]));
   }
-  res.json({ year, by, rate, rows: out, total: tot, scope: m ? req.user.market : 'All markets' });
+  const scope = m ? (A.marketScope(req.user) ? req.user.market : ((await one('SELECT name FROM markets WHERE id=$1', [m])) || {}).name || 'That market') : 'All markets';
+  res.json({ year, by, rate, rows: out, total: tot, scope, market: m });
 });
 
-// App usage: which pages people open, how often, and for how long. Dates are Central time.
-r.get('/reports/usage', A.requirePerm('reports.hours'), async (req, res) => {
-  const t = today();
-  const from = req.query.from ? isoDate(req.query.from, 'From') : t.slice(0, 8) + '01';
-  const to = req.query.to ? isoDate(req.query.to, 'To') : t;
-  const by = oneOf(req.query.by || 'market', 'Group by', ['market', 'branch', 'department', 'officer']);
+// Admin home: what is waiting on this person, and this month at a glance. Each count only appears with its permission.
+r.get('/summary', async (req, res) => {
   const m = A.marketScope(req.user);
-  const day = "(v.viewed_at AT TIME ZONE 'America/Chicago')::date";
-  const base = `FROM page_views v JOIN employees e ON e.id=v.employee_id WHERE ${day} BETWEEN $1 AND $2 AND ($3::int IS NULL OR e.market_id=$3)`;
-  const args = [from, to, m];
-  if (req.query.format === 'csv') {
-    if (req.query.kind === 'people') {
-      const rows = await many(
-        `SELECT e.first_name || ' ' || e.last_name AS name, mk.name AS market, b.name AS branch, d.name AS department,
-                count(v.id)::int AS visits, COALESCE(sum(v.seconds),0)::int AS secs, count(DISTINCT v.page)::int AS pages,
-                max(v.viewed_at AT TIME ZONE 'America/Chicago') AS last_visit
-           FROM employees e JOIN markets mk ON mk.id=e.market_id LEFT JOIN branches b ON b.id=e.branch_id
-           LEFT JOIN departments d ON d.id=e.department_id
-           LEFT JOIN page_views v ON v.employee_id=e.id AND ${day} BETWEEN $1 AND $2
-          WHERE e.active AND ($3::int IS NULL OR e.market_id=$3)
-          GROUP BY e.id, mk.name, b.name, d.name ORDER BY visits DESC, name`, args);
-      res.type('text/csv').attachment(`app-usage-people-${from}-to-${to}.csv`);
-      return res.send(toCsv(['Employee', 'Market', 'Branch', 'Department', 'Visits', 'Minutes', 'Different pages', 'Last visit'],
-        rows.map(x => [x.name, x.market, x.branch || '', x.department || '', x.visits, Math.round(x.secs / 6) / 10, x.pages,
-          x.last_visit ? new Date(x.last_visit).toISOString().slice(0, 16).replace('T', ' ') : 'No visits'])));
-    }
-    const rows = await many(`SELECT v.page, count(*)::int AS visits, count(DISTINCT v.employee_id)::int AS people, COALESCE(sum(v.seconds),0)::int AS secs ${base} GROUP BY 1 ORDER BY 2 DESC`, args);
-    res.type('text/csv').attachment(`app-usage-pages-${from}-to-${to}.csv`);
-    return res.send(toCsv(['Page', 'Visits', 'People', 'Average minutes per visit', 'Total hours'],
-      rows.map(x => [x.page, x.visits, x.people, Math.round(x.secs / x.visits / 6) / 10, Math.round(x.secs / 360) / 10])));
+  const out = {};
+  if (A.can(req.user, 'hours.approve')) {
+    out.hours = (await one(`SELECT (SELECT count(*) FROM hours h JOIN employees e ON e.id=h.employee_id WHERE h.status='pending' AND ($1::int IS NULL OR e.market_id=$1))::int
+        + (SELECT count(*) FROM board_hours h JOIN employees e ON e.id=h.employee_id WHERE h.status='pending' AND ($1::int IS NULL OR e.market_id=$1))::int AS n`, [m])).n;
+    out.seats = (await one(`SELECT count(*)::int AS n FROM board_seats bs JOIN employees e ON e.id=bs.employee_id WHERE bs.status='pending' AND ($1::int IS NULL OR e.market_id=$1)`, [m])).n;
   }
-  const sum = await one(`SELECT count(*)::int AS visits, count(DISTINCT v.employee_id)::int AS people, COALESCE(sum(v.seconds),0)::int AS secs ${base}`, args);
-  const roster = (await one('SELECT count(*)::int AS n FROM employees WHERE active AND ($1::int IS NULL OR market_id=$1)', [m])).n;
-  const pages = await many(`SELECT v.page, count(*)::int AS visits, count(DISTINCT v.employee_id)::int AS people, COALESCE(sum(v.seconds),0)::int AS secs ${base} GROUP BY 1 ORDER BY 2 DESC, 1`, args);
-  const grp = { market: 'mk.name', branch: "COALESCE(b.name,'(no branch)')", department: "COALESCE(d.name,'(no department)')", officer: "CASE WHEN e.officer THEN 'Officers' ELSE 'Non-officers' END" }[by];
-  const groups = await many(
-    `WITH u AS (SELECT v.employee_id, count(*) AS n ${base.replace('JOIN employees e ON e.id=v.employee_id', 'JOIN employees e ON e.id=v.employee_id')} GROUP BY 1)
-     SELECT ${grp} AS grp, count(*)::int AS employees, count(u.employee_id)::int AS active, COALESCE(sum(u.n),0)::int AS visits
-       FROM employees e JOIN markets mk ON mk.id=e.market_id LEFT JOIN branches b ON b.id=e.branch_id
-       LEFT JOIN departments d ON d.id=e.department_id LEFT JOIN u ON u.employee_id=e.id
-      WHERE e.active AND ($3::int IS NULL OR e.market_id=$3) GROUP BY 1 ORDER BY 1`, args);
-  const months = await many(
-    `SELECT to_char(date_trunc('month', v.viewed_at AT TIME ZONE 'America/Chicago'), 'YYYY-MM') AS month,
-            count(*)::int AS visits, count(DISTINCT v.employee_id)::int AS people
-       FROM page_views v JOIN employees e ON e.id=v.employee_id
-      WHERE v.viewed_at > now() - interval '12 months' AND ($1::int IS NULL OR e.market_id=$1) GROUP BY 1 ORDER BY 1`, [m]);
-  res.json({ from, to, by, roster, scope: m ? req.user.market : 'All markets',
-    total: { visits: sum.visits, people: sum.people, minutes: Math.round(sum.secs / 6) / 10 },
-    pages: pages.map(x => ({ page: x.page, visits: x.visits, people: x.people, avgMin: Math.round(x.secs / x.visits / 6) / 10, hours: Math.round(x.secs / 360) / 10 })),
-    groups: groups.map(x => ({ group: x.grp, employees: x.employees, active: x.active, visits: x.visits, pct: x.employees ? Math.round(x.active / x.employees * 1000) / 10 : 0 })),
-    months });
+  if (A.can(req.user, 'people.view')) {
+    out.terms = (await require('../terms').declined(m)).length;
+  }
+  if (A.can(req.user, 'people.edit')) {
+    out.profiles = (await one(`SELECT count(*)::int AS n FROM profile_requests r JOIN employees e ON e.id=r.employee_id WHERE r.status='pending' AND ($1::int IS NULL OR e.market_id=$1)`, [m])).n;
+  }
+  if (A.can(req.user, 'photos.manage')) {
+    out.photos = (await one(`SELECT count(*)::int AS n FROM gallery_submissions WHERE status='pending'`)).n;
+  }
+  // Compliance: Content library items waiting for review before games can use them.
+  if (A.can(req.user, 'content.review') && !req.user.roles.includes('admin')) {
+    out.content = (await one(`SELECT count(*)::int AS n FROM content_items WHERE needs_compliance AND reviewed_at IS NULL AND review_note IS NULL AND status <> 'retired'`)).n;
+  }
+  if (A.can(req.user, 'reports.hours')) {
+    const t = today(), month = t.slice(0, 7) + '-01', year = t.slice(0, 4) + '-01-01';
+    const mo = await one(`SELECT COALESCE(sum(h.minutes),0)::int AS min, count(DISTINCT h.employee_id)::int AS people
+                            FROM hours h JOIN employees e ON e.id=h.employee_id
+                           WHERE h.status='approved' AND h.date >= $1::date AND h.date <= $2::date AND ($3::int IS NULL OR e.market_id=$3)`, [month, t, m]);
+    const yr = await one(`SELECT count(*)::int AS employees,
+                                 count(*) FILTER (WHERE EXISTS (SELECT 1 FROM hours h WHERE h.employee_id=e.id AND h.status='approved' AND h.date BETWEEN $1::date AND $2::date))::int AS volunteers
+                            FROM employees e WHERE e.active AND ($3::int IS NULL OR e.market_id=$3)`, [year, t.slice(0, 4) + '-12-31', m]);
+    out.month = { hours: Math.round(mo.min / 6) / 10, volunteers: mo.people };
+    out.participation = yr.employees ? Math.round((yr.volunteers / yr.employees) * 1000) / 10 : 0;
+  }
+  res.json(out);
 });
 
 // Detailed hours (Compliance and Market admins). CRA column shows CRA-eligible service.
@@ -453,6 +599,7 @@ r.get('/reports/hours', A.requirePerm('reports.hours'), async (req, res) => {
       WHERE h.status='approved' AND h.date BETWEEN $1 AND $2 AND ($3::int IS NULL OR e.market_id=$3) AND (NOT $4 OR COALESCE(o.cra_lmi, h.cra_lmi) OR COALESCE(o.cra_finance, h.cra_finance))
       ORDER BY h.date DESC, e.last_name LIMIT 20000`, [from, to, m, craOnly]);
   if (req.query.format === 'csv') {
+    await security.exported(req, `${craOnly ? 'CRA ' : ''}hours ${year}`, rows.length);
     res.type('text/csv').attachment(`${craOnly ? 'cra-' : ''}hours-${year}.csv`);
     return res.send(toCsv(['Date', 'Employee #', 'First', 'Last', 'Market', 'Branch', 'Department', 'Organization', 'Activity', 'Type', 'Hours',
       'Serves LMI', 'Uses financial knowledge', 'CRA qualifying', 'CRA note', 'Source'],
@@ -474,6 +621,7 @@ r.get('/board-seats', A.requirePerm('hours.approve', 'reports.cra'), async (req,
                            ORDER BY bs.status='pending' DESC, bs.is_current DESC, e.last_name LIMIT 5000`, [m, status]);
   if (req.query.format === 'csv') {
     if (!A.can(req.user, 'reports.cra') && !A.can(req.user, 'reports.hours')) throw new Bad("You don't have access to reports.", 403);
+    await security.exported(req, 'board seats', rows.length);
     res.type('text/csv').attachment('board-seats.csv');
     return res.send(toCsv(['Employee #', 'First', 'Last', 'Market', 'Branch', 'Department', 'Organization', 'Title', 'Current', 'Start', 'End',
       'Serves LMI', 'Uses financial knowledge', 'CRA qualifying', 'Description', 'Status'],
@@ -545,7 +693,9 @@ r.post('/profile-requests/:id/decide', A.requirePerm('people.edit'), async (req,
 // ================= Settings =================
 r.get('/settings', A.requirePerm('settings.edit'), async (req, res) => {
   res.json({ impact_rate: Number(await setting('impact_rate', 34.99)), helpdesk_email: await setting('helpdesk_email', ''),
-    profile_check_months: Number(await setting('profile_check_months', 12)) });
+    profile_check_months: Number(await setting('profile_check_months', 12)), featured_game: await setting('featured_game', 'auto'),
+    points_social: await setting('points_social', 'event'), points_board: await setting('points_board', 'volunteer'), points_event_minutes: Number(await setting('points_event_minutes', 90)),
+    games: require('../games').SOLO.map(g => ({ key: g.key, title: g.title })) });
 });
 r.put('/settings', A.requirePerm('settings.edit'), async (req, res) => {
   const rate = Number(req.body?.impact_rate);
@@ -560,14 +710,249 @@ r.put('/settings', A.requirePerm('settings.edit'), async (req, res) => {
     if (![0, 6, 12].includes(months)) throw new Bad('Profile check must be every 6 months, every 12 months, or off.');
     await q(`INSERT INTO settings (key, value) VALUES ('profile_check_months', $1) ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value`, [JSON.stringify(months)]);
   }
-  await audit(req.user.id, 'settings.updated', 'settings', { rate, helpdesk_email: email, profile_check_months: months });
+  let featured = null;
+  if (req.body?.featured_game !== undefined) {
+    featured = String(req.body.featured_game);
+    if (featured !== 'auto' && !require('../games').SOLO.some(g => g.key === featured)) throw new Bad('Pick a game from the library.');
+    await q(`INSERT INTO settings (key, value) VALUES ('featured_game', $1) ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value`, [JSON.stringify(featured)]);
+  }
+  let social = null;
+  if (req.body?.points_social !== undefined) {
+    social = oneOf(String(req.body.points_social), 'Off-the-clock points', ['event', 'none']);
+    await q(`INSERT INTO settings (key, value) VALUES ('points_social', $1) ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value`, [JSON.stringify(social)]);
+  }
+  let boardPts = null;
+  if (req.body?.points_board !== undefined) {
+    boardPts = oneOf(String(req.body.points_board), 'Board service points', ['volunteer', 'none']);
+    await q(`INSERT INTO settings (key, value) VALUES ('points_board', $1) ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value`, [JSON.stringify(boardPts)]);
+  }
+  let eventMin = null;
+  if (req.body?.points_event_minutes !== undefined) {
+    eventMin = Number(req.body.points_event_minutes);
+    if (![30, 45, 60, 75, 90, 105, 120, 150, 180].includes(eventMin)) throw new Bad('Event credit must be 30 to 180 minutes.');
+    await q(`INSERT INTO settings (key, value) VALUES ('points_event_minutes', $1) ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value`, [JSON.stringify(eventMin)]);
+  }
+  await audit(req.user.id, 'settings.updated', 'settings', { rate, helpdesk_email: email, profile_check_months: months, featured_game: featured, points_social: social, points_board: boardPts, points_event_minutes: eventMin });
   res.json({ ok: true });
+});
+
+// ================= Points =================
+// Everyone's points for a year, worked out from their hours and event attendance (src/points.js).
+const Pts = require('../points');
+r.get('/points', A.requirePerm('reports.hours'), async (req, res) => {
+  const year = req.query.year ? int(req.query.year, 'Year', { min: 2000, max: 2100 }) : Number(today().slice(0, 4));
+  let market = req.query.market ? int(req.query.market, 'Market', { min: 1 }) : null;
+  const scope = A.marketScope(req.user);
+  if (scope) market = scope;
+  const people = await many(
+    `SELECT e.id, e.first_name, e.last_name, e.active, e.emp_no, m.name AS market, b.name AS branch, d.name AS department
+       FROM employees e JOIN markets m ON m.id=e.market_id LEFT JOIN branches b ON b.id=e.branch_id LEFT JOIN departments d ON d.id=e.department_id
+      WHERE e.emp_no NOT LIKE 'D-%' AND ($1::int IS NULL OR e.market_id=$1)`, [market]);
+  const lines = await Pts.ledger({ employeeIds: people.map(p => p.id), from: `${year}-01-01`, to: `${year}-12-31` });
+  const t = Pts.totals(lines);
+  const rows = people.filter(p => t[p.id] || p.active).map(p => ({ ...p, ...(t[p.id] || { points: 0, volunteerPoints: 0, eventPoints: 0, boardPoints: 0, volunteerHours: 0, eventHours: 0, boardHours: 0, lines: 0 }) }))
+    .sort((a, b) => b.points - a.points || a.last_name.localeCompare(b.last_name));
+  const byKind = {};
+  for (const l of lines) { const k = byKind[l.kind] || (byKind[l.kind] = { rows: 0, hours: 0, points: 0 }); k.rows++; k.hours = Pts.round2(k.hours + l.hours); k.points = Pts.round2(k.points + l.points); }
+  const noTime = lines.filter(l => l.when === 'Weekday, time not recorded').length;
+  const years = (await many(`SELECT DISTINCT y FROM (SELECT to_char(date,'YYYY') y FROM hours WHERE status='approved' UNION SELECT to_char(date,'YYYY') FROM event_hours UNION SELECT to_char(date,'YYYY') FROM board_hours) x ORDER BY y DESC`)).map(x => Number(x.y));
+  if (req.query.format === 'csv') {
+    res.set('Content-Type', 'text/csv').set('Content-Disposition', `attachment; filename="points-${year}.csv"`);
+    return res.send(toCsv(['Name', 'Employee no', 'Active', 'Market', 'Branch', 'Department', 'Points', 'Volunteer points', 'Event points', 'Board points', 'Volunteer hours', 'Event hours', 'Board hours'],
+      rows.map(x => [`${x.first_name} ${x.last_name}`, x.emp_no, x.active ? 'Yes' : 'No', x.market, x.branch || '', x.department || '', x.points, x.volunteerPoints, x.eventPoints, x.boardPoints, x.volunteerHours, x.eventHours, x.boardHours])));
+  }
+  const total = Pts.round2(rows.reduce((a, x) => a + x.points, 0));
+  res.json({ year, years: years.includes(year) ? years : [year, ...years].sort((a, b) => b - a), market, rules: await Pts.rules(), total, byKind, noTime,
+    earners: rows.filter(x => x.points > 0).length, rows });
+});
+r.get('/points/:id', A.requirePerm('reports.hours'), async (req, res) => {
+  const id = int(req.params.id, 'Employee', { min: 1 });
+  const e = await one(`SELECT e.id, e.first_name, e.last_name, e.market_id, m.name AS market FROM employees e JOIN markets m ON m.id=e.market_id WHERE e.id=$1`, [id]);
+  if (!e) throw new Bad('Employee not found.', 404);
+  assertMarket(req.user, e.market_id);
+  const year = req.query.year ? int(req.query.year, 'Year', { min: 2000, max: 2100 }) : Number(today().slice(0, 4));
+  const lines = await Pts.ledger({ employeeIds: [id], from: `${year}-01-01`, to: `${year}-12-31` });
+  res.json({ person: e, year, lines, total: (Pts.totals(lines)[id] || { points: 0 }).points });
 });
 
 r.get('/audit', A.requirePerm('settings.edit'), async (req, res) => {
   res.json({ rows: await many(
     `SELECT a.at, a.action, a.target, a.detail, e.first_name||' '||e.last_name AS actor
        FROM audit_log a LEFT JOIN employees e ON e.id=a.actor_id ORDER BY a.at DESC LIMIT 300`) });
+});
+
+// ================= Security (Administrators) =================
+r.get('/security', A.requirePerm('security.view'), async (req, res) => {
+  const alerts = await many(`SELECT a.id, a.at, a.kind, a.message, a.seen_at, e.first_name||' '||e.last_name AS seen_by
+    FROM security_alerts a LEFT JOIN employees e ON e.id=a.seen_by ORDER BY a.at DESC LIMIT 100`);
+  const noMfa = await many(`SELECT id, first_name||' '||last_name AS name, roles FROM employees
+    WHERE active AND cardinality(roles) > 0 AND username IS NOT NULL AND totp_enabled_at IS NULL ORDER BY last_name`);
+  const counts = await one(`SELECT count(*) FILTER (WHERE work_email IS NOT NULL)::int AS work, count(*) FILTER (WHERE phone IS NOT NULL)::int AS phone,
+    count(*) FILTER (WHERE personal_email IS NOT NULL)::int AS personal,
+    count(*) FILTER (WHERE (work_email IS NOT NULL AND work_email NOT LIKE 'enc1:%') OR (phone IS NOT NULL AND phone NOT LIKE 'enc1:%') OR (personal_email IS NOT NULL AND personal_email NOT LIKE 'enc1:%'))::int AS plain
+    FROM employees`);
+  res.json({ encryption: { on: pii.enabled(), keyId: pii.enabled() ? pii.lookupKeyId() : null, ...counts }, webhook: !!process.env.ALERT_WEBHOOK_URL,
+    unseen: alerts.filter(a => !a.seen_at).length, alerts, adminsWithoutTwoStep: noMfa });
+});
+r.post('/security/alerts/seen', A.requirePerm('security.view'), async (req, res) => {
+  const n = await q('UPDATE security_alerts SET seen_by=$1, seen_at=now() WHERE seen_at IS NULL', [req.user.id]);
+  await audit(req.user.id, 'security.alerts_seen', 'security', { count: n.rowCount });
+  res.json({ ok: true });
+});
+
+// Mail-merge contact list: the only bulk way to see decrypted contact details. Administrators only,
+// a stated purpose is required, every export is logged and raises a security alert.
+r.post('/contacts/export', A.requirePerm('contacts.export'), async (req, res) => {
+  const purpose = str(req.body?.purpose, 'Purpose', { max: 200 });
+  if (purpose.length < 8) throw new Bad('Say briefly why you need the contact list (for the audit log).');
+  const marketId = req.body?.market_id ? int(req.body.market_id, 'Market', { min: 1 }) : null;
+  const which = oneOf(req.body?.fields || 'all', 'Fields', ['all', 'work_email', 'phone']);
+  const textOnly = bool(req.body?.text_ok_only);
+  const rows = await many(`SELECT e.emp_no, e.first_name, e.last_name, m.name AS market, b.name AS branch, d.name AS department,
+      e.work_email, e.personal_email, e.phone, e.text_consent_at
+    FROM employees e JOIN markets m ON m.id=e.market_id LEFT JOIN branches b ON b.id=e.branch_id LEFT JOIN departments d ON d.id=e.department_id
+    WHERE e.active AND e.emp_no NOT LIKE 'D-%' AND ($1::int IS NULL OR e.market_id=$1) AND (NOT $2 OR e.text_consent_at IS NOT NULL)
+    ORDER BY e.last_name, e.first_name`, [marketId, textOnly]);
+  const out = rows.map(x => {
+    const we = pii.decrypt(x.work_email); const pe = pii.decrypt(x.personal_email); const ph = pii.decrypt(x.phone);
+    return [x.emp_no, x.first_name, x.last_name, x.market, x.branch || '', x.department || '',
+      ...(which !== 'phone' ? [we || '', pe || ''] : []), ...(which !== 'work_email' ? [ph || '', x.text_consent_at ? 'Yes' : 'No'] : [])];
+  }).filter(r => r.slice(6).some(v => v && v !== 'No'));
+  await security.exported(req, 'contact list', out.length, { contacts: true, detail: { purpose, market_id: marketId, fields: which, text_ok_only: textOnly } });
+  res.type('text/csv').attachment(`contact-list-${today()}.csv`);
+  res.send(toCsv(['Employee #', 'First', 'Last', 'Market', 'Branch', 'Department',
+    ...(which !== 'phone' ? ['Work email', 'Personal email'] : []), ...(which !== 'work_email' ? ['Mobile', 'OK to text'] : [])], out));
+});
+
+// ================= Terms and disclosures =================
+const Terms = require('../terms');
+r.get('/terms/declined', A.requirePerm('people.view'), async (req, res) => {
+  res.json({ rows: await Terms.declined(A.marketScope(req.user)) });
+});
+// After reaching out: takes the person off the list. They still have to sign in and agree to use the app.
+r.post('/terms/declined/:id/followed-up', A.requirePerm('people.view'), async (req, res) => {
+  const e = await employeeInScope(req.user, int(req.params.id, 'id', { min: 1 }));
+  await q('UPDATE employees SET terms_followup_at=now(), terms_followup_by=$2 WHERE id=$1', [e.id, req.user.id]);
+  await audit(req.user.id, 'terms.followed_up', `employee:${e.id}`, { note: str(req.body?.note, 'Note', { max: 300, required: false }) || null });
+  res.json({ ok: true });
+});
+r.get('/terms', A.requirePerm('settings.edit'), async (req, res) => {
+  const c = await Terms.current();
+  const counts = await one(`SELECT count(*) FILTER (WHERE active AND terms_version >= $1)::int AS accepted,
+      count(*) FILTER (WHERE active AND terms_declined_at IS NOT NULL AND terms_version < $1)::int AS declined,
+      count(*) FILTER (WHERE active AND pass_hash IS NOT NULL)::int AS with_signin FROM employees`, [c.version]);
+  res.json({ ...c, isDefault: c.text === Terms.DEFAULT_TEXT, counts });
+});
+// Publishing a new version asks everyone to accept again at their next sign-in.
+r.put('/terms', A.requirePerm('settings.edit'), async (req, res) => {
+  const text = str(req.body?.text, 'Terms', { max: 20000 });
+  if (text.length < 200) throw new Bad('The terms look too short.');
+  const c = await Terms.current();
+  const version = c.version + 1;
+  await smsSet('terms_text', text); await smsSet('terms_version', version); await smsSet('terms_updated_on', today());
+  await audit(req.user.id, 'terms.published', 'settings', { version });
+  res.json({ ok: true, version });
+});
+
+// ================= App notifications (push) =================
+const Push = require('../push');
+const pushPerm = A.requirePerm('settings.edit');
+r.get('/push', pushPerm, async (req, res) => {
+  const [stats, campaigns, log] = await Promise.all([
+    one(`SELECT count(DISTINCT s.employee_id)::int AS people, count(*)::int AS devices,
+        (SELECT count(*)::int FROM employees WHERE active) AS employees
+        FROM push_subscriptions s JOIN employees e ON e.id=s.employee_id WHERE e.active`),
+    many(`SELECT c.*, m.name AS market FROM push_campaigns c LEFT JOIN markets m ON m.id=c.market_id
+           WHERE c.status IN ('scheduled','paused') OR c.created_at > now() - interval '90 days' ORDER BY c.status='scheduled' DESC, c.next_at NULLS LAST, c.id DESC LIMIT 50`),
+    many(`SELECT kind, title, people, devices, delivered, at FROM push_log ORDER BY id DESC LIMIT 50`)]);
+  res.json({ settings: await Push.settings(), stats, campaigns, log });
+});
+r.put('/push/settings', pushPerm, async (req, res) => {
+  const hours = int(req.body?.push_reminder_hours, 'Hours before', { min: 1, max: 72 });
+  await smsSet('push_reminder_hours', hours); await smsSet('push_shift_reminders', bool(req.body?.push_shift_reminders));
+  await audit(req.user.id, 'push.settings', 'settings', { hours, reminders: bool(req.body?.push_shift_reminders) });
+  res.json({ ok: true });
+});
+function campaignInput(b) {
+  const nextAt = b.send_now ? new Date() : new Date(str(b.next_at, 'Send on', { max: 40 }));
+  if (Number.isNaN(nextAt.getTime())) throw new Bad('Pick a date and time to send.');
+  return {
+    title: str(b.title, 'Title', { max: 60 }), body: str(b.body, 'Message', { max: 200 }),
+    url: Push.cleanUrl(b.url || '/#/'), market_id: b.market_id ? int(b.market_id, 'Market', { min: 1 }) : null,
+    next_at: nextAt, repeat: oneOf(b.repeat || 'none', 'Repeat', ['none', 'weekly', 'monthly'])
+  };
+}
+r.post('/push/campaigns', pushPerm, async (req, res) => {
+  const c = campaignInput(req.body || {});
+  const row = await one(`INSERT INTO push_campaigns (title, body, url, market_id, next_at, repeat, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
+    [c.title, c.body, c.url, c.market_id, c.next_at, c.repeat, req.user.id]);
+  await audit(req.user.id, 'push.scheduled', `push_campaign:${row.id}`, { title: c.title, repeat: c.repeat });
+  if (req.body?.send_now) await Push.dueCampaigns();
+  res.json({ ok: true, id: row.id });
+});
+r.post('/push/campaigns/:id/:action', pushPerm, async (req, res) => {
+  const id = int(req.params.id, 'id', { min: 1 });
+  const action = oneOf(req.params.action, 'Action', ['pause', 'resume', 'cancel', 'test']);
+  const c = await one('SELECT * FROM push_campaigns WHERE id=$1', [id]);
+  if (!c) throw new Bad('Not found.', 404);
+  if (action === 'test') return res.json({ ok: true, ...(await Push.sendCampaign(c, { test: true, toIds: [req.user.id] })) });
+  const status = { pause: 'paused', resume: 'scheduled', cancel: 'cancelled' }[action];
+  await q('UPDATE push_campaigns SET status=$2 WHERE id=$1', [id, status]);
+  await audit(req.user.id, `push.${action}`, `push_campaign:${id}`);
+  res.json({ ok: true });
+});
+
+// ================= Day-of event updates =================
+// On the day of an event, its organizer (whoever runs its kiosk or roster, or created it) can text and notify
+// everyone signed up, any time of day: "Parking moved to lot C." This is the only send allowed outside 8-5.
+r.get('/opps/:id/day-of', A.requirePerm('kiosk.run', 'rosters.view'), async (req, res) => {
+  const id = int(req.params.id, 'id', { min: 1 });
+  const o = await one('SELECT id, title, market_id FROM opportunities WHERE id=$1', [id]);
+  if (!o) throw new Bad('Not found.', 404);
+  assertMarket(req.user, o.market_id);
+  const SW = require('../sendwindow');
+  const d = SW.central(new Date()).date;
+  const shifts = await many(`SELECT id, to_char(start_time,'HH24:MI') AS start, label FROM shifts WHERE opp_id=$1 AND date=$2::date ORDER BY start_time`, [id, d]);
+  const people = (await one(`SELECT count(DISTINCT su.employee_id)::int AS n FROM signups su JOIN shifts s ON s.id=su.shift_id WHERE s.opp_id=$1 AND s.date=$2::date`, [id, d])).n;
+  const sent = await many(`SELECT b.created_at, b.body, b.total, e.first_name||' '||e.last_name AS sender FROM sms_broadcasts b LEFT JOIN employees e ON e.id=b.created_by
+      WHERE b.audience->>'type'='opp' AND (b.audience->>'opp_id')::int=$1 AND b.urgent AND b.created_at > now() - interval '2 days' ORDER BY b.id DESC`, [id]);
+  res.json({ title: o.title, today: d, eventDay: shifts.length > 0, shifts, people, sent });
+});
+r.post('/opps/:id/day-of', A.requirePerm('kiosk.run', 'rosters.view'), async (req, res) => {
+  const id = int(req.params.id, 'id', { min: 1 });
+  const text = str(req.body?.message, 'Message', { max: 300 });
+  const o = await one('SELECT id, title, market_id FROM opportunities WHERE id=$1', [id]);
+  if (!o) throw new Bad('Not found.', 404);
+  assertMarket(req.user, o.market_id);
+  const SW = require('../sendwindow');
+  const d = SW.central(new Date()).date;
+  const today = await many('SELECT id FROM shifts WHERE opp_id=$1 AND date=$2::date', [id, d]);
+  if (!today.length) throw new Bad('Day-of updates can only be sent on the day of the event.');
+  const shiftId = req.body?.shift_id ? int(req.body.shift_id, 'Shift', { min: 1 }) : null;
+  if (shiftId && !today.some(x => x.id === shiftId)) throw new Bad("That shift isn't today.");
+  const sms = require('../sms');
+  const tx1 = await sms.broadcast({ type: 'opp', opp_id: id, shift_id: shiftId }, `${o.title}: ${text}`, { urgent: true, createdBy: req.user.id, label: `Day-of update: ${o.title}` });
+  const ids = (await many(`SELECT DISTINCT su.employee_id AS id FROM signups su JOIN shifts s ON s.id=su.shift_id WHERE s.opp_id=$1 AND s.date=$2::date AND ($3::int IS NULL OR s.id=$3)`, [id, d, shiftId])).map(x => x.id);
+  const push = await require('../push').sendTo(ids, { title: 'Update: ' + o.title, body: text, url: `/#/opp/${id}`, tag: 'dayof-' + id });
+  await q(`INSERT INTO push_log (kind, title, people, devices, delivered) VALUES ('day_of',$1,$2,$3,$4)`, [o.title, push.people, push.devices, push.delivered]);
+  await audit(req.user.id, 'event.day_of_update', `opp:${id}`, { people: ids.length, texts: tx1.results, push: push.delivered });
+  res.json({ ok: true, people: ids.length, texts: tx1.results, push });
+});
+
+// ================= When messages may go out =================
+r.get('/send-window', A.requirePerm('settings.edit'), async (req, res) => {
+  const SW = require('../sendwindow');
+  const y = Number(today().slice(0, 4));
+  const extra = await setting('send_closed_dates', []);
+  res.json({ holidays: [...SW.fedHolidays(y), ...SW.fedHolidays(y + 1)].filter(h => h.date >= today()), extra: Array.isArray(extra) ? extra : [], openNow: SW.isOpen(), nextOpen: SW.nextOpen() });
+});
+r.put('/send-window', A.requirePerm('settings.edit'), async (req, res) => {
+  const list = (Array.isArray(req.body?.extra) ? req.body.extra : []).map(x => isoDate(x, 'Date'));
+  const uniq = [...new Set(list)].sort().slice(0, 60);
+  await smsSet('send_closed_dates', uniq);
+  require('../sendwindow').setExtra(uniq);
+  await audit(req.user.id, 'send_window.updated', 'settings', { extra: uniq });
+  res.json({ ok: true, extra: uniq });
 });
 
 // ================= Kiosk =================
@@ -580,6 +965,100 @@ r.post('/kiosk', A.requirePerm('kiosk.run'), async (req, res) => {
   await q(`INSERT INTO kiosks (token_hash, opp_id, opened_by, expires_at) VALUES ($1,$2,$3, now() + interval '18 hours')`, [A.sha(token), oppId, req.user.id]);
   await audit(req.user.id, 'kiosk.opened', `opp:${oppId}`);
   res.json({ ok: true, token, url: `/kiosk.html#${token}` });
+});
+
+// ================= Text messages (Twilio) =================
+const sms = require('../sms');
+const smsSet = async (k, v) => q(`INSERT INTO settings (key, value) VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value`, [k, JSON.stringify(v)]);
+r.get('/sms', A.requirePerm('settings.edit'), async (req, res) => {
+  const [counts, rows, inbound, me] = await Promise.all([
+    one(`SELECT count(*) FILTER (WHERE text_consent_at IS NOT NULL AND active)::int AS consented,
+                count(*) FILTER (WHERE phone IS NOT NULL AND phone<>'' AND active)::int AS with_phone,
+                (SELECT count(*)::int FROM sms_optouts) AS opted_out,
+                (SELECT count(*)::int FROM sms_messages WHERE status='queued') AS held,
+                (SELECT count(*)::int FROM sms_messages WHERE created_at > now() - interval '30 days' AND status IN ('sent','delivered')) AS sent30,
+                (SELECT count(*)::int FROM sms_messages WHERE created_at > now() - interval '30 days' AND status='logged') AS logged30,
+                (SELECT count(*)::int FROM sms_messages WHERE created_at > now() - interval '30 days' AND status IN ('failed','undelivered')) AS failed30
+           FROM employees`),
+    many(`SELECT m.id, m.created_at, m.sent_at, m.kind, m.status, m.reason, m.error_code, m.body, m.to_last4,
+                 e.first_name||' '||e.last_name AS name
+            FROM sms_messages m LEFT JOIN employees e ON e.id=m.employee_id ORDER BY m.id DESC LIMIT 100`),
+    many(`SELECT i.received_at, i.keyword, i.from_last4, e.first_name||' '||e.last_name AS name
+            FROM sms_inbound i LEFT JOIN employees e ON e.id=i.employee_id ORDER BY i.id DESC LIMIT 50`),
+    one('SELECT phone, text_consent_at FROM employees WHERE id=$1', [req.user.id])
+  ]);
+  const mask = l4 => (l4 ? '•••-•••-' + l4 : '');
+  const myPhone = pii.decrypt(me.phone);
+  res.json({ status: sms.status(), settings: await sms.settings(), counts,
+    me: { phone: myPhone ? pii.maskPhone(myPhone) : null, consent: !!me.text_consent_at },
+    rows: rows.map(({ to_last4, ...x }) => ({ ...x, to_phone: mask(to_last4) })), inbound: inbound.map(({ from_last4, ...x }) => ({ ...x, from_phone: mask(from_last4) })) });
+});
+r.put('/sms/settings', A.requirePerm('settings.edit'), async (req, res) => {
+  const b = req.body || {};
+  const qs = hhmm(b.sms_quiet_start, 'Quiet hours start'), qe = hhmm(b.sms_quiet_end, 'Quiet hours end'), rt = hhmm(b.sms_reminder_time, 'Reminder time');
+  const cap = int(b.sms_daily_cap, 'Texts per person per day', { min: 1, max: 5 });
+  if (sms.inQuiet(rt, qs, qe)) throw new Bad('Reminder time falls inside quiet hours.');
+  await smsSet('sms_quiet_start', qs); await smsSet('sms_quiet_end', qe); await smsSet('sms_reminder_time', rt);
+  await smsSet('sms_daily_cap', cap); await smsSet('sms_shift_reminders', bool(b.sms_shift_reminders));
+  await audit(req.user.id, 'sms.settings', 'settings', { quiet: `${qs}-${qe}`, cap, reminders: bool(b.sms_shift_reminders), reminder_time: rt });
+  res.json({ ok: true });
+});
+// A test text to the signed-in admin's own phone. Skips quiet hours and the daily cap.
+// Tries Twilio once credentials are saved, even before SMS_LIVE, so carrier errors show up here.
+r.post('/sms/test', A.requirePerm('settings.edit'), async (req, res) => {
+  const out = await sms.sendToEmployee(req.user.id, 'This is a test text from Community Connection.', { test: true, createdBy: req.user.id });
+  await audit(req.user.id, 'sms.test', `employee:${req.user.id}`, { status: out.status, reason: out.reason || out.code || null });
+  const why = { no_consent: 'Turn on "Text me" in your profile first.', no_phone: 'Add your mobile number in your profile first.', opted_out: 'Your number replied STOP. Text START to the CNB number to turn texts back on.', not_active: 'Your profile is inactive.' };
+  if (out.status === 'skipped') throw new Bad(why[out.reason] || 'Could not send.');
+  res.json(out);
+});
+// Mass texts. Administrators pick everyone, one market, or everyone signed up for an opportunity (or one shift).
+async function smsAudience(src) {
+  const type = oneOf(src.type || 'all', 'Audience', ['all', 'opp']);
+  if (type === 'opp') {
+    const oppId = int(src.opp_id, 'Opportunity', { min: 1 });
+    const o = await one('SELECT id, title FROM opportunities WHERE id=$1', [oppId]);
+    if (!o) throw new Bad('Opportunity not found.', 404);
+    const shiftId = int(src.shift_id, 'Shift', { min: 1, required: false });
+    if (shiftId && !(await one('SELECT 1 FROM shifts WHERE id=$1 AND opp_id=$2', [shiftId, oppId]))) throw new Bad('Shift not found.');
+    return { a: { type, opp_id: oppId, shift_id: shiftId }, label: `Signed up: ${o.title}${shiftId ? ' (one shift)' : ''}` };
+  }
+  const marketId = int(src.market_id, 'Market', { min: 1, required: false });
+  const m = marketId ? await one('SELECT name FROM markets WHERE id=$1', [marketId]) : null;
+  if (marketId && !m) throw new Bad('Market not found.');
+  return { a: { type, market_id: marketId }, label: m ? `Everyone in ${m.name}` : 'Everyone' };
+}
+r.get('/sms/audience', A.requirePerm('texts.send'), async (req, res) => {
+  const { a, label } = await smsAudience(req.query);
+  res.json({ label, ...(await sms.audiencePreview(a)) });
+});
+r.get('/sms/compose', A.requirePerm('texts.send'), async (req, res) => {
+  const [markets, opps, sent] = await Promise.all([
+    many('SELECT id, name FROM markets ORDER BY name'),
+    many(`SELECT o.id, o.title, m.name AS market, (SELECT min(date) FROM shifts WHERE opp_id=o.id) AS first_date,
+                 (SELECT json_agg(json_build_object('id', s.id, 'date', s.date, 'start', s.start_time, 'label', s.label) ORDER BY s.date, s.start_time) FROM shifts s WHERE s.opp_id=o.id) AS shifts
+            FROM opportunities o JOIN markets m ON m.id=o.market_id
+           WHERE o.status='published' AND (SELECT max(date) FROM shifts WHERE opp_id=o.id) >= $1::date - 14
+           ORDER BY first_date NULLS LAST LIMIT 200`, [today()]),
+    many(`SELECT b.id, b.created_at, b.label, b.body, b.total, b.results, b.urgent, e.first_name||' '||e.last_name AS sender
+            FROM sms_broadcasts b LEFT JOIN employees e ON e.id=b.created_by ORDER BY b.id DESC LIMIT 25`)
+  ]);
+  res.json({ markets, opps, sent, mode: sms.mode() });
+});
+r.post('/sms/broadcast', A.requirePerm('texts.send'), async (req, res) => {
+  const b = req.body || {};
+  const { a, label } = await smsAudience(b);
+  const text = str(b.message, 'Message', { max: 300 });
+  const out = await sms.broadcast(a, text, { urgent: bool(b.urgent), createdBy: req.user.id, label });
+  await audit(req.user.id, 'sms.broadcast', `sms_broadcast:${out.id}`, { label, total: out.total, results: out.results, urgent: bool(b.urgent) });
+  res.json(out);
+});
+r.get('/sms/log.csv', A.requirePerm('settings.edit'), async (req, res) => {
+  const rows = await many(`SELECT m.created_at, m.sent_at, e.first_name||' '||e.last_name AS name, m.to_last4 AS last4, m.kind, m.status, m.reason, m.error_code, m.body
+                             FROM sms_messages m LEFT JOIN employees e ON e.id=m.employee_id ORDER BY m.id DESC LIMIT 20000`);
+  res.type('text/csv').attachment('text-message-log.csv')
+    .send(toCsv(['Created', 'Sent', 'Employee', 'Phone last 4', 'Type', 'Status', 'Reason', 'Error code', 'Message'],
+      rows.map(x => [x.created_at?.toISOString(), x.sent_at?.toISOString() || '', x.name || '', x.last4 || '', x.kind, x.status, x.reason || '', x.error_code || '', x.body])));
 });
 
 require('./report-builder')(r);
