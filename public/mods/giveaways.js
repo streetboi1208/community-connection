@@ -110,7 +110,7 @@
     main.innerHTML = `<a class="back" href="#/leaders">${C().I.left}Leaderboard</a><h1>${esc(d.title)}</h1>
       <p class="muted">Everyone with ${d.min_hours}+ volunteer hours this year earns a 50-Hour Club shirt. Thank you for showing up for our communities.</p>
       ${d.meIn ? '<div class="note ok"><b>You made it!</b> The Culture Committee will get your shirt to you.</div>' : ''}
-      <div class="panel"><h2>${d.people.length} ${d.people.length === 1 ? 'member' : 'members'} so far</h2>
+      <div class="panel"><h2>${d.people.length} ${d.people.length === 1 ? 'Member' : 'Members'} So Far</h2>
       ${Object.keys(byMkt).sort().map(m => `<h3 style="margin:12px 0 6px">${esc(m)}</h3><div style="display:flex;flex-wrap:wrap;gap:6px">${byMkt[m].map(p => `<span class="xchip${p.me ? ' n' : ''}">${esc(p.name)}</span>`).join('')}</div>`).join('') || '<p class="muted">No one yet this year. Be the first!</p>'}</div>`;
   }
   // A link to the club on the Leaderboard page.

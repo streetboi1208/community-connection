@@ -2970,7 +2970,7 @@
     const list = pick === 'all' ? albums : albums.filter(a => a.market === pick);
     const groups = [];
     for (const a of list) { const m = monthName(a.date); const g = groups[groups.length - 1]; if (g && g.m === m) g.items.push(a); else groups.push({ m, items: [a] }); }
-    main.innerHTML = band(`<h1>Photo gallery</h1><p>${pick === 'all' ? '' : esc(pick) + ': '}${list.length} events, ${list.reduce((x, a) => x + a.count, 0).toLocaleString('en-US')} photos</p>`)
+    main.innerHTML = band(`<h1>Photo Gallery</h1><p>${pick === 'all' ? '' : esc(pick) + ': '}${list.length} events, ${list.reduce((x, a) => x + a.count, 0).toLocaleString('en-US')} photos</p>`)
       + `<div class="galtop"><a class="btn red sm" href="#/share-photos">${I.camera}Share photos</a>
         ${markets.length > 1 ? `<label class="galsel"><span class="sr">Market</span><select class="input" id="galm">${[...markets, 'all'].map(m => `<option value="${esc(m)}" ${pick === m ? 'selected' : ''}>${m === 'all' ? 'All of CNB' : esc(m)}</option>`).join('')}</select></label>` : ''}</div>
       ${groups.length ? groups.map(g => `<section class="galmonth"><h2>${esc(g.m)}</h2><div class="galgrid">${g.items.map(a => `<a class="galbum" href="#/gallery/${esc(a.id)}" aria-label="${a.date ? fmtDate(a.date, { month: 'long', day: 'numeric' }) : 'Photos'}, ${a.count} photos, ${esc(a.market)}"><img src="${esc(a.cover)}" alt="" loading="lazy"><span class="galbar"><b>${a.date ? fmtDate(a.date, { month: 'short', day: 'numeric' }) : 'Photos'}</b><small>${I.camera}${a.count}</small></span></a>`).join('')}</div></section>`).join('')
@@ -2983,7 +2983,7 @@
     main.innerHTML = `<a class="back" href="#/gallery">${I.left}Photo gallery</a>
       <header class="galhead"><h1>${a.date ? fmtDate(a.date, { month: 'long', day: 'numeric', year: 'numeric' }) : 'Photos'}<small>${a.count} photos · ${esc(a.market)}</small></h1>
         ${canEdit ? `<p class="galname">Event name <b>${esc(a.title)}</b> <small class="muted">(not shown in the gallery; used when people share photos)</small> <button class="btn ghost sm" type="button" id="gnEdit">Rename</button></p>` : ''}</header>
-      <div class="galdesc" id="gdesc">${a.description ? `<h2>What we did</h2>${paras(a.description)}` : ''}
+      <div class="galdesc" id="gdesc">${a.description ? `<h2>What We Did</h2>${paras(a.description)}` : ''}
         ${canEdit ? `<button class="btn ghost sm" type="button" id="gdEdit">${a.description ? 'Edit description' : `${I.plus}Add what we did`}</button>` : ''}</div>
       <div class="btnrow galshare"><a class="btn ghost sm" href="#/share-photos/${esc(a.id)}">${I.camera}Add your photos</a></div>
       ${canEdit ? '<p class="xnote" style="margin:0 0 8px">Tap a photo, then "Make cover" to pick the album cover.</p>' : ''}
