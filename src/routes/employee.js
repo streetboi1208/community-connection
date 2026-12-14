@@ -8,6 +8,7 @@ const { promoteWaitlist, SPOTS } = require('../waitlist');
 const G = require('../games');
 const sms = require('../sms');
 const pii = require('../pii');
+const canonicalOrg = name => require('../nonprofit-names').canonical(require('../db').pool, name);
 const P = require('../puzzles');
 const C = require('../content');
 const Terms = require('../terms');
@@ -547,7 +548,16 @@ r.get('/activity', async (req, res) => {
             (SELECT count(*)::int FROM waitlist w2 WHERE w2.shift_id=w.shift_id AND w2.created_at <= w.created_at) AS place
        FROM waitlist w JOIN shifts s ON s.id=w.shift_id JOIN opportunities o ON o.id=s.opp_id
       WHERE w.employee_id=$1 AND s.date >= $2::date ORDER BY s.date, s.start_time`, [req.user.id, today()]);
-  res.json({ upcoming, hours, waiting });
+  // Year toggle and comparisons: approved volunteer hours by day, all years (board service stays separate),
+  // and points earned per year. The hours list above stops at 200 rows, so totals never come from it.
+  const byDay = Object.fromEntries((await many(
+    `SELECT to_char(date,'YYYY-MM-DD') AS d, sum(minutes)::int AS m FROM hours
+      WHERE employee_id=$1 AND status='approved' GROUP BY 1 ORDER BY 1`, [req.user.id])).map(x => [x.d, x.m]));
+  const pointsByYear = {};
+  for (const l of await Pts.ledger({ employeeIds: [req.user.id] })) {
+    const y = l.date.slice(0, 4); pointsByYear[y] = Math.round(((pointsByYear[y] || 0) + l.points) * 100) / 100;
+  }
+  res.json({ upcoming, hours, waiting, byDay, pointsByYear, today: today() });
 });
 
 // My points: every tracked hour and event this year, with what it earned.
@@ -585,7 +595,7 @@ r.post('/hours', async (req, res) => {
   if (date < yearAgo()) throw new Bad('You can log hours from the last 12 months. For anything older, ask a coordinator to add it.');
   const minutes = Math.round(Number(b.hours) * 60);
   if (!Number.isFinite(minutes) || minutes < 15 || minutes > 12 * 60) throw new Bad('Hours must be between 0.25 and 12.');
-  const org = str(b.org_name, 'Organization', { max: 120 });
+  const org = await canonicalOrg(str(b.org_name, 'Organization', { max: 120 })); // merged-away names save under the kept name
   const details = str(b.details, 'What you did', { max: 1000 });
   const otype = oneOf(b.otype || 'community', 'Type', ['community', 'bank']);
   // No photo is allowed only with a reason (at least a few words).
@@ -798,6 +808,7 @@ r.get('/board-seats', async (req, res) => {
 });
 r.post('/board-seats', async (req, res) => {
   const s = seatInput(req.body || {});
+  s.org_name = await canonicalOrg(s.org_name);
   const row = await one(
     `INSERT INTO board_seats (employee_id, org_name, title, is_current, start_date, end_date, description, cra_lmi, cra_finance)
      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`,
@@ -809,6 +820,7 @@ r.post('/board-seats', async (req, res) => {
 r.put('/board-seats/:id', async (req, res) => {
   const id = int(req.params.id, 'id', { min: 1 });
   const s = seatInput(req.body || {});
+  s.org_name = await canonicalOrg(s.org_name);
   const u = await q(
     `UPDATE board_seats SET org_name=$3, title=$4, is_current=$5, start_date=$6, end_date=$7, description=$8, cra_lmi=$9, cra_finance=$10,
             status='pending', decided_by=NULL, decided_at=NULL, decision_note=NULL, updated_at=now()

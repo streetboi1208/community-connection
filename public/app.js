@@ -1162,21 +1162,34 @@
     }));
   }
 
+  const TREND = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/></svg>';
+  // My Activity hero: pick a year with hours, see its months, and how it compares (Eddie, Dec 13 2026).
+  // The math lives in activity-compare.js (tested on the server side too).
   async function vActivity() {
-    const { upcoming, hours, waiting = [] } = await get('/activity');
-    const year = S.meta.today.slice(0, 4);
+    const { upcoming, hours, waiting = [], byDay = {}, pointsByYear = {}, today = S.meta.today } = await get('/activity');
+    const C = window.ActCmp;
+    const years = C.years(byDay, today);
+    if (!years.includes(S.actYear)) S.actYear = years[0];
+    const sm = C.summary(byDay, today, S.actYear);
+    const year = sm.year;
     const ok = hours.filter(h => h.status === 'approved' && !h.board);
-    const yr = ok.filter(h => String(h.date).startsWith(year));
-    const tot = yr.reduce((a, h) => a + h.minutes, 0);
-    const months = Array.from({ length: 12 }, (_, i) => yr.filter(h => Number(String(h.date).slice(5, 7)) === i + 1).reduce((a, h) => a + h.minutes, 0) / 60);
-    const peak = Math.max(1, ...months);
+    const months = sm.months.map(m => m / 60), prev = sm.prevMonths ? sm.prevMonths.map(m => m / 60) : null;
+    const peak = Math.max(1, ...months, ...(prev || []));
+    const px = v => (v ? Math.max(4, v / peak * 64) : 2);
+    const thisMo = sm.current ? Number(today.slice(5, 7)) - 1 : -1;
+    const pts = Number(pointsByYear[year] || 0);
+    const yearBar = years.length > 1 ? `<div class="xyears" role="group" aria-label="Show a year">${years.map(y => `<button type="button" data-yr="${y}" aria-pressed="${y === year}">${y}</button>`).join('')}</div>` : '';
+    const cards = sm.cards.map(c => `<${c.link ? `a href="${c.link}"` : 'div'} class="xcmpc ${c.tone}"><small>${c.tone === 'up' ? TREND : ''}${esc(c.label)}</small><b>${esc(c.big)}</b><span>${esc(c.sub)}</span></${c.link ? 'a' : 'div'}>`).join('');
     const items = [...upcoming.map(u => ({ ...u, k: 'up' })), ...waiting.map(w => ({ ...w, k: 'wait' }))].sort((a, b) => String(a.date + a.start).localeCompare(String(b.date + b.start)));
     const LIMIT = 8;
     const hrow = h => `<div><span class="xtx"><b>${esc(h.what || 'Volunteering')}${h.board ? ' <span class="xchip ro" style="margin-left:4px">Board</span>' : ''}</b><small>${fmtDate(h.date, { month: 'short', day: 'numeric', year: 'numeric' })}, ${hrs(h.minutes)} hrs${h.photos ? ` · ${h.photos} photo${h.photos > 1 ? 's' : ''}` : ''}${h.decision_note ? ' · ' + esc(h.decision_note) : ''}</small></span>
       ${h.status === 'approved' ? '<span class="xchip n">Approved</span>' : h.status === 'pending' ? `<span class="xchip">${I.clock}In review</span>` : '<span class="xchip ro">Not approved</span>'}</div>`;
-    main.innerHTML = band(`<h1>My Activity</h1>
-        <div class="xtally" style="margin-top:8px"><strong style="font-size:3.4rem">${hrs(tot)}</strong><span>approved hours in ${year}</span></div>
-        <div class="xbars" role="img" aria-label="Approved hours by month in ${year}">${months.map((m, i) => `<div><i class="${m ? '' : 'z'}" style="height:${m ? Math.max(4, m / peak * 64) : 2}px"></i><span>${'JFMAMJJASOND'[i]}</span></div>`).join('')}</div>`)
+    main.innerHTML = band(`<div class="xacthd"><h1>My Activity</h1>${yearBar}</div>
+        <div class="xtally" style="margin-top:8px"><strong style="font-size:3.4rem">${hrs(sm.total)}</strong><span>approved hours in ${year}</span></div>
+        <a class="xptsln" href="#/points">${I.star}<b>${n2(pts)}</b> points in ${year}${chev()}</a>
+        <div class="xbars xbars2" role="img" aria-label="Approved hours by month in ${year}${prev ? ', with ' + (year - 1) + ' for comparison' : ''}">${months.map((m, i) => `<div class="${i === thisMo ? 'now' : ''}"><em>${prev && prev[i] ? `<u style="height:${px(prev[i])}px"></u>` : ''}<i class="${m ? '' : 'z'}" style="height:${px(m)}px"></i></em><span>${'JFMAMJJASOND'[i]}</span></div>`).join('')}</div>
+        ${prev ? `<p class="xlegend"><span class="a"></span>${year}<span class="b"></span>${year - 1}</p>` : ''}`)
+      + (cards ? `<section class="xcmp" aria-label="How ${year} compares">${cards}</section>` : '')
       + `<div class="xacts"><a class="btn red" href="#/log">${I.plus}Log hours</a><a class="btn xout" href="#/resume">${I.doc}Volunteer résumé</a></div>
       ${hours.some(h => h.board) ? `<p class="xnote" style="margin:0 0 4px">Board hours are tracked on their own and aren't in the volunteer total above.</p>` : ''}
       <section class="xsec"><div class="xsh"><h2>Coming Up</h2></div>
@@ -1192,6 +1205,7 @@
           <p class="xnote">${hrs(ok.reduce((a, h) => a + h.minutes, 0))} approved hours all time.</p>`
         : `<div class="xlist"><a href="#/log">${ic('plus')}<span class="xtx"><b>No hours yet</b><small>Volunteered on your own? Log it for credit.</small></span>${chev()}</a></div>`}</section>`;
     if ($('#hall')) $('#hall').addEventListener('click', e => { $('#hlist').innerHTML = hours.map(hrow).join(''); e.currentTarget.remove(); });
+    main.querySelectorAll('[data-yr]').forEach(b => b.addEventListener('click', () => { S.actYear = Number(b.dataset.yr); vActivity(); }));
     main.querySelectorAll('[data-cancel]').forEach(b => b.addEventListener('click', async () => {
       if (!await ask('Cancel this shift?')) return;
       try { await api('DELETE', '/signups/' + b.dataset.cancel); toast('Shift canceled.'); vActivity(); } catch (err) { toast(err.message); }

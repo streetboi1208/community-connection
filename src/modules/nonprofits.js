@@ -8,7 +8,8 @@
 // Ships empty: Eddie enters the details himself (Dec 13 2026). Names already used on opportunities show up as
 // records with nothing else on file yet.
 const express = require('express');
-const { q, one, many, audit, setting } = require('../db');
+const { q, one, many, tx, audit, setting } = require('../db');
+const Names = require('../nonprofit-names');
 const A = require('../auth');
 const { Bad, str, int, bool, oneOf, today, toCsv } = require('../util');
 
@@ -164,6 +165,8 @@ function readBody(b, user, cur = {}) {
 r.post('/admin/nonprofits', manage, async (req, res) => {
   const v = readBody(req.body || {}, req.user);
   if (await one('SELECT 1 FROM nonprofits WHERE lower(name)=lower($1)', [v.name])) throw new Bad('A nonprofit with that name is already in the directory.', 409);
+  const merged = await one('SELECT n.name FROM nonprofit_aliases a JOIN nonprofits n ON n.id=a.nonprofit_id WHERE a.alias_key=$1', [Names.nameKey(v.name)]);
+  if (merged) throw new Bad(`That name was merged into "${merged.name}". Use that record, or undo the merge under Merge Duplicates.`, 409);
   const keys = Object.keys(v);
   const row = await one(`INSERT INTO nonprofits (${keys.join(',')}, updated_at, updated_by) VALUES (${keys.map((_, i) => '$' + (i + 1)).join(',')}, now(), $${keys.length + 1}) RETURNING id`,
     [...keys.map(k => v[k]), req.user.id]);
@@ -176,9 +179,15 @@ r.put('/admin/nonprofits/:id', manage, async (req, res) => {
   const cur = await loadOne(req.user, id);
   const v = readBody(req.body || {}, req.user, cur);
   if (v.name && await one('SELECT 1 FROM nonprofits WHERE lower(name)=lower($1) AND id<>$2', [v.name, id])) throw new Bad('Another nonprofit already has that name.', 409);
+  const merged = v.name && await one('SELECT n.name FROM nonprofit_aliases a JOIN nonprofits n ON n.id=a.nonprofit_id WHERE a.alias_key=$1 AND n.id<>$2', [Names.nameKey(v.name), id]);
+  if (merged) throw new Bad(`That name was merged into "${merged.name}". Pick another name, or undo the merge under Merge Duplicates.`, 409);
   const keys = Object.keys(v);
   if (!keys.length) return res.json({ ok: true });
-  await q(`UPDATE nonprofits SET ${keys.map((k, i) => `${k}=$${i + 2}`).join(', ')}, updated_at=now(), updated_by=$${keys.length + 2} WHERE id=$1`, [id, ...keys.map(k => v[k]), req.user.id]);
+  await tx(async c => {
+    await c.query(`UPDATE nonprofits SET ${keys.map((k, i) => `${k}=$${i + 2}`).join(', ')}, updated_at=now(), updated_by=$${keys.length + 2} WHERE id=$1`, [id, ...keys.map(k => v[k]), req.user.id]);
+    // Renaming carries hours logged under the old name along, and keeps the old name pointing here.
+    if (v.name && v.name !== cur.name) await Names.renameCascade(c, id, cur.name, v.name, req.user.id);
+  });
   await audit(req.user.id, 'nonprofit.update', `nonprofit:${id}`, { fields: keys });
   res.json({ ok: true });
 });
