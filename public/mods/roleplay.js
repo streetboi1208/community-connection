@@ -39,12 +39,13 @@
       + (r.scenarios.length ? `<div class="list" style="gap:10px">${r.scenarios.map(s => `<div class="panel rpcard">
           <div class="rpwho"><span class="rpav" aria-hidden="true">${esc(initials(s.persona.name))}</span><div><span class="eyebrow">${esc(s.dept || 'Customer')}</span><h2>${esc(s.title)}</h2></div></div>
           <small class="muted">${esc(s.persona.about || '')}</small>
+          ${s.draft ? `<div class="note warn" style="margin:0"><b>Draft preview.</b> Only admins and Compliance see this until it's signed off and published. Practice runs here earn no points.${s.needsDept ? ' The steps still need department validation.' : ''}</div>` : ''}
           <div class="rpmeta"><span class="pill">Your goal: ${esc(s.pathLabel)}</span>${s.pts ? `<span class="pill">+${C().n2(s.pts)} point${s.pts === 1 ? '' : 's'} the first time you pass</span>` : ''}${s.raffle ? '<span class="pill">+1 Training raffle entry</span>' : ''}${s.earned ? '<span class="pill ok">Passed</span>' : s.best ? `<span class="pill">Best ${s.best.score}%</span>` : ''}</div>
-          <div><button class="btn ${s.earned ? 'ghost' : 'red'}" type="button" data-rpgo="${s.id}" ${r.unavailable ? 'disabled' : ''}>${s.best ? 'Practice again' : 'Start'}</button></div></div>`).join('')}</div>`
+          <div style="display:flex;gap:8px;flex-wrap:wrap">${s.draft ? `<button class="btn red" type="button" data-rpgo="${s.id}" data-rppath="general" ${r.unavailable ? 'disabled' : ''}>Try as an employee (route the customer)</button><button class="btn ghost" type="button" data-rpgo="${s.id}" data-rppath="dept" ${r.unavailable ? 'disabled' : ''}>Try as ${esc(s.dept || 'the department')}</button>` : `<button class="btn ${s.earned ? 'ghost' : 'red'}" type="button" data-rpgo="${s.id}" ${r.unavailable ? 'disabled' : ''}>${s.best ? 'Practice again' : 'Start'}</button>`}</div></div>`).join('')}</div>`
         : `<div class="note">No practice conversations yet. New ones show up here once a department and Compliance have approved them.</div>`)
       + `<p class="chatfine">The customers are made up. Never type real customer names, card or account numbers, or contact details. Practice counts as training time: if you're paid hourly, practice during your scheduled hours.</p>`
       + (r.canPreview ? `<p><a class="btn ghost sm" href="#/admin/practice">Manage practice conversations</a></p>` : '');
-    main.querySelectorAll('[data-rpgo]').forEach(b => b.addEventListener('click', () => start(+b.dataset.rpgo)));
+    main.querySelectorAll('[data-rpgo]').forEach(b => b.addEventListener('click', () => start(+b.dataset.rpgo, b.dataset.rppath)));
   }
   async function start(id, path) {
     const { api, toast, go } = C();
@@ -241,8 +242,8 @@
     const slot = main.querySelector('#rpSlot'); if (!slot) return;
     C().get('/roleplay').then(r => {
       if (!slot.isConnected || (!r.scenarios.length && !r.canPreview)) return;
-      const n = r.scenarios.filter(s => !s.earned).length;
-      slot.innerHTML = `<a class="mrow xask" href="#/practice"><span class="xaskic">${C().I.chat || ''}</span><span class="grow"><b>Practice Conversations${AI}</b><small>${r.scenarios.length ? `Talk with a pretend customer. ${n ? `${n} to try.` : 'All passed. Practice anytime.'}` : 'Drafts waiting for sign-off (admins and Compliance only).'}</small></span>${C().I.right || ''}</a>`;
+      const live = r.scenarios.filter(s => !s.draft); const n = live.filter(s => !s.earned).length;
+      slot.innerHTML = `<a class="mrow xask" href="#/practice"><span class="xaskic">${C().I.chat || ''}</span><span class="grow"><b>Practice Conversations${AI}</b><small>${live.length ? `Talk with a pretend customer. ${n ? `${n} to try.` : 'All passed. Practice anytime.'}` : 'Preview drafts waiting for sign-off (admins and Compliance only).'}</small></span>${C().I.right || ''}</a>`;
     }).catch(() => {});
   }
 

@@ -327,12 +327,14 @@ function shapeForEmployee(s, me, best) {
 }
 r.get('/roleplay', signedIn, async (req, res) => {
   const me = await meRow(req.user.id);
-  const all = await many(`SELECT ${COLS} ${FROM} WHERE s.status='Published' ORDER BY s.published_at DESC, s.id DESC`);
+  // Admins and Compliance also see drafts here, marked as previews, so they can see exactly what employees will get.
+  const rv = canReview(req.user);
+  const all = await many(`SELECT ${COLS} ${FROM} WHERE s.status='Published' OR $1 ORDER BY (s.status='Published') DESC, s.published_at DESC, s.id DESC`, [rv]);
   const best = new Map((await many(`SELECT scenario_id, max(score)::int AS score, bool_or(passed) AS passed, count(*)::int AS tries
     FROM roleplay_sessions WHERE employee_id=$1 AND status='graded' AND NOT practice GROUP BY scenario_id`, [me.id])).map(x => [x.scenario_id, x]));
   const earned = new Map((await many('SELECT scenario_id, points, entries FROM roleplay_completions WHERE employee_id=$1', [me.id])).map(x => [x.scenario_id, x]));
   res.json({
-    scenarios: all.filter(s => inAud(s, me)).map(s => ({ ...shapeForEmployee(s, me, best.get(s.id)), earned: earned.has(s.id) ? { points: Number(earned.get(s.id).points), entries: earned.get(s.id).entries } : null })),
+    scenarios: all.filter(s => s.status !== 'Published' || inAud(s, me)).map(s => ({ ...shapeForEmployee(s, me, best.get(s.id)), draft: s.status !== 'Published', needsDept: !s.dv_at, earned: earned.has(s.id) ? { points: Number(earned.get(s.id).points), entries: earned.get(s.id).entries } : null })),
     unavailable: await unavailable(), canPreview: canReview(req.user)
   });
 });
