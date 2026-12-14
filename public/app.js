@@ -191,8 +191,61 @@
     const av = $('#avBtn');
     av.textContent = (S.me.first_name[0] + S.me.last_name[0]).toUpperCase();
     if (S.me.has_photo) av.innerHTML = `<img class="avimg" alt="" src="/api/people/${S.me.id}/photo">`;
-    av.setAttribute('aria-label', 'You: profile and more');
-    av.href = '#/more';
+    av.setAttribute('aria-label', 'Your account menu');
+    paintAvMenu();
+  }
+  // Tap your initials (top right) for a short menu: profile, activity, notifications, Admin Desk, Ledger, and Sign Out.
+  // Keyboard friendly: Enter/Space or Down Arrow opens it, arrows move, Esc or a tap outside closes it.
+  function paintAvMenu() {
+    const av = $('#avBtn');
+    let m = document.getElementById('avMenu');
+    if (!m) { m = document.createElement('div'); m.id = 'avMenu'; m.className = 'acctmenu'; m.setAttribute('role', 'menu'); m.hidden = true; $('#top').appendChild(m); }
+    av.setAttribute('aria-haspopup', 'menu'); av.setAttribute('aria-controls', 'avMenu');
+    if (m.hidden) av.setAttribute('aria-expanded', 'false');
+    const item = (h, label, icn, extra) => `<a role="menuitem" tabindex="-1" href="${h}">${I[icn] || ''}<span>${esc(label)}</span>${extra || ''}</a>`;
+    const w = waitingTotal();
+    m.innerHTML = `<div class="avhead"><b>${esc(S.me.first_name + ' ' + S.me.last_name)}</b><small>${esc(S.me.market || '')}${S.me.branch ? ', ' + esc(S.me.branch) : ''}</small></div>`
+      + item('#/profile', 'My Profile', 'user') + item('#/activity', 'My Activity', 'cal')
+      + item(live('inbox') || '#/more', 'Notifications', 'bell')
+      + (hasAdmin() ? item('#/admin', 'Admin Desk', 'grid', w ? `<span class="avbdg" aria-label="${w} waiting on you">${w}</span>` : '') : '')
+      + (S.asst ? item('#/ask', `Ask ${S.asst.name}`, 'chat') : '')
+      + item('#/more', 'Everything Else', 'more')
+      + '<div class="avsep" role="separator"></div>'
+      + `<button role="menuitem" tabindex="-1" type="button" class="avout" id="avOut">${I.out}<span>Sign Out</span></button>`;
+    m.querySelector('#avOut').addEventListener('click', () => { closeAvMenu(); signOut(); });
+    m.querySelectorAll('a').forEach(a => a.addEventListener('click', () => closeAvMenu()));
+    if (av.dataset.wired) return;
+    av.dataset.wired = '1';
+    const items = () => [...m.querySelectorAll('[role="menuitem"]')];
+    const open = focusFirst => {
+      const r = av.getBoundingClientRect();
+      m.style.top = Math.round(r.bottom + 8) + 'px';
+      m.style.right = Math.max(8, Math.round(window.innerWidth - r.right)) + 'px';
+      m.hidden = false; av.setAttribute('aria-expanded', 'true');
+      if (focusFirst) items()[0].focus();
+    };
+    av.addEventListener('click', e => { e.preventDefault(); m.hidden ? open(e.detail === 0) : closeAvMenu(); });
+    av.addEventListener('keydown', e => { if (e.key === 'ArrowDown') { e.preventDefault(); open(true); } });
+    m.addEventListener('keydown', e => {
+      const list = items(), i = list.indexOf(document.activeElement);
+      if (e.key === 'Escape') { e.preventDefault(); closeAvMenu(true); }
+      else if (e.key === 'ArrowDown') { e.preventDefault(); list[(i + 1) % list.length].focus(); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); list[(i - 1 + list.length) % list.length].focus(); }
+      else if (e.key === 'Home') { e.preventDefault(); list[0].focus(); }
+      else if (e.key === 'End') { e.preventDefault(); list[list.length - 1].focus(); }
+      else if (e.key === 'Tab') closeAvMenu();
+      else if (e.key === ' ' && document.activeElement && document.activeElement.tagName === 'A') { e.preventDefault(); document.activeElement.click(); }
+    });
+    document.addEventListener('pointerdown', e => { if (!m.hidden && !m.contains(e.target) && !av.contains(e.target)) closeAvMenu(); });
+    document.addEventListener('keydown', e => { if (e.key === 'Escape' && !m.hidden) closeAvMenu(true); });
+    window.addEventListener('resize', () => closeAvMenu());
+    window.addEventListener('hashchange', () => closeAvMenu());
+  }
+  function closeAvMenu(refocus) {
+    const m = document.getElementById('avMenu'), av = $('#avBtn');
+    if (!m || m.hidden) return;
+    m.hidden = true; av.setAttribute('aria-expanded', 'false');
+    if (refocus) av.focus();
   }
 
   // Feature modules: routes, live links that replace preview links, and admin tools.
@@ -1090,7 +1143,7 @@
     if (!S.dash) return go('#/');
     window.CCDash.view(main, { get, api, esc, toast, fmtDate, fmtT, n1, can, ask });
   }
-  async function signOut() { await api('POST', '/logout').catch(() => {}); S.me = null; S.meta = null; S.sum = null; S.checkinShown = false; S.asst = null; S.chat = null; go('#/login'); }
+  async function signOut() { closeAvMenu(); await api('POST', '/logout').catch(() => {}); S.me = null; S.meta = null; S.sum = null; S.checkinShown = false; S.asst = null; S.chat = null; go('#/login'); }
 
   function oppCard(o) {
     const left = o.cap - o.filled;
@@ -1368,14 +1421,14 @@
         <p class="muted" style="margin:0">CNB reaches everyone by text and email about events you signed up for and program news, never work. Messages go out 8 AM to 5 PM on weekdays; the only exception is a day-of update from an event you're at.</p>
         <div class="field"><label for="pp">Mobile number</label><input class="input" id="pp" name="phone" type="tel" value="${esc(p.phone || '')}" autocomplete="tel"><small>Only admins see it. Never shown to coworkers.</small></div>
         <div class="note"><b>Texts</b> ${p.text_consent_at ? 'are on, like they are for everyone.' : p.phone ? 'are off because this number replied STOP. Text START to the CNB number to turn them back on.' : 'go to the mobile number above.'} Message and data rates may apply. Reply HELP for help or STOP to stop texts; the Community Connection team is told so someone can follow up.</div>
-        <div id="emailpref" hidden></div>
+        <div class="note"><b>Email</b> goes to your CNB work email from the Culture Committee (culture@cnbtx.com). These are bank work emails, so they're always on.</div>
         <div class="field"><label>App notifications on this device</label><div class="btnrow" id="pushRow"><span class="muted">Checking…</span></div></div>
         ${p.personal_email ? `<div class="field"><label>Personal email</label><p style="margin:0">${esc(p.personal_email)} <button class="btn ghost sm" type="button" id="rmPe">Remove</button></p><small>We no longer collect personal email. You can remove the one on file.</small></div>` : ''}
         <div class="field"><label for="ps">Shirt size</label><select class="input" id="ps" name="shirt_size"><option value="">Not set</option>${S.meta.sizes.map(z => `<option ${p.shirt_size === z ? 'selected' : ''}>${z}</option>`).join('')}</select></div>
         <p class="err" id="pre" hidden></p>
         <button class="btn red" type="submit">Save</button></form></div>
       <div class="panel" id="seats"></div>`;
-    boardSeats(); emailPrefs(); pushRow();
+    boardSeats(); pushRow();
     $('#so').addEventListener('click', signOut);
     if ($('#fixInfo')) $('#fixInfo').addEventListener('click', () => checkinModal(true));
     if ($('#rmPe')) $('#rmPe').addEventListener('click', async () => { try { await api('PATCH', '/me', { personal_email: '' }); S.me = null; toast('Removed.'); route(); } catch (err) { toast(err.message); } });
@@ -2258,18 +2311,27 @@
   const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
   function planFolder(all, builtIn, mopts, drawAlbums) {
     const ev = new Map();
+    const VID_RX = /\.(mp4|mov|m4v|avi|mts)$/i;
+    const segs = f => (f.webkitRelativePath || f.name).split('/');
+    // With month folders (CNB 2026/02, 03 ...), only month/event folders count: loose files in a month folder and
+    // other top-level folders (videos, CNB history) are left out.
+    const hasMonths = all.some(f => { const g = segs(f); return g.length > 3 && /^\d{1,2}$/.test(g[1]); });
+    const videoOnly = new Map();
     for (const f of all) {
-      if (!IMG_RX.test(f.name) || f.size === 0) continue;
-      const seg = (f.webkitRelativePath || f.name).split('/');
+      if (f.name.startsWith('._') || f.name.startsWith('.') || f.size === 0) continue; // macOS AppleDouble / hidden files
+      const seg = segs(f);
       const root = seg.length > 1 ? seg[0] : ''; const dirs = seg.slice(1, -1);
       let month = '', name;
       if (dirs.length && /^\d{1,2}$/.test(dirs[0])) { month = dirs[0].padStart(2, '0'); name = dirs[1] || ''; } else name = dirs[0] || root || 'Photos';
+      if (hasMonths && (!month || dirs.length < 2)) continue;
       name = name.trim();
       if (!name || FINAL_RX.test(name)) name = root || 'Photos';
       const key = `${month}/${name}`;
+      if (!IMG_RX.test(f.name)) { if (VID_RX.test(f.name)) videoOnly.set(key, { month, name, root, videos: (videoOnly.get(key)?.videos || 0) + 1 }); continue; }
       if (!ev.has(key)) ev.set(key, { key, month, name, root, final: [], other: [] });
       (dirs.some(d => FINAL_RX.test(d)) ? ev.get(key).final : ev.get(key).other).push(f);
     }
+    for (const k of ev.keys()) videoOnly.delete(k);
     const list = [...ev.values()].sort((a, b) => a.key.localeCompare(b.key));
     const yr = (list[0] && /20\d\d/.exec(list[0].root)) ? /20\d\d/.exec(list[0].root)[0] : S.meta.today.slice(0, 4);
     const built = new Set(builtIn.map(s => s.toLowerCase()));
@@ -2291,7 +2353,20 @@
         <td><input class="input" data-title="${k}" value="${esc(x.title)}" maxlength="120"></td><td><small>${esc(x.source)}</small></td><td class="num">${x.files.length}</td>
         <td><select class="input" data-mkt="${k}">${mopts(/lubbock|ttu/i.test(x.name) ? 'Lubbock' : /dallas|dfw|fort worth/i.test(x.name) ? 'Dallas' : 'Permian Basin')}</select></td>
         <td><small>${x.inGallery ? 'Already in the Photo Gallery' : x.final.length ? `Final folder (${x.other.length} others ignored)` : 'No Final folder: not uploaded unless you tick it'}</small></td></tr>`))}
-      <div class="btnrow"><button class="btn red" id="pgo">Upload <span id="pcount">${total()}</span> photos</button></div><div id="pprog" aria-live="polite"></div>`;
+      <div class="btnrow"><button class="btn red" id="pgo">Upload <span id="pcount">${total()}</span> photos</button>${list.some(x => !x.final.length) || videoOnly.size ? `<button class="btn" id="pmiss" type="button">Download the list of folders without a Final (${list.filter(x => !x.final.length).length + videoOnly.size})</button>` : ''}</div><div id="pprog" aria-live="polite"></div>`;
+    // A checklist of event folders with no Final folder, so they can be exported and picked again later.
+    const miss = $('#pmiss');
+    if (miss) miss.addEventListener('click', () => {
+      const cell = v => `"${String(v).replace(/"/g, '""')}"`;
+      const path = x => [x.root, x.month, x.name].filter(Boolean).join('/');
+      const rows = [...list.filter(x => !x.final.length).map(x => [x.month, x.name, x.other.length, path(x), 'Photos, no Final folder']),
+        ...[...videoOnly.values()].map(x => [x.month, x.name, 0, path(x), `Video only (${x.videos})`])]
+        .sort((a, b) => `${a[0]}/${a[1]}`.localeCompare(`${b[0]}/${b[1]}`)).map(r => r.map(cell).join(','));
+      const csv = ['Month,Event folder,Photos outside Final,Folder path,Note', ...rows].join('\r\n');
+      const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
+      a.download = 'Event folders without a Final folder.csv'; document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    });
     $('#pplan').querySelectorAll('[data-use]').forEach(c => c.addEventListener('change', () => { list[c.dataset.use].use = c.checked; $('#pcount').textContent = total(); }));
     const go2 = $('#pgo'); if (!go2) return;
     go2.addEventListener('click', async () => {
@@ -2967,7 +3042,7 @@
     if (sv.configured) return `${esc(sv.providerLabel)} is connected. Administrators can send a test to their own work email to check that it arrives. Sending to employees turns on when an administrator sets <code>MAIL_LIVE</code> to <code>true</code> in Render.`;
     return `You can write and save drafts now. Nothing is sent until IT finishes the email setup for ${esc(sv.from)} and an administrator adds the service keys in Render${sv.missing.length ? ` (still missing: ${sv.missing.map(k => `<code>${esc(k)}</code>`).join(', ')})` : ''}. Keys are never shown here.`;
   }
-  const reachLine = r => `<b>${r.reach}</b> of ${r.total} ${r.total === 1 ? 'person' : 'people'} can get this email${r.noEmail ? ` · ${r.noEmail} have no CNB work email on file` : ''}${r.optedOut ? ` · ${r.optedOut} stopped these emails` : ''}${r.otherDomain ? ` · ${r.otherDomain} have a non-CNB address (skipped)` : ''}`;
+  const reachLine = r => `<b>${r.reach}</b> of ${r.total} ${r.total === 1 ? 'person' : 'people'} can get this email${r.noEmail ? ` · ${r.noEmail} have no CNB work email on file` : ''}${r.otherDomain ? ` · ${r.otherDomain} have a non-CNB address (skipped)` : ''}`;
 
   async function vAdminEmail() {
     const d = await get('/admin/email');
@@ -3072,7 +3147,7 @@
     });
   }
 
-  // Profile: turn Community Connection emails on or off.
+  // Profile: app notifications on this device.
   async function pushRow() {
     const box = $('#pushRow'); if (!box) return;
     if (!pushSupported()) { box.innerHTML = `<small class="muted">${isIOS() && !standalone() ? 'On iPhone, add the app to your Home Screen first (Share, then Add to Home Screen), then turn them on here.' : "This browser doesn't support app notifications."}</small>`; return; }
@@ -3085,17 +3160,6 @@
     if ($('#pOff')) $('#pOff').addEventListener('click', async () => { await pushOff(); pushRow(); });
     if ($('#pTest')) $('#pTest').addEventListener('click', async () => { try { const r = await api('POST', '/push/test'); toast(r.delivered ? 'Sent. It should pop up in a moment.' : 'Not delivered. Try turning notifications off and on.'); } catch (err) { toast(err.message); } });
   }
-  async function emailPrefs() {
-    const box = $('#emailpref'); if (!box) return;
-    const p = await get('/email-prefs').catch(() => null);
-    if (!p || !p.hasWorkEmail) return;
-    box.hidden = false;
-    box.innerHTML = `<label class="toggle" style="align-items:flex-start"><input type="checkbox" id="emon" ${p.on ? 'checked' : ''}><span class="sw"></span><small><b>Email</b> to my CNB work email from ${esc(p.from)} (on for everyone). Turn off to opt out.</small></label>`;
-    $('#emon').addEventListener('change', async e => {
-      try { await api('PUT', '/email-prefs', { on: e.target.checked }); toast(e.target.checked ? 'Emails are on.' : 'Emails are off.'); } catch (err) { e.target.checked = !e.target.checked; toast(err.message); }
-    });
-  }
-
   // ================= photo gallery (live) =================
   // Kept simple (Eddie, Dec 13 2026): albums grouped by month in a tight photo grid; the date and photo count sit on a
   // navy bar inside each cover. No event names (they may be wrong).

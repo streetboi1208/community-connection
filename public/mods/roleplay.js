@@ -23,7 +23,7 @@
   const svg = (n, s) => (C().I[n] || '').replace('<svg', `<svg width="${s}" height="${s}"`);
   const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition || null;
   const canSpeak = 'speechSynthesis' in window;
-  const st = { voice: false, tab: 'scen' };
+  const st = { voice: true, tab: 'scen' }; // the customer speaks out loud by default (Eddie, Dec 14)
   let S = null; // the conversation on screen
   let D = null; // the scenario being built
   const initials = n => String(n || '?').split(/\s+/).map(w => w[0]).join('').slice(0, 2).toUpperCase();
@@ -39,12 +39,13 @@
       + (r.scenarios.length ? `<div class="list" style="gap:10px">${r.scenarios.map(s => `<div class="panel rpcard">
           <div class="rpwho"><span class="rpav" aria-hidden="true">${esc(initials(s.persona.name))}</span><div><span class="eyebrow">${esc(s.dept || 'Customer')}</span><h2>${esc(s.title)}</h2></div></div>
           <small class="muted">${esc(s.persona.about || '')}</small>
+          ${s.draft ? `<div class="note warn" style="margin:0"><b>Draft preview.</b> Only admins and Compliance see this until it's signed off and published. Practice runs here earn no points.${s.needsDept ? ' The steps still need department validation.' : ''}</div>` : ''}
           <div class="rpmeta"><span class="pill">Your goal: ${esc(s.pathLabel)}</span>${s.pts ? `<span class="pill">+${C().n2(s.pts)} point${s.pts === 1 ? '' : 's'} the first time you pass</span>` : ''}${s.raffle ? '<span class="pill">+1 Training raffle entry</span>' : ''}${s.earned ? '<span class="pill ok">Passed</span>' : s.best ? `<span class="pill">Best ${s.best.score}%</span>` : ''}</div>
-          <div><button class="btn ${s.earned ? 'ghost' : 'red'}" type="button" data-rpgo="${s.id}" ${r.unavailable ? 'disabled' : ''}>${s.best ? 'Practice again' : 'Start'}</button></div></div>`).join('')}</div>`
+          <div style="display:flex;gap:8px;flex-wrap:wrap">${s.draft ? `<button class="btn red" type="button" data-rpgo="${s.id}" data-rppath="general" ${r.unavailable ? 'disabled' : ''}>Try as an employee (route the customer)</button><button class="btn ghost" type="button" data-rpgo="${s.id}" data-rppath="dept" ${r.unavailable ? 'disabled' : ''}>Try as ${esc(s.dept || 'the department')}</button>` : `<button class="btn ${s.earned ? 'ghost' : 'red'}" type="button" data-rpgo="${s.id}" ${r.unavailable ? 'disabled' : ''}>${s.best ? 'Practice again' : 'Start'}</button>`}</div></div>`).join('')}</div>`
         : `<div class="note">No practice conversations yet. New ones show up here once a department and Compliance have approved them.</div>`)
       + `<p class="chatfine">The customers are made up. Never type real customer names, card or account numbers, or contact details. Practice counts as training time: if you're paid hourly, practice during your scheduled hours.</p>`
       + (r.canPreview ? `<p><a class="btn ghost sm" href="#/admin/practice">Manage practice conversations</a></p>` : '');
-    main.querySelectorAll('[data-rpgo]').forEach(b => b.addEventListener('click', () => start(+b.dataset.rpgo)));
+    main.querySelectorAll('[data-rpgo]').forEach(b => b.addEventListener('click', () => start(+b.dataset.rpgo, b.dataset.rppath)));
   }
   async function start(id, path) {
     const { api, toast, go } = C();
@@ -65,47 +66,63 @@
         <textarea id="rpq" rows="1" maxlength="400" placeholder="Type what you'd say to ${esc(sc.persona.name.split(' ')[0])}"></textarea>
         ${SpeechRec ? `<button class="btn ghost xmic" type="button" id="rpMic" aria-pressed="false" aria-label="Speak instead of typing">${C().I.mic || 'Mic'}</button>` : ''}
         <button class="btn red" type="submit" aria-label="Send">${C().I.send || 'Send'}</button></form>
-      <div class="rptools"><small class="muted" id="rpleft"></small><span style="display:flex;gap:8px;flex-wrap:wrap">${canSpeak ? `<button class="btn ghost sm" type="button" id="rpVoice" aria-pressed="${st.voice}">${st.voice ? 'Voice on' : 'Hear the customer'}</button>` : ''}<button class="btn sm" type="button" id="rpDone">Finish and get feedback</button></span></div>
+      <div class="rptools"><small class="muted" id="rpleft"></small><span style="display:flex;gap:8px;flex-wrap:wrap">${canSpeak ? `<button class="btn ghost sm" type="button" id="rpVoice" aria-pressed="${st.voice}">${st.voice ? 'Customer voice: on' : 'Customer voice: off'}</button>` : ''}<button class="btn sm" type="button" id="rpDone">End call and get feedback</button></span></div>
       <p class="chatfine">${AI} The customer is played by AI and is made up. Feedback only uses steps approved by the department and Compliance.</p>`;
     const box = main.querySelector('#rpchat');
     const paint = () => {
-      box.innerHTML = S.turns.map(t => t.who === 'emp' ? `<div class="msg me">${esc(t.text)}</div>` : `<div class="msg bot"><span class="who">${esc(sc.persona.name)} · pretend customer</span>${esc(t.text)}</div>`).join('')
-        + (S.ended ? `<div class="note">${esc(sc.persona.name.split(' ')[0])} has ended the call. Tap <b>Finish and get feedback</b>.</div>` : '');
+      box.innerHTML = S.turns.map((t, i) => t.who === 'emp' ? `<div class="msg me">${esc(t.text)}</div>` : `<div class="msg bot"><span class="who">${esc(sc.persona.name)} · pretend customer${canSpeak ? ` <button class="linkbtn" type="button" data-rpplay="${i}" aria-label="Play this out loud">▶ Play</button>` : ''}</span>${esc(t.text)}</div>`).join('')
+        + (S.ended ? `<div class="note">${esc(sc.persona.name.split(' ')[0])} has ended the call. Tap <b>End call and get feedback</b>.</div>` : '');
       main.querySelector('#rpleft').textContent = S.ended ? '' : `${S.turnsLeft} repl${S.turnsLeft === 1 ? 'y' : 'ies'} left`;
       main.querySelector('#rpq').disabled = S.ended;
     };
     paint();
-    const speak = t => { if (!st.voice || !canSpeak) return; try { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(t); u.lang = 'en-US'; speechSynthesis.speak(u); } catch (e) { /* no voice on this device */ } };
+    // Spoken replies use the device's own voices (free, nothing leaves the phone). Phones only allow speech after a tap,
+    // so every tap (send, mic, Play) "unlocks" it; a deeper, US-English voice is preferred for John.
+    const pickVoice = () => { const vs = canSpeak ? speechSynthesis.getVoices().filter(v => /^en[-_]US/i.test(v.lang)) : []; return vs.find(v => /Aaron|Alex|Daniel|Fred|Tom|David|Mark|Guy|Male/i.test(v.name)) || vs[0] || null; };
+    const speak = (t, force) => { if ((!st.voice && !force) || !canSpeak) return; try { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(t); u.lang = 'en-US'; const v = pickVoice(); if (v) u.voice = v; u.rate = 1; speechSynthesis.speak(u); } catch (e) { /* no voice on this device */ } };
+    const unlock = () => { if (!canSpeak || st.unlocked) return; try { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u); st.unlocked = true; } catch (e) { /* ignore */ } };
     if (S.turns.length === 1) speak(S.turns[0].text);
-    main.querySelector('#rpf').addEventListener('submit', async e => {
-      e.preventDefault(); stopMic();
-      const q = main.querySelector('#rpq'); const text = q.value.trim(); if (!text || S.ended) return;
+    box.addEventListener('click', e => { const b = e.target.closest('[data-rpplay]'); if (b) speak(S.turns[+b.dataset.rpplay].text, true); });
+    let busy = false;
+    const send = async () => {
+      stopMic(true); unlock();
+      const q = main.querySelector('#rpq'); const text = q.value.trim(); if (!text || S.ended || busy) return false;
+      busy = true;
       S.turns.push({ who: 'emp', text }); q.value = ''; paint();
       box.insertAdjacentHTML('beforeend', `<div class="typing">${esc(sc.persona.name.split(' ')[0])} is answering…</div>`);
       try {
         const r = await C().api('POST', `/roleplay/sessions/${S.id}/say`, { text });
         S.turns.push({ who: 'cust', text: r.reply }); S.ended = r.ended; S.turnsLeft = r.turnsLeft; speak(r.reply);
-      } catch (err) { S.turns.pop(); q.value = text; C().toast(err.message); }
+      } catch (err) { S.turns.pop(); q.value = text; C().toast(err.message); busy = false; paint(); return false; }
+      busy = false;
       paint(); box.lastElementChild && box.lastElementChild.scrollIntoView({ block: 'nearest' });
       if (!S.ended) main.querySelector('#rpq').focus();
-    });
+      return true;
+    };
+    main.querySelector('#rpf').addEventListener('submit', e => { e.preventDefault(); send(); });
     let rec = null;
-    const stopMic = () => { if (rec) { try { rec.stop(); } catch (e) { /* stopped */ } } };
+    // quiet=true: stop listening without letting a late result write the words back into the box after they were sent.
+    const stopMic = quiet => { if (rec) { const r0 = rec; if (quiet) { r0.onresult = null; r0.onend = null; rec = null; if (mic) { mic.setAttribute('aria-pressed', 'false'); mic.classList.remove('on'); } } try { r0.stop(); } catch (e) { /* stopped */ } } };
     const mic = main.querySelector('#rpMic');
     if (mic) mic.addEventListener('click', () => {
+      unlock();
       if (rec) return stopMic();
       const q = main.querySelector('#rpq'); const before = q.value ? q.value.replace(/\s*$/, ' ') : '';
       rec = new SpeechRec(); rec.lang = 'en-US'; rec.interimResults = true; rec.continuous = false;
       rec.onresult = ev => { q.value = (before + [...ev.results].map(x => x[0].transcript).join('')).slice(0, 400); };
-      rec.onend = () => { rec = null; mic.setAttribute('aria-pressed', 'false'); mic.classList.remove('on'); };
+      // Talk mode: when you stop talking, what you said is sent to the customer (you can still type and edit instead).
+      rec.onend = () => { rec = null; mic.setAttribute('aria-pressed', 'false'); mic.classList.remove('on'); if (q.value.trim() && q.value.trim() !== before.trim()) send(); };
       rec.onerror = () => { rec = null; mic.setAttribute('aria-pressed', 'false'); mic.classList.remove('on'); };
       mic.setAttribute('aria-pressed', 'true'); mic.classList.add('on'); rec.start();
     });
     const vb = main.querySelector('#rpVoice');
-    if (vb) vb.addEventListener('click', () => { st.voice = !st.voice; vb.setAttribute('aria-pressed', st.voice); vb.textContent = st.voice ? 'Voice on' : 'Hear the customer'; if (!st.voice) speechSynthesis.cancel(); });
+    if (vb) vb.addEventListener('click', () => { st.voice = !st.voice; vb.setAttribute('aria-pressed', st.voice); vb.textContent = st.voice ? 'Customer voice: on' : 'Customer voice: off'; if (st.voice) unlock(); else speechSynthesis.cancel(); });
     main.querySelector('#rpDone').addEventListener('click', async e => {
-      const b = e.currentTarget; b.disabled = true; b.textContent = 'Checking your conversation…'; stopMic(); if (canSpeak) speechSynthesis.cancel();
-      try { S = await C().api('POST', `/roleplay/sessions/${S.id}/finish`); vResult(); } catch (err) { C().toast(err.message); b.disabled = false; b.textContent = 'Finish and get feedback'; }
+      const b = e.currentTarget; b.disabled = true;
+      // Words still in the box (typed or spoken) are sent first, so nothing you said is lost.
+      if (main.querySelector('#rpq').value.trim() && !S.ended) { if (!(await send())) { b.disabled = false; return; } }
+      b.textContent = 'Checking your conversation…'; stopMic(true); if (canSpeak) speechSynthesis.cancel();
+      try { S = await C().api('POST', `/roleplay/sessions/${S.id}/finish`); vResult(); } catch (err) { C().toast(err.message); b.disabled = false; b.textContent = 'End call and get feedback'; }
     });
   }
 
@@ -160,6 +177,7 @@
     const { get } = C();
     const [meta, r, list] = await Promise.all([get('/admin/roleplay/meta'), id === 'new' ? Promise.resolve({ scenario: blank() }) : get('/admin/roleplay/' + id), get('/admin/roleplay')]);
     D = r.scenario; D._meta = meta; D._mng = list.canManage; D._comp = list.isComp;
+    D._people = list.canManage && id !== 'new' ? (await get('/admin/reviews/people')).people : [];
     paint();
   }
   function stepsEditor(key, label, help, crit) {
@@ -171,6 +189,21 @@
         ${crit ? `<label style="display:inline-flex;gap:6px;align-items:center;margin-top:4px"><input type="checkbox" data-rpc="${key}|${i}" ${s.crit ? 'checked' : ''} ${ro ? 'disabled' : ''}> Must do (missing it means no pass)</label>` : ''}</div>
         ${ro ? '' : `<div><button class="btn sm ghost" type="button" data-rpdel="${key}|${i}" aria-label="Remove">✕</button></div>`}</div>`).join('') || '<p class="muted">None yet.</p>'}
       ${ro ? '' : `<button class="btn sm ghost" type="button" data-rpadd="${key}">Add ${crit ? 'step' : 'item'}</button>`}</div>`;
+  }
+  // Reviewer picker: an employee list (no typed names). The owning department's people are listed first.
+  function picker(id, first, firstLabel, only) {
+    const { esc } = C(); const ppl = D._people || [];
+    const a = ppl.filter(first); const b = only ? [] : ppl.filter(x => !first(x));
+    const opt = x => `<option value="${x.id}">${esc(x.name)}${x.title ? ' · ' + esc(x.title) : ''}${!first(x) && x.department ? ' · ' + esc(x.department) : ''}</option>`;
+    return `<select id="${id}"><option value="">Pick a person</option>${a.length ? `<optgroup label="${esc(firstLabel || 'Compliance')}">${a.map(opt).join('')}</optgroup>` : ''}${b.length ? `<optgroup label="Everyone else">${b.map(opt).join('')}</optgroup>` : ''}</select>`;
+  }
+  function revLine(list) {
+    const { esc, fmtDate } = C(); const x = (list || [])[0];
+    if (!x) return '';
+    const when = t => fmtDate(String(t).slice(0, 10), { month: 'short', day: 'numeric' });
+    if (x.status === 'pending') return `<br><small>Waiting on <b>${esc(x.reviewer)}</b> (asked ${when(x.assigned_at)})</small>`;
+    if (x.status === 'changes') return `<br><small style="color:var(--red)">${esc(x.reviewer)} asked for changes: ${esc(x.note)}</small>`;
+    return '';
   }
   function paint() {
     const { esc, main, fmtDate } = C(); const d = D; const ro = !d._mng; const p = d.persona;
@@ -196,10 +229,10 @@
       ${stepsEditor('never', 'Never Do (Any Path)', 'Any of these in the conversation means no pass.', false)}
       ${d._mng ? `<div style="display:flex;gap:8px;flex-wrap:wrap;margin:8px 0 16px"><button class="btn red" type="button" id="rpSave">Save</button>${d.id ? `<button class="btn ghost" type="button" data-rptry="general">Try: route the customer</button><button class="btn ghost" type="button" data-rptry="dept">Try: department steps</button>` : ''}${d.id ? '<button class="btn ghost" type="button" id="rpDel">Delete</button>' : ''}</div><small class="muted">Saving changes to the customer or the steps clears the department validation and the Compliance review, and moves a published scenario back to Draft.</small>` : d.id ? `<div style="display:flex;gap:8px;flex-wrap:wrap;margin:8px 0 16px"><button class="btn ghost" type="button" data-rptry="general">Try: route the customer</button><button class="btn ghost" type="button" data-rptry="dept">Try: department steps</button></div>` : ''}
       ${d.id ? `<div class="panel rpsign"><h2>Sign-Offs and Publishing</h2>
-        <div class="row"><div><b>1. Department validation</b><br>${d.dv_at ? `<span class="pill ok">Validated</span> by ${esc(d.dv_name)}${d.dv_title ? ', ' + esc(d.dv_title) : ''} on ${fmtDate(d.dv_at.slice(0, 10), { month: 'short', day: 'numeric', year: 'numeric' })}<br><small class="muted">Recorded by ${esc(d.dv_rec_who || '')}</small>` : '<span class="rpflag">Needs department validation</span>'}</div>
-          ${d._mng ? (d.dv_at ? '<div><button class="btn sm ghost" type="button" id="rpDvClear">Clear validation</button></div>' : `<div><label>Who in ${esc(deptName)} checked the steps?<input type="text" id="rpDvName" placeholder="Name"></label><label>Their title<input type="text" id="rpDvTitle" placeholder="Title (optional)"></label><button class="btn sm red" type="button" id="rpDv">Record validation</button></div>`) : ''}</div>
-        <div class="row"><div><b>2. Compliance review</b><br>${d.cr ? `<span class="pill ok">Reviewed</span> by ${esc(d.cr_who || '')}` : '<small style="color:var(--red)">Not reviewed yet</small>'}<br><small class="muted">Checks for UDAAP and that nothing gives customers wrong guidance.</small></div>
-          ${d._comp ? `<div><button class="btn sm ${d.cr ? 'ghost' : 'red'}" type="button" id="rpCr" data-ok="${d.cr ? 0 : 1}">${d.cr ? 'Undo review' : 'Mark reviewed'}</button></div>` : ''}</div>
+        <div class="row"><div><b>1. Department validation</b><br>${d.dv_at ? `<span class="pill ok">Validated</span> by ${esc(d.dv_name)}${d.dv_title ? ', ' + esc(d.dv_title) : ''} on ${fmtDate(d.dv_at.slice(0, 10), { month: 'short', day: 'numeric', year: 'numeric' })}<br><small class="muted">Signed off in their own account</small>` : '<span class="rpflag">Needs department validation</span>'}${revLine((d.reviews || {}).dept)}</div>
+          ${d._mng ? (d.dv_at ? '<div><button class="btn sm ghost" type="button" id="rpDvClear">Clear validation</button></div>' : `<div><label>Who in ${esc(deptName)} should check the steps?${picker('rpDvWho', x => x.department_id === +d.dept_id, `${deptName}`)}</label><button class="btn sm red" type="button" id="rpDv">Send for review</button><br><small class="muted">They get a notification and approve in their own account.</small></div>`) : ''}</div>
+        <div class="row"><div><b>2. Compliance review</b><br>${d.cr ? `<span class="pill ok">Reviewed</span> by ${esc(d.cr_who || '')}` : '<small style="color:var(--red)">Not reviewed yet</small>'}${revLine((d.reviews || {}).comp)}<br><small class="muted">Checks for UDAAP and that nothing gives customers wrong guidance.</small></div>
+          ${d._comp ? `<div><button class="btn sm ${d.cr ? 'ghost' : 'red'}" type="button" id="rpCr" data-ok="${d.cr ? 0 : 1}">${d.cr ? 'Undo review' : 'Mark reviewed'}</button></div>` : d._mng && !d.cr ? `<div><label>Ask someone in Compliance${picker('rpCrWho', x => x.comp, null, true)}</label><button class="btn sm ghost" type="button" id="rpCrAsk">Send for review</button></div>` : ''}</div>
         <div class="row"><div><b>3. Publish</b><br>${statusPill(d)}${d.blockers.length ? `<br><small class="muted">Still needed: ${d.blockers.map(esc).join(', ')}</small>` : ''}</div>
           ${d._mng ? `<div>${d.status === 'Published' ? '<button class="btn sm ghost" type="button" id="rpUnpub">Unpublish</button>' : `<button class="btn sm red" type="button" id="rpPub" ${d.blockers.length ? 'disabled' : ''}>Publish</button>`}</div>` : ''}</div></div>` : ''}`;
     wire();
@@ -228,7 +261,8 @@
       } catch (e) { toast(e.message); }
     });
     on('#rpDel', 'click', async () => { if (!await C().ask('Delete this scenario? This can’t be undone.')) return; try { await api('DELETE', '/admin/roleplay/' + d.id); toast('Deleted.'); go('#/admin/practice'); } catch (e) { toast(e.message); } });
-    on('#rpDv', 'click', () => act(() => api('POST', `/admin/roleplay/${d.id}/validate`, { name: main.querySelector('#rpDvName').value, title: main.querySelector('#rpDvTitle').value }), 'Department validation recorded.'));
+    on('#rpDv', 'click', () => { const v = main.querySelector('#rpDvWho').value; if (!v) return toast('Pick who should check the steps.'); act(() => api('POST', `/admin/roleplay/${d.id}/validate`, { reviewer_id: +v }), 'Sent. They get a notification and sign off in My Reviews.'); });
+    on('#rpCrAsk', 'click', () => { const v = main.querySelector('#rpCrWho').value; if (!v) return toast('Pick someone in Compliance.'); act(() => api('POST', `/admin/roleplay/${d.id}/compliance-assign`, { reviewer_id: +v }), 'Sent to Compliance.'); });
     on('#rpDvClear', 'click', () => act(() => api('POST', `/admin/roleplay/${d.id}/validate`, { clear: true }), 'Validation cleared.'));
     on('#rpCr', 'click', x => act(() => api('POST', `/admin/roleplay/${d.id}/compliance`, { ok: x.dataset.ok === '1' }), x.dataset.ok === '1' ? 'Marked reviewed.' : 'Review undone.'));
     on('#rpPub', 'click', () => act(() => api('POST', `/admin/roleplay/${d.id}/publish`, {}), 'Published. It now shows under Training > Practice Conversations.'));
@@ -241,11 +275,12 @@
     const slot = main.querySelector('#rpSlot'); if (!slot) return;
     C().get('/roleplay').then(r => {
       if (!slot.isConnected || (!r.scenarios.length && !r.canPreview)) return;
-      const n = r.scenarios.filter(s => !s.earned).length;
-      slot.innerHTML = `<a class="mrow xask" href="#/practice"><span class="xaskic">${C().I.chat || ''}</span><span class="grow"><b>Practice Conversations${AI}</b><small>${r.scenarios.length ? `Talk with a pretend customer. ${n ? `${n} to try.` : 'All passed. Practice anytime.'}` : 'Drafts waiting for sign-off (admins and Compliance only).'}</small></span>${C().I.right || ''}</a>`;
+      const live = r.scenarios.filter(s => !s.draft); const n = live.filter(s => !s.earned).length;
+      slot.innerHTML = `<a class="mrow xask" href="#/practice"><span class="xaskic">${C().I.chat || ''}</span><span class="grow"><b>Practice Conversations${AI}</b><small>${live.length ? `Talk with a pretend customer. ${n ? `${n} to try.` : 'All passed. Practice anytime.'}` : 'Preview drafts waiting for sign-off (admins and Compliance only).'}</small></span>${C().I.right || ''}</a>`;
     }).catch(() => {});
   }
 
+  window.CC_RP_START = start; // My Reviews uses this to let a reviewer try the conversation
   window.CC_MODS.push({
     name: 'roleplay',
     routes: [[/^#\/practice$/, vPractice], [/^#\/practice\/(\d+)\/talk$/, vTalk], [/^#\/admin\/practice$/, vAdmin], [/^#\/admin\/practice\/(new|\d+)$/, vBuild]],

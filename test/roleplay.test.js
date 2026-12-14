@@ -48,7 +48,7 @@ const { createApp } = require('../src/server');
 const H = require('../src/assistant');
 const { makeClient, addPerson } = require('./_client');
 
-let base, server, sid, cardDept;
+let base, server, sid, cardDept, CARA, CORA;
 const Client = makeClient(() => base, { one, q });
 const C = {};
 const calls = [];
@@ -73,7 +73,8 @@ test.before(async () => {
   await addPerson(db, 'R-1', 'ada.admin', { roles: ['admin'] });
   await addPerson(db, 'R-2', 'cora.comp', { roles: ['comp'] });
   await addPerson(db, 'R-3', 'eve.emp', {});
-  const cara = await addPerson(db, 'R-4', 'cara.card', {});
+  const cara = await addPerson(db, 'R-4', 'cara.card', {}); CARA = cara;
+  CORA = (await one(`SELECT id FROM employees WHERE username='cora.comp'`)).id;
   await q('UPDATE employees SET department_id=$1 WHERE id=$2', [cardDept, cara]);
   server = createApp().listen(0); await new Promise(r => server.once('listening', r));
   base = `http://127.0.0.1:${server.address().port}`;
@@ -89,12 +90,33 @@ test('the sample is a draft that needs department validation; employees cannot s
   assert.ok(s.blockers.includes('Department validation') && s.blockers.includes('Compliance review'));
   assert.equal(s.dept_id, cardDept, 'owner picked from a department named like "card"');
   assert.deepEqual((await C.eve.get('/api/roleplay')).data.scenarios, []);
+  // Admins and Compliance see the draft on the employee page as a preview; trying it is practice only.
+  const pv = (await C.ada.get('/api/roleplay')).data.scenarios;
+  assert.equal(pv.length, 1); assert.equal(pv[0].draft, true); assert.equal(pv[0].needsDept, true);
+  assert.equal((await C.cora.get('/api/roleplay')).data.scenarios[0].draft, true);
+  const tryIt = (await C.ada.post(`/api/roleplay/${sid}/start`, { path: 'dept' })).data;
+  assert.equal(tryIt.practice, true); assert.match(tryIt.screen, /Temporarily blocked/);
   assert.equal((await C.eve.post(`/api/roleplay/${sid}/start`)).status, 404);
   assert.equal((await C.eve.get('/api/admin/roleplay')).status, 403);
   // Publish is blocked; the placeholder step has to be replaced before validation; only Compliance can review.
   assert.equal((await C.ada.post(`/api/admin/roleplay/${sid}/publish`)).status, 400);
-  assert.match((await C.ada.post(`/api/admin/roleplay/${sid}/validate`, { name: 'Pat Card', title: 'Card Services Manager' })).data.error, /placeholder/);
+  // The reviewer is picked from the employee list and signs off in their own account; a placeholder step can't be approved.
+  assert.equal((await C.ada.post(`/api/admin/roleplay/${sid}/validate`, { reviewer_id: CARA })).status, 200);
+  const mine = (await C.cara.get('/api/reviews')).data;
+  assert.equal(mine.todo.length, 1); assert.match(mine.todo[0].title, /Debit Card/);
+  const rid = mine.todo[0].id;
+  assert.equal((await C.eve.get(`/api/reviews/${rid}`)).status, 404, 'only the assigned reviewer');
+  const view = (await C.cara.get(`/api/reviews/${rid}`)).data.view;
+  assert.ok(view.dept_steps.length && view.persona.opening);
+  assert.match((await C.cara.post(`/api/reviews/${rid}/decide`, { decision: 'approved' })).data.error, /placeholder/);
+  assert.equal((await C.cara.post(`/api/reviews/${rid}/decide`, { decision: 'changes' })).status, 400, 'a note is required');
+  assert.equal((await C.cara.post(`/api/reviews/${rid}/decide`, { decision: 'changes', note: 'Step 5: keep the card blocked and reissue.' })).status, 200);
+  assert.equal((await C.cara.get('/api/reviews')).data.done[0].status, 'changes');
+  assert.ok((await one(`SELECT 1 FROM inbox WHERE employee_id=$1 AND title LIKE 'Review requested%'`, [CARA])), 'reviewer got a notification');
   assert.equal((await C.ada.post(`/api/admin/roleplay/${sid}/compliance`, { ok: true })).status, 403);
+  assert.equal((await C.ada.post(`/api/admin/roleplay/${sid}/compliance-assign`, { reviewer_id: CARA })).status, 400, 'Compliance reviews need the Compliance role');
+  assert.equal((await C.eve.get('/api/admin/reviews/people')).status, 403);
+  assert.ok((await C.ada.get('/api/admin/reviews/people')).data.people.some(p => p.id === CARA && p.department === 'Card Services'));
 });
 
 test('fictional only: real-looking numbers are refused in a scenario', async () => {
@@ -107,8 +129,15 @@ test('validate, review, publish; department staff get the department path, other
   const s = (await C.ada.get(`/api/admin/roleplay/${sid}`)).data.scenario;
   const dept = s.dept.map(x => (/write the exact step here/.test(x.t) ? { ...x, t: 'Keep the card blocked and order a replacement card (per Card Services).' } : x));
   assert.equal((await C.ada.put(`/api/admin/roleplay/${sid}`, { ...s, dept })).status, 200);
-  assert.equal((await C.ada.post(`/api/admin/roleplay/${sid}/validate`, { name: 'Pat Card', title: 'Card Services Manager' })).status, 200);
-  assert.equal((await C.cora.post(`/api/admin/roleplay/${sid}/compliance`, { ok: true })).status, 200);
+  // Editing re-asks the same reviewer; she approves in her own account. Compliance is asked through My Reviews too.
+  const again = (await C.cara.get('/api/reviews')).data.todo;
+  assert.equal(again.length, 1);
+  assert.equal((await C.cara.post(`/api/reviews/${again[0].id}/decide`, { decision: 'approved' })).status, 200);
+  const sc = (await C.ada.get(`/api/admin/roleplay/${sid}`)).data.scenario;
+  assert.equal(sc.dv_name, 'cara Tester'); assert.equal(sc.reviews.dept[0].status, 'approved');
+  assert.equal((await C.ada.post(`/api/admin/roleplay/${sid}/compliance-assign`, { reviewer_id: CORA })).status, 200);
+  const cr = (await C.cora.get('/api/reviews')).data.todo[0];
+  assert.equal((await C.cora.post(`/api/reviews/${cr.id}/decide`, { decision: 'approved' })).status, 200);
   assert.equal((await C.ada.post(`/api/admin/roleplay/${sid}/publish`)).status, 200);
   const e = (await C.eve.get('/api/roleplay')).data.scenarios[0];
   assert.equal(e.path, 'general'); assert.match(e.pathLabel, /right team/);
@@ -123,6 +152,9 @@ test('validate, review, publish; department staff get the department path, other
 
 test('conversation: numbers stopped before the model, customer replies, feedback, points once + raffle entry', async () => {
   const s = (await C.eve.post(`/api/roleplay/${sid}/start`)).data;
+  // Ending before saying anything keeps the conversation open (it used to close it).
+  assert.equal((await C.eve.post(`/api/roleplay/sessions/${s.id}/finish`)).status, 400);
+  assert.equal((await C.eve.get(`/api/roleplay/sessions/${s.id}`)).data.status, 'open');
   const n0 = calls.length;
   const bad = await C.eve.post(`/api/roleplay/sessions/${s.id}/say`, { text: 'Can you read me your card 4111 1111 1111 1111?' });
   assert.equal(bad.status, 400); assert.equal(calls.length, n0, 'nothing sent to the model');
@@ -157,8 +189,10 @@ test('editing the steps clears both sign-offs and unpublishes; costs share Ledge
   assert.equal(r.data.reset, true);
   const after = (await C.ada.get(`/api/admin/roleplay/${sid}`)).data.scenario;
   assert.equal(after.status, 'Draft'); assert.equal(after.dv_at, null); assert.equal(after.cr, false);
-  // Changing only points does not reset.
-  await C.ada.post(`/api/admin/roleplay/${sid}/validate`, { name: 'Pat Card' });
+  // The reviewer is asked again automatically. Changing only points does not reset.
+  const re = (await C.cara.get('/api/reviews')).data.todo;
+  assert.equal(re.length, 1);
+  await C.cara.post(`/api/reviews/${re[0].id}/decide`, { decision: 'approved' });
   assert.equal((await C.ada.put(`/api/admin/roleplay/${sid}`, { ...after, pts: 2 })).data.reset, false);
   assert.ok((await C.ada.get(`/api/admin/roleplay/${sid}`)).data.scenario.dv_at);
   const spend = await H.monthSpend();

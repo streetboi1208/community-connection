@@ -56,7 +56,7 @@ function createApp() {
   app.use(['/api/mfa/verify', '/api/mfa/enable'], loginLimiter);
   app.use('/api', rateLimit({ windowMs: 60 * 1000, limit: 600, standardHeaders: 'draft-7', legacyHeaders: false }));
 
-  // "Stop these emails" link: no sign-in, the link carries a personal token.
+  // Old "stop these emails" links from earlier emails: explains work emails can't be turned off.
   app.use('/email', require('./routes/email').pub);
   app.get('/healthz', (req, res) => res.json({ ok: true }));
   // Twilio webhooks (inbound STOP/START/HELP and delivery receipts). Signed by Twilio, so no session or CSRF header.
@@ -86,7 +86,6 @@ function createApp() {
   app.use('/api/assistant', assistant.emp);
   const email = require('./routes/email');
   app.use('/api/admin/email', email.adm);
-  app.use('/api/email-prefs', email.emp);
   app.use('/api/committee', require('./routes/committee'));
   app.use('/api/dashboard', require('./routes/tv').dash);
   // Feature modules (tickets, raffles, rewards store...): one file each in src/modules.

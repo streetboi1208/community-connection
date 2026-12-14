@@ -487,3 +487,19 @@ a.xcmpc:hover,a.xcmpc:focus-visible{border-color:var(--navy)}
 .vtr div{max-height:360px;overflow:auto;margin-top:8px}
 .vtr p{margin:0 0 6px;line-height:1.45}
 .vadmthumb{display:block;width:110px;aspect-ratio:16/9;object-fit:cover;border-radius:8px;background:var(--navy)}
+/* Account menu on the initials avatar (top right). */
+#avBtn{border:0;cursor:pointer;font:inherit;font-weight:700;padding:0}
+#avBtn:focus-visible{outline:3px solid #fff;outline-offset:2px}
+#avBtn[aria-expanded="true"]{box-shadow:0 0 0 3px rgba(255,255,255,.55)}
+.acctmenu{display:block;position:fixed;z-index:60;width:min(280px,calc(100vw - 16px));background:#fff;color:#1f1f1f;border:1px solid #e2e2e2;border-radius:12px;box-shadow:0 12px 32px rgba(0,0,0,.18);padding:6px;text-align:left}
+.acctmenu[hidden]{display:none}
+.acctmenu .avhead{padding:10px 12px 10px;border-bottom:1px solid #ececec;margin-bottom:4px}
+.acctmenu .avhead b{display:block;color:var(--navy);font-size:.98rem}
+.acctmenu .avhead small{display:block;color:#666;font-size:.8rem;margin-top:2px}
+.acctmenu [role="menuitem"]{display:flex;align-items:center;gap:12px;width:100%;min-height:44px;padding:8px 12px;border:0;border-radius:8px;background:none;color:var(--navy);font:inherit;font-weight:600;font-size:.95rem;text-decoration:none;cursor:pointer}
+.acctmenu [role="menuitem"] svg{width:20px;height:20px;flex:none;color:var(--navy)}
+.acctmenu [role="menuitem"]:hover,.acctmenu [role="menuitem"]:focus{background:#f2f2f2;outline:none}
+.acctmenu [role="menuitem"]:focus-visible{box-shadow:inset 0 0 0 2px var(--navy)}
+.acctmenu .avbdg{margin-left:auto;background:var(--red);color:#fff;border-radius:999px;font-size:.75rem;font-weight:700;min-width:22px;height:22px;display:grid;place-items:center;padding:0 6px}
+.acctmenu .avsep{height:1px;background:#ececec;margin:4px 6px}
+.acctmenu .avout,.acctmenu .avout svg{color:var(--red)}
