@@ -883,7 +883,13 @@ r.get('/push', pushPerm, async (req, res) => {
 r.put('/push/settings', pushPerm, async (req, res) => {
   const hours = int(req.body?.push_reminder_hours, 'Hours before', { min: 1, max: 72 });
   await smsSet('push_reminder_hours', hours); await smsSet('push_shift_reminders', bool(req.body?.push_shift_reminders));
-  await audit(req.user.id, 'push.settings', 'settings', { hours, reminders: bool(req.body?.push_shift_reminders) });
+  const extra = {};
+  if (req.body?.push_board_day !== undefined) {
+    extra.board_day = int(req.body.push_board_day, 'Day of the month', { min: 1, max: 28 });
+    extra.board = bool(req.body?.push_board_reminders);
+    await smsSet('push_board_day', extra.board_day); await smsSet('push_board_reminders', extra.board);
+  }
+  await audit(req.user.id, 'push.settings', 'settings', { hours, reminders: bool(req.body?.push_shift_reminders), ...extra });
   res.json({ ok: true });
 });
 function campaignInput(b) {

@@ -10,12 +10,14 @@ const { q, one, many, setting } = require('./db');
 const pii = require('./pii');
 const SW = require('./sendwindow');
 
-const DEFAULTS = { push_shift_reminders: true, push_reminder_hours: 24 };
+const DEFAULTS = { push_shift_reminders: true, push_reminder_hours: 24, push_board_reminders: true, push_board_day: 1 };
 async function settings() {
   const out = {};
   for (const [k, v] of Object.entries(DEFAULTS)) out[k] = await setting(k, v);
   out.push_reminder_hours = Math.min(72, Math.max(1, Number(out.push_reminder_hours) || 24));
   out.push_shift_reminders = out.push_shift_reminders !== false;
+  out.push_board_reminders = out.push_board_reminders !== false;
+  out.push_board_day = Math.min(28, Math.max(1, Number(out.push_board_day) || 1));
   return out;
 }
 
@@ -103,6 +105,40 @@ async function shiftReminders(now = new Date()) {
   return n;
 }
 
+// ---------- monthly board-time reminders ----------
+// Eddie, Dec 14 2026: each month, everyone with an approved, current board seat is asked to log last month's board
+// time for that seat. Goes out on the admin-set day of the month (default the 1st), or the next time the 8-5 business
+// window is open after it. Skipped for a seat that already has board time dated last month. Push + the in-app bell
+// (not texts: texts are only for event logistics). Opens the quick board-hours form for that seat.
+async function boardReminders(now = new Date()) {
+  const s = await settings();
+  if (!s.push_board_reminders) return 0;
+  await SW.loadExtra();
+  if (!SW.isOpen(now)) return 0;
+  const c = SW.central(now);
+  const [y, m, d] = c.date.split('-').map(Number);
+  if (d < s.push_board_day) return 0;
+  const prev = new Date(Date.UTC(y, m - 2, 1));
+  const from = prev.toISOString().slice(0, 10), monthKey = from.slice(0, 7);
+  const to = new Date(Date.UTC(y, m - 1, 1)).toISOString().slice(0, 10);
+  const label = prev.toLocaleDateString('en-US', { month: 'long', timeZone: 'UTC' });
+  const rows = await many(
+    `SELECT bs.id, bs.employee_id, bs.org_name FROM board_seats bs JOIN employees e ON e.id=bs.employee_id
+      WHERE bs.status='approved' AND bs.is_current AND e.active AND bs.start_date < $2::date
+        AND NOT EXISTS (SELECT 1 FROM board_hours bh WHERE bh.board_seat_id=bs.id AND bh.status <> 'rejected' AND bh.date >= $1::date AND bh.date < $2::date)
+        AND NOT EXISTS (SELECT 1 FROM push_log l WHERE l.dedupe_key = 'board:' || bs.id || ':' || $3)`, [from, to, monthKey]);
+  let n = 0;
+  for (const r of rows) {
+    const ins = await one(`INSERT INTO push_log (dedupe_key, kind, title) VALUES ($1,'board_reminder',$2) ON CONFLICT (dedupe_key) DO NOTHING RETURNING id`,
+      [`board:${r.id}:${monthKey}`, r.org_name]);
+    if (!ins) continue;
+    n++;
+    const res = await sendTo([r.employee_id], { title: `Log your ${label} board time`, body: `How much time did you give ${r.org_name} in ${label}? It takes a few seconds.`, url: `/#/log/board/${r.id}`, tag: 'board-' + r.id });
+    await q('UPDATE push_log SET people=$2, devices=$3, delivered=$4 WHERE id=$1', [ins.id, res.people, res.devices, res.delivered]);
+  }
+  return n;
+}
+
 // ---------- scheduled messages ----------
 async function audience(marketId) {
   return (await many(`SELECT id FROM employees WHERE active AND ($1::int IS NULL OR market_id=$1)`, [marketId || null])).map(r => r.id);
@@ -131,6 +167,7 @@ async function dueCampaigns() {
 
 async function tick() {
   await shiftReminders();
+  await boardReminders();
   await dueCampaigns();
   // Emails held outside business hours pick up again when the window opens.
   if (SW.isOpen()) require('./mail').kick();
@@ -144,5 +181,5 @@ function startWorker() {
   setTimeout(run, 8000).unref();
 }
 
-module.exports = { settings, DEFAULTS, vapid, sendTo, shiftReminders, dueCampaigns, sendCampaign, audience, tick, startWorker, cleanUrl,
+module.exports = { settings, DEFAULTS, vapid, sendTo, shiftReminders, boardReminders, dueCampaigns, sendCampaign, audience, tick, startWorker, cleanUrl,
   _setSender: fn => { sender = fn; } };
