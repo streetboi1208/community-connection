@@ -1127,10 +1127,10 @@
       S.hub ? `<a href="/hub/">${I.chart}Team Hub</a>` : ''  // Only people with Team Hub access see this; the server checks again.
     ].join('');
     const inst = canInstall() ? `<div class="xlist"><button data-install>${ic('download')}<span class="xtx"><b>Install the app</b><small>Add Community Connection to your home screen</small></span>${chev()}</button></div>` : '';
+    // Find Opportunities, Games, My Activity and the assistant are already in the tab bar, so they aren't repeated here.
     const body = (S.dash ? group('Reports', [['#/dashboard', 'Dashboard and TV Mode', '', 'chart']]) : '')
-      + group('Volunteer', [['#/volunteer', 'Find Opportunities', '', 'heart'], ['#/log', 'Log Outside Volunteering', '', 'plus'], ['#/activity', 'My Activity', '', 'cal'], ['#/resume', 'Volunteer Résumé', '', 'doc'], ['#/guests', 'My Guests', '', 'people'], ...(can('team.view') ? [['#/team', 'My team\'s volunteering', '', 'people']] : [])])
-      + group('Play and Learn', [['#/play', 'Games', '', 'game'], [live('rewards') || '#/points', 'Points and Rewards', '', 'star'], pv('training', 'Training', '', 'book'), pv('leaders', 'Leaderboard and Badges', '', 'trophy')])
-      + (S.asst ? group('Help', [['#/ask', `Ask ${S.asst.name}`, '', 'chat', 'AI assistant']]) : '')
+      + group('Volunteer', [['#/log', 'Log Outside Volunteering', '', 'plus'], ['#/resume', 'Volunteer Résumé', '', 'doc'], ['#/guests', 'My Guests', '', 'people'], ...(can('team.view') ? [['#/team', 'My team\'s volunteering', '', 'people']] : [])])
+      + group('Play and Learn', [[live('rewards') || '#/points', 'Points and Rewards', '', 'star'], pv('training', 'Training', '', 'book'), pv('leaders', 'Leaderboard and Badges', '', 'trophy')])
       + group('Community', [pv('events', 'Events and Tickets', '', 'ticket'), ['#/culture', 'Culture Days Calendar', '', 'cal'], ['#/gallery', 'Photo Gallery', '', 'camera'], ['#/videos', 'Videos', 'Beyond the Bank and CNB Videos', 'play'],
         pv('inbox', 'Notifications', '', 'bell'), ...(isCommittee() ? [['#/committee', 'Culture Committee Meetings', '', 'cal'], ['#/cc/report', 'My Committee Report Card', '', 'doc']] : []), pv('cc', 'Culture Committee Hub', '', 'people'), ...(S.me.officer ? [pv('swag', 'Marketing Swag', '', 'shirt')] : [])]);
     main.innerHTML = band(`<div class="xprof"><span class="avatar">${av}</span><div><b>${esc(S.me.first_name + ' ' + S.me.last_name)}</b><small>${esc(S.me.market)}${S.me.branch ? ', ' + esc(S.me.branch) : ''}</small></div></div>
