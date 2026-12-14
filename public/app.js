@@ -107,7 +107,7 @@
   window.addEventListener('appinstalled', () => { INST.evt = null; localStorage.setItem('cc_inst_hide', '1'); toast('Installed. Open Community Connection from your home screen.'); });
   function installCard() {
     if (!canInstall() || localStorage.getItem('cc_inst_hide') === '1') return '';
-    return `<div class="instcard"><img src="/img/icon-192.png" alt=""><div class="grow"><b>Put the app on your phone</b><small>One tap from your home screen, full screen, no app store.</small></div>
+    return `<div class="instcard"><img src="/img/icon-192.png?v=heart1" alt=""><div class="grow"><b>Put the app on your phone</b><small>One tap from your home screen, full screen, no app store.</small></div>
       <button class="btn sm red" data-install>Install</button><button class="iconbtn" data-insthide aria-label="Hide this">${I.x}</button></div>`;
   }
   async function install() {
@@ -253,6 +253,12 @@
       paintChrome(hash);
       const m = routes.concat(modRoutes()).find(([re]) => re.test(hash));
       if (!m) return go('#/');
+      // Bank-network lock: show its screen before a closed section loads (the server blocks the data either way).
+      if (S.me && !S.terms && !S.me.must_change && hash !== '#/admin/network') {
+        if (!S.net || S.net.at < Date.now() - 60000) S.net = { at: Date.now(), ...(await get('/netlock').catch(() => ({ sections: [] }))) };
+        const sec = S.net.sections.find(x => x.hash.some(h => hash === h || hash.startsWith(h + '/')));
+        if (sec) { const e = new Error(sec.label); e.data = { networkOnly: true, section: sec.label, test: S.net.test }; throw e; }
+      }
       main.innerHTML = '<p class="muted">Loading…</p>';
       await m[1](...hash.match(m[0]).slice(1));
       // Feature modules can add to a screen once it has painted (a tab, a panel, the header bell).
@@ -260,6 +266,16 @@
       window.scrollTo(0, 0);
       if (S.checkin && S.checkin.due && !S.checkinShown && S.meta) { S.checkinShown = true; checkinModal(); }
     } catch (e) {
+      // Bank-network lock (src/netlock.js): a friendly screen instead of an error.
+      if (e.data && e.data.networkOnly) {
+        main.innerHTML = `<div class="panel" style="max-width:560px;margin:24px auto;text-align:center">${e.data.test ? '<p><span class="pill warn">Test mode</span></p>' : ''}
+          <div style="color:var(--navy,#26337a)">${I.lock.replace('<svg', '<svg width="48" height="48"')}</div><h1>Available on the Bank Network Only</h1>
+          <p>${esc(e.data.section || 'This section')} opens only from CNB's network. Connect to CNB Wi-Fi or use a bank computer, then try again.</p>
+          <p class="muted">Everything else in the app still works from anywhere.</p>
+          ${e.data.test ? '<p class="muted">You\'re testing as if you were off the bank network. Nobody else sees this. <a href="#/admin/network">Stop the test</a></p>' : (S.perms || []).includes('security.view') ? '<p class="muted"><a href="#/admin/network">Bank Network Lock settings</a></p>' : ''}
+          <a class="btn red" href="#/">Go Home</a></div>`;
+        return;
+      }
       main.innerHTML = `<div class="panel"><p class="err">${esc(e.message)}</p><a class="btn ghost" href="#/">Go home</a></div>`;
     }
   }
@@ -809,7 +825,7 @@
     return out.join('');
   }
   async function v601() {
-    const qs = new URLSearchParams(Object.entries({ section: S_601.section, status: S_601.status, due: S_601.due ? '1' : '', often: S_601.often ? '1' : '', q: S_601.q }).filter(([, v]) => v)).toString();
+    const qs = new URLSearchParams(Object.entries({ section: S_601.section, status: S_601.status, due: S_601.due ? '1' : '', often: S_601.often ? '1' : '', tips: S_601.tips ? '1' : '', q: S_601.q }).filter(([, v]) => v)).toString();
     const r = await get('/admin/601' + (qs ? '?' + qs : ''));
     const k = r.counts;
     // Group rows under their section headings, in library order.
@@ -822,19 +838,35 @@
         <div class="xstrip"><div><b>${k.active}</b><small>items in use</small></div><div><b>${k.due}</b><small>recheck due in 30 days</small></div><div><b>${k.unsettled}</b><small>not settled</small></div><div><b>${k.sources}</b><small>sources</small></div></div>`)
       + `<div class="note">Admin only. Some product wording comes from CNB's internal Products guide, so nothing here goes on a public page. Items marked "changes often" (people, hours, fees, balances) need a recheck every ${r.recheck.often} days; everything else yearly. A game written from an item stops automatically when that item is retired, not settled, or past its recheck.</div>
         <div class="btnrow cl-actions">${r.canManage ? '<a class="btn red" href="#/admin/601/new">+ Add an item</a>' : ''}<button class="btn ghost" id="t6Games">${I.book}Games written from The 601</button></div>
-        <div class="toolbar cl-filters"><button class="chip ${k.due ? 'warnchip' : ''}" id="t6Due" aria-pressed="${S_601.due}">Recheck due <span class="muted">${k.due}</span></button><button class="chip" id="t6Often" aria-pressed="${S_601.often}">Changes often <span class="muted">${k.often}</span></button>
+        <div class="toolbar cl-filters"><button class="chip ${k.due ? 'warnchip' : ''}" id="t6Due" aria-pressed="${S_601.due}">Recheck due <span class="muted">${k.due}</span></button><button class="chip" id="t6Often" aria-pressed="${S_601.often}">Changes often <span class="muted">${k.often}</span></button>${k.tips_pending || S_601.tips ? `<button class="chip ${k.tips_pending ? 'warnchip' : ''}" id="t6Tips" aria-pressed="${!!S_601.tips}">Ledger tips to review <span class="muted">${k.tips_pending}</span></button>` : ''}
           <label class="sr" for="t6Sec">Section</label><select class="input" id="t6Sec"><option value="">All sections</option>${secOpts}</select>
           <label class="sr" for="t6St">Status</label><select class="input" id="t6St"><option value="">Any status</option>${[['active', 'In use'], ['unsettled', 'Not settled yet'], ['retired', 'Retired']].map(([v, l]) => `<option value="${v}" ${S_601.status === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
           <form id="t6Qf" role="search" style="flex:1;min-width:180px"><label class="sr" for="t6Q">Search</label><input class="input" id="t6Q" type="search" placeholder="Search The 601" value="${esc(S_601.q)}"></form></div>
         ${groups.map(g => `<h2 class="t6-sec">${esc(g.name)}${/^Products/.test(g.name) ? ' <span class="pill">Product library</span>' : ''}</h2>
-          <div class="xlist cl-list">${g.rows.map(t => `<a href="#/admin/601/${t.id}"><span class="xtx"><b>${esc(t.title)}</b>${t.body ? `<small class="t6-body">${esc(t.body)}</small>` : ''}<small>${t.kind === 'source' ? 'Source' : 'Last checked ' + d601(t.last_checked) + ' · Recheck by ' + d601(t.recheck_on)}</small><span class="cl-pills">${pills601(t)}</span></span>${chev()}</a>`).join('')}</div>`).join('')
+          <div class="xlist cl-list">${g.rows.map(t => `<a href="#/admin/601/${t.id}"><span class="xtx"><b>${esc(t.title)}</b>${t.body ? `<small class="t6-body">${esc(t.body)}</small>` : ''}<small>${t.kind === 'source' ? 'Source' : 'Updated ' + d601(String(t.updated_at).slice(0, 10)) + ' · Last checked ' + d601(t.last_checked) + (t.checked_by_name ? ' by ' + esc(t.checked_by_name) : '') + ' · Recheck by ' + d601(t.recheck_on)}</small><span class="cl-pills">${pills601(t)}${t.ledger_tip_status === 'pending' ? '<span class="pill warn">Ledger tip to review</span>' : t.ledger_tip_status === 'approved' ? '<span class="pill ok">Ledger tip</span>' : ''}</span></span>${chev()}</a>`).join('')}</div>`).join('')
         || '<div class="cl-empty"><span class="xtx"><b>Nothing matches these filters.</b></span></div>'}`;
     $('#t6Games').addEventListener('click', () => { Object.assign(S_CF, { kind: '', status: '', topic: '', attention: false, featured: false, q: '', from601: true }); go('#/admin/content'); });
     $('#t6Due').addEventListener('click', () => { S_601.due = !S_601.due; v601(); });
     $('#t6Often').addEventListener('click', () => { S_601.often = !S_601.often; v601(); });
+    if ($('#t6Tips')) $('#t6Tips').addEventListener('click', () => { S_601.tips = !S_601.tips; v601(); });
     $('#t6Sec').addEventListener('change', e => { S_601.section = e.target.value; v601(); });
     $('#t6St').addEventListener('change', e => { S_601.status = e.target.value; v601(); });
     $('#t6Qf').addEventListener('submit', e => { e.preventDefault(); S_601.q = $('#t6Q').value.trim(); v601(); });
+  }
+
+  // Ledger tip: what else the AI assistant should say when it answers from this item, and what kind of thanks fits.
+  function tipPanel(t, canManage, canApprove) {
+    const nm = S.asst ? S.asst.name : 'The AI assistant';
+    const who = t.ledger_tip_by_name ? `Written by ${esc(t.ledger_tip_by_name)}` : 'Drafted from Eddie\'s note on Dec 13; please confirm the details';
+    const state = !t.ledger_tip ? '' : t.ledger_tip_status === 'approved'
+      ? `<p style="margin:0 0 8px"><span class="pill ok">In use</span> <small class="muted">${who}. Approved by ${esc(t.ledger_tip_ok_by_name || 'Compliance')}${t.ledger_tip_ok_at ? ' on ' + fmtDate(String(t.ledger_tip_ok_at).slice(0, 10), { month: 'short', day: 'numeric', year: 'numeric' }) : ''}.</small></p>`
+      : `<p style="margin:0 0 8px"><span class="pill warn">Waiting for review</span> <small class="muted">${who}. ${esc(nm)} won't use it until Compliance approves it.</small></p>`;
+    return `<div class="panel" style="max-width:980px"><h2>${esc(nm)} Tip</h2>
+      <p class="muted" style="margin:0 0 8px">What else should ${esc(nm)} tell employees when it answers from this item, and what kind of thanks fits? For example: "Thank them for taking care of our customers. The line is answered after hours too." Facts only, no customer details, no interest rates. Every change is reviewed by Compliance before ${esc(nm)} uses it.</p>
+      ${state}
+      ${canManage ? `<form id="tipf"><label class="sr" for="tipText">${esc(nm)} tip</label><textarea class="input" id="tipText" rows="3" maxlength="600">${esc(t.ledger_tip || '')}</textarea>
+        <p class="err" id="tipErr" hidden></p><div class="btnrow"><button class="btn ghost" type="submit">Save tip for review</button>${canApprove && t.ledger_tip_status === 'pending' && t.ledger_tip_by !== S.me.id ? '<button class="btn red" type="button" id="tipOk">Approve</button>' : ''}</div></form>`
+        : `${t.ledger_tip ? `<blockquote style="margin:0 0 8px">${esc(t.ledger_tip)}</blockquote>` : '<p class="muted">No tip yet.</p>'}${canApprove && t.ledger_tip_status === 'pending' && t.ledger_tip_by !== S.me.id ? '<button class="btn red" type="button" id="tipOk">Approve</button>' : ''}`}</div>`;
   }
 
   async function v601Edit(which) {
@@ -849,7 +881,7 @@
         <div class="field"><label for="title">Title</label><input class="input" id="title" value="${esc(t.title)}" maxlength="200" required ${ro}></div>
         <div class="field span2"><label for="body">Details</label><textarea class="input" id="body" rows="${t.kind === 'branch' ? 8 : 4}" maxlength="4000" ${ro}>${esc(t.body)}</textarea><small>Facts only, as checked. No customer information and no interest rates.</small></div>
         <div class="field"><label for="status">Status</label><select class="input" id="status" ${ro}>${[['active', 'In use'], ['unsettled', 'Not settled yet: do not use'], ['retired', 'Retired (kept for the record)']].map(([v, l]) => `<option value="${v}" ${t.status === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
-        <div class="field"><label for="last_checked">Last checked</label><input class="input" id="last_checked" type="date" value="${String(t.last_checked).slice(0, 10)}" ${ro}>${t.checked_by_name ? `<small>By ${esc(t.checked_by_name)}.</small>` : ''}</div>
+        <div class="field"><label for="last_checked">Last checked (reviewed)</label><input class="input" id="last_checked" type="date" value="${String(t.last_checked).slice(0, 10)}" ${ro}>${t.checked_by_name ? `<small>By ${esc(t.checked_by_name)}.</small>` : ''}${!isNew && t.updated_at ? `<small>Last updated ${fmtDate(String(t.updated_at).slice(0, 10), { month: 'short', day: 'numeric', year: 'numeric' })}${t.updated_by_name ? ' by ' + esc(t.updated_by_name) : ''}.</small>` : ''}</div>
         <label class="toggle span2"><input type="checkbox" id="changes_often" ${t.changes_often ? 'checked' : ''} ${ro}><span class="sw"></span><small><b>Changes often</b> (people, hours, fees, balances). Needs a recheck every 90 days instead of yearly.</small></label>
         <label class="toggle span2"><input type="checkbox" id="internal" ${t.internal ? 'checked' : ''} ${ro}><span class="sw"></span><small>Includes wording from the internal Products guide. Never on a public page.</small></label>
         <div class="field span2"><label for="note">Admin note (optional)</label><input class="input" id="note" value="${esc(t.note || '')}" maxlength="500" ${ro}></div>
@@ -857,7 +889,17 @@
         <p class="err span2" id="t6Err" hidden></p>
         ${canManage ? `<div class="btnrow span2"><button class="btn red" type="submit">Save</button>${!isNew ? '<button class="btn ghost" type="button" id="t6Chk">Checked today, still correct</button>' : ''}<a class="btn ghost" href="#/admin/601">Cancel</a></div>` : ''}
       </form>
+      ${!isNew && t.kind !== 'source' ? tipPanel(t, canManage, list.canApprove) : ''}
       ${!isNew ? `<div class="panel" style="max-width:980px"><h2>Games Written From This Item</h2>${games.length ? `<div class="xlist cl-list">${games.map(g => `<a href="#/admin/content/${g.id}"><span class="xtx"><b>${esc(g.title)}</b><small>${esc(g.kind.replace('_', ' '))} · ${esc(g.status)}</small></span>${chev()}</a>`).join('')}</div><p class="muted">If you change this item's details, these come up for review in the Content library.</p>` : '<p class="muted">None yet.</p>'}</div>` : ''}`;
+    const tf = $('#tipf');
+    if (tf) tf.addEventListener('submit', async e => {
+      e.preventDefault();
+      try { const r = await api('PUT', `/admin/601/${which}/ledger-tip`, { tip: $('#tipText').value }); toast(r.status ? 'Saved. Waiting for Compliance to review.' : 'Tip removed.'); v601Edit(which); } catch (err) { const el = $('#tipErr'); el.textContent = err.message; el.hidden = false; }
+    });
+    const ta = $('#tipOk');
+    if (ta) ta.addEventListener('click', async () => {
+      try { await api('POST', `/admin/601/${which}/ledger-tip/approve`); toast(`Approved. ${S.asst ? S.asst.name : 'The AI assistant'} uses it starting now.`); v601Edit(which); } catch (err) { toast(err.message); }
+    });
     if (!canManage) return;
     $('#t6f').addEventListener('submit', async e => {
       e.preventDefault();
@@ -2602,13 +2644,17 @@
       <p class="chatfine" id="micNote" hidden></p>
       <p class="chatfine">${name} can make mistakes, so double-check anything important. Questions are saved so admins can improve answers. Never enter customer, account or personal contact details.${S.chat.length ? ' <button class="linkbtn" id="chatClear" type="button">Start over</button>' : ''}</p>`;
     const box = $('#chat');
+    // "Source" link: hover (or tap on a phone) shows the item, when it was last updated and who last reviewed it.
+    const sd = d => d ? fmtDate(d, { month: 'short', day: 'numeric', year: 'numeric' }) : 'not recorded';
+    // (one line: chat bubbles keep line breaks, so no newlines inside this markup)
+    const srcChip = x => `<details class="srcd"><summary>Source</summary><span class="srcpop" role="note">`
+      + `<b>${esc(x.id.startsWith('G') ? 'App guide' : 'The 601')}: ${esc(x.section)} › ${esc(x.title)}</b>`
+      + `<span>Last updated ${sd(x.updated)}</span>`
+      + (x.id.startsWith('G') ? '' : `<span>Last reviewed ${sd(x.reviewed)}${x.reviewedBy ? ' by ' + esc(x.reviewedBy) : ''}</span>`) + '</span></details>';
     const paint = () => {
       box.innerHTML = (S.chat.length ? '' : `<div class="msg bot"><span class="who">${name}</span>Hi ${esc(S.me.first_name)}! ${S.asst.open ? 'What can I help you with?' : `I've reached this month's limit and will be back on the 1st. Until then, the Culture Committee can help.`}</div>`)
         + S.chat.map((m, i) => m.role === 'user' ? `<div class="msg me">${esc(m.content)}</div>`
-          : `<div class="msg bot ${m.outcome === 'not_found' ? 'unknown' : ''}"><span class="who">${name} · AI</span>${esc(m.content)}
-            ${m.note ? `<span class="note">${esc(m.note)}</span>` : ''}
-            ${m.sources && m.sources.length ? `<span class="src">From: ${m.sources.map(x => esc(x.id.startsWith('G') ? 'App guide, ' + x.section : 'The 601, ' + x.section)).filter((v, j, a) => a.indexOf(v) === j).join('; ')}</span>` : ''}
-            ${m.id ? `<span class="fb"><button type="button" data-fb="${i}" data-v="1" aria-pressed="${m.helpful === true}">${I.thumb}Helpful</button><button type="button" class="down" data-fb="${i}" data-v="0" aria-pressed="${m.helpful === false}">${I.thumb}Not helpful</button></span>` : ''}</div>`).join('');
+          : `<div class="msg bot ${m.outcome === 'not_found' ? 'unknown' : ''}"><span class="who">${name} · AI</span>${esc(m.content)}${m.note ? `<span class="note">${esc(m.note)}</span>` : ''}${m.sources && m.sources.length ? `<span class="src">${m.sources.map(srcChip).join('')}</span>` : ''}${m.id ? `<span class="fb"><button type="button" data-fb="${i}" data-v="1" aria-pressed="${m.helpful === true}">${I.thumb}Helpful</button><button type="button" class="down" data-fb="${i}" data-v="0" aria-pressed="${m.helpful === false}">${I.thumb}Not helpful</button></span>` : ''}</div>`).join('');
       $('#sugg').innerHTML = !S.chat.length && S.asst.open ? `<div class="chatsugg">${SUGGEST.map(x => `<button type="button" data-s="${esc(x)}">${esc(x)}</button>`).join('')}</div>` : '';
     };
     paint();
@@ -2857,7 +2903,7 @@
 
   // ================= Security (Administrators) =================
   const ALERT = { failed_logins: 'Failed sign-ins', failed_logins_ip: 'Failed sign-ins (one address)', large_export: 'Large export', contact_export: 'Contact list export',
-    mfa_lockout: 'Two-step lockout', mfa_enrolled: 'Two-step set up', mfa_reset: 'Two-step reset', mfa_recovery_used: 'Recovery code used', role_granted: 'Role given' };
+    mfa_lockout: 'Two-step lockout', mfa_enrolled: 'Two-step set up', mfa_reset: 'Two-step reset', mfa_recovery_used: 'Recovery code used', role_granted: 'Role given', netlock_changed: 'Bank network lock' };
   async function vSecurity() {
     const s = await get('/admin/security');
     const e = s.encryption;
@@ -2878,6 +2924,7 @@
           <div class="field"><label for="cxw">Include</label><select class="input" id="cxw" name="fields"><option value="all">Emails and mobile numbers</option><option value="work_email">Emails only</option><option value="phone">Mobile numbers only</option></select></div></div>
         <label class="toggle"><input type="checkbox" name="text_ok_only"><span class="sw"></span><small>Only people who agreed to texts</small></label>
         <p class="err" id="cxe" hidden></p><button class="btn red" type="submit">Export CSV</button></form></div>
+      <a class="panel" href="#/admin/network" style="display:flex;gap:12px;align-items:center;text-decoration:none;color:inherit">${I.lock}<span style="flex:1"><b>Bank Network Lock</b><br><small class="muted">Choose sections that open only from the bank's network. Built, switched off until go-live.</small></span>›</a>
       <div class="panel"><div class="btnrow" style="justify-content:space-between"><h2>Alerts${s.unseen ? ` <span class="pill warn">${s.unseen} new</span>` : ''}</h2>${s.unseen ? '<button class="btn ghost sm" id="seen">Mark all as seen</button>' : ''}</div>
         <div class="tablewrap"><table class="stbl tight"><thead><tr><th>When</th><th>Type</th><th>What happened</th><th>Seen</th></tr></thead><tbody>
         ${s.alerts.map(x => `<tr><td>${when(x.at)}</td><td>${esc(ALERT[x.kind] || x.kind)}</td><td>${esc(x.message)}</td><td>${x.seen_at ? esc(x.seen_by || '') : '<span class="pill warn">New</span>'}</td></tr>`).join('') || '<tr><td colspan="4" class="muted">No alerts.</td></tr>'}

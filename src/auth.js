@@ -87,7 +87,8 @@ async function loadUser(req, res, next) {
       const u = await one(
         `SELECT e.id, e.first_name, e.last_name, e.username, e.roles, e.market_id, m.name AS market,
                 e.must_change, e.active, e.emp_no, s.token_hash, s.mfa_ok, (e.totp_enabled_at IS NOT NULL) AS mfa_enrolled,
-                s.view_as, (s.view_as_at > now() - interval '60 minutes') AS view_as_live
+                s.view_as, (s.view_as_at > now() - interval '60 minutes') AS view_as_live,
+                COALESCE(s.netlock_test_at > now() - interval '60 minutes', false) AS netlock_test
            FROM sessions s JOIN employees e ON e.id = s.employee_id JOIN markets m ON m.id = e.market_id
           WHERE s.token_hash = $1 AND s.expires_at > now()`,
         [sha(token)]
@@ -206,6 +207,7 @@ const can = (user, perm) => {
     'content.review': ['comp'],        // Compliance marks product and money items reviewed
     'the601.view': ['mkt', 'ccm', 'comp'],  // The 601 info library: admin side only (has internal Products guide wording)
     'the601.manage': ['mkt', 'ccm'],        // add, edit, retire, mark checked
+    'the601.approve': ['comp'],             // approve Ledger tips on 601 items (Administrators too, never their own)
     'assistant.review': ['comp'],           // chat helper question log (Administrators can also change its settings)
     'email.draft': ['ccm', 'mkt'],          // email from culture@cnbtx.com: write drafts (Administrators send)
     'email.send': [],

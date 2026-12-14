@@ -268,6 +268,21 @@ async function migrate() {
   await pool.query(`ALTER TABLE content_items ADD CONSTRAINT content_items_kind_check CHECK (kind IN ('question','word','category_set','fact','photo_set','scenario','match_set','timeline'))`);
   await pool.query(`ALTER TABLE content_items ADD COLUMN IF NOT EXISTS the601_id int REFERENCES the601_items(id) ON DELETE SET NULL`);
   await require('../src/the601').seed(pool);
+  // Ledger tips (Eddie, Dec 13 2026): extra detail and the right kind of thank-you Ledger adds when it answers from an item.
+  // Written by 601 editors; Ledger uses a tip only after Compliance (or an Administrator other than the writer) approves it.
+  await pool.query(`ALTER TABLE the601_items ADD COLUMN IF NOT EXISTS ledger_tip text`);
+  await pool.query(`ALTER TABLE the601_items ADD COLUMN IF NOT EXISTS ledger_tip_status text CHECK (ledger_tip_status IN ('pending','approved'))`);
+  await pool.query(`ALTER TABLE the601_items ADD COLUMN IF NOT EXISTS ledger_tip_by int REFERENCES employees(id) ON DELETE SET NULL`);
+  await pool.query(`ALTER TABLE the601_items ADD COLUMN IF NOT EXISTS ledger_tip_at timestamptz`);
+  await pool.query(`ALTER TABLE the601_items ADD COLUMN IF NOT EXISTS ledger_tip_ok_by int REFERENCES employees(id) ON DELETE SET NULL`);
+  await pool.query(`ALTER TABLE the601_items ADD COLUMN IF NOT EXISTS ledger_tip_ok_at timestamptz`);
+  // One-time draft from Eddie's Dec 13 note. Pending: the hours still need confirming before Compliance approves.
+  if (!(await pool.query(`SELECT 1 FROM settings WHERE key='seed_tip_customer_service'`)).rowCount) {
+    await pool.query(`UPDATE the601_items SET ledger_tip=$1, ledger_tip_status='pending', ledger_tip_at=now()
+      WHERE section='Contact' AND title='Customer service' AND ledger_tip IS NULL`,
+    ['Thank them for taking care of our customers. The customer service center is available 24/7, except Thanksgiving Day and Christmas Day. An after-hours call center handles most calls outside business hours.']);
+    await pool.query(`INSERT INTO settings (key, value) VALUES ('seed_tip_customer_service', 'true') ON CONFLICT DO NOTHING`);
+  }
   await require('../src/the601-games').seed(pool);
   // Daily puzzles: one counted play per person per day.
   await pool.query(`ALTER TABLE game_plays ADD COLUMN IF NOT EXISTS day date`);
@@ -325,6 +340,8 @@ async function migrate() {
   await pool.query(`ALTER TABLE employees ADD COLUMN IF NOT EXISTS totp_recovery text[] NOT NULL DEFAULT '{}'`);
   await pool.query(`ALTER TABLE employees ADD COLUMN IF NOT EXISTS mfa_failed int NOT NULL DEFAULT 0`);
   await pool.query(`ALTER TABLE sessions ADD COLUMN IF NOT EXISTS mfa_ok boolean NOT NULL DEFAULT false`);
+  // Bank-network lock: "Test as if off-network" for one Administrator session, for an hour (src/netlock.js).
+  await pool.query(`ALTER TABLE sessions ADD COLUMN IF NOT EXISTS netlock_test_at timestamptz`);
   await pool.query(`CREATE TABLE IF NOT EXISTS security_alerts (
     id bigserial PRIMARY KEY,
     at timestamptz NOT NULL DEFAULT now(),

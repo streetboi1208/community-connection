@@ -37,6 +37,8 @@ services:
         sync: false   # set to true only after the A2P 10DLC campaign is approved
       - key: PII_KEY
         sync: false   # encryption key for emails and phone numbers. Generate it yourself; type it only into the Render dashboard. Never commit it.
+      # Bank-network lock break glass: add NETLOCK_FORCE_OFF=true by hand in Render > Environment only if the lock
+      # ever blocks the wrong people; it turns all blocking off after a restart. Not listed as a key on purpose.
       - key: ALERT_WEBHOOK_URL
         sync: false   # optional: Teams or Slack incoming-webhook address that receives security alerts
       # Email from culture@cnbtx.com (see docs/email-setup.md). Type the secret values in the Render dashboard; never in chat or code.

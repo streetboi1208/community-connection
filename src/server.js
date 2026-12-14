@@ -65,9 +65,14 @@ function createApp() {
   app.use('/api/public/surveys', require('./routes/surveys').pub);
   app.use('/api', loadUser);
   app.use('/api', require('./viewas').guard);
+  // Bank-network lock (src/netlock.js): off until an Administrator switches it on. Sign-in is never affected.
+  const netlock = require('./netlock');
+  app.use('/api', netlock.apiGuard);
   // Terms and disclosures must be accepted before anything else works (src/terms.js).
   app.use('/api', require('./terms').gate);
   app.use('/api/mfa', require('./routes/mfa'));
+  app.use('/api/admin/netlock', netlock.router);
+  app.use('/api/netlock', netlock.status);
   app.use('/api/hub', require('./routes/hub'));
   app.use('/api/admin/import', require('./routes/imports'));
   app.use('/api/admin/content', require('./routes/content'));
@@ -90,6 +95,7 @@ function createApp() {
 
   require('./modules').serveClient(app);
   require('./preview')(app);
+  app.use('/hub', loadUser, netlock.pageGuard);
   require('./hub/pages')(app);
   // Public survey page (customer survey links and QR codes).
   app.get(/^\/s\/[a-z0-9]{6,20}$/, (req, res) => { res.set('X-Robots-Tag', 'noindex, nofollow'); res.sendFile(path.join(__dirname, '..', 'public', 'survey.html')); });

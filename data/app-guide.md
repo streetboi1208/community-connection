@@ -1,7 +1,8 @@
 # Community Connection app guide (for the chat helper)
 
 This is the employee how-to the chat helper answers from. It describes the live app, not the older mockup.
-Keep it short and true. If a screen changes, change this file in the same pull request.
+Keep it short and true. If a screen changes, change this file in the same pull request, and update the date below.
+Last updated: 2026-12-12
 Based on the CNB Community Connection Site Guide (Nov 16, 2026), updated to match the live app (Dec 2026).
 
 ## Getting around
