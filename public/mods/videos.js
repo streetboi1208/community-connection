@@ -2,6 +2,7 @@
    #/videos                 everyone: the library (collection chips, market filter), newest first
    #/videos/<id>            everyone: the player, captions, transcript, more from the collection
    #/admin/videos           Marketing and Administrators: drafts, waiting for approval, published, disk space
+   #/admin/videos/bulk      add several videos at once (a folder): one draft each, captions matched by file name
    #/admin/videos/<id|new>  add or edit a video: upload a file (straight to the app's disk) or paste a Vimeo/YouTube link,
                             thumbnail, captions, send for approval; someone else approves.
    Home shows a "New Videos" card for 21 days after a video is published. The server enforces every rule. */
@@ -98,7 +99,7 @@
     const pend = d.videos.filter(v => v.status === 'pending'), drafts = d.videos.filter(v => v.status === 'draft'), pub = d.videos.filter(v => v.status === 'published');
     main.innerHTML = `<div id="vaP" style="display:flex;flex-direction:column;gap:14px"><a class="back" href="#/admin">${I.left}Admin Desk</a>
       <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center"><div style="flex:1;min-width:220px"><h1>Video Library</h1><p class="muted" style="margin:0">Beyond the Bank and CNB Videos. New videos start as drafts. Someone other than the sender approves them before employees see them.</p></div>
-        <a class="btn red" href="#/admin/videos/new">${I.plus}Add a Video</a></div>
+        <div class="btnrow" style="margin:0"><a class="btn red" href="#/admin/videos/new">${I.plus}Add a Video</a>${st.ready ? `<a class="btn ghost" href="#/admin/videos/bulk">${I.plus}Add Several Videos</a>` : ''}</div></div>
       <div class="note ${st.ready ? '' : 'warn'}">${st.ready
         ? `<b>Video disk:</b> ${mb(st.used)} used by ${st.files} file${st.files === 1 ? '' : 's'}${st.free !== undefined ? `, ${mb(st.free)} free` : ''}. Largest upload ${mb(st.maxBytes)}.`
         : '<b>Uploads are off until the video disk is set up.</b> An Administrator adds a disk in Render and sets VIDEO_DIR. Vimeo and YouTube links work now.'}</div>
@@ -117,9 +118,9 @@
     if (!r.ok) { const e = new Error(data.error || 'The upload failed.'); e.fatal = r.status < 500 || r.status === 503 || r.status === 507; throw e; }
     return data.bytes;
   }
-  async function uploadFile(id, file, onProg) {
+  async function uploadFile(id, file, onProg, resume) {
     let offset = 0;
-    try { const s = await C().get(`/admin/videos/${id}/upload-status`); if (s.bytes && s.bytes < file.size && canResume(file)) offset = s.bytes; } catch (e) { /* start over */ }
+    try { const s = await C().get(`/admin/videos/${id}/upload-status`); if (s.bytes && s.bytes < file.size && (resume || canResume(file))) offset = s.bytes; } catch (e) { /* start over */ }
     let tries = 0;
     while (offset < file.size) {
       try { offset = await putChunk(id, file, offset); tries = 0; onProg(offset, file.size); } catch (e) {
@@ -157,6 +158,83 @@
   async function pictureJpeg(file) {
     const url = URL.createObjectURL(file);
     try { const img = new Image(); img.src = url; await img.decode(); return await frameJpeg(img, img.naturalWidth, img.naturalHeight); } finally { URL.revokeObjectURL(url); }
+  }
+
+
+  // ---------- admin: add several videos at once ----------
+  // Pick a folder (or several files). Every video becomes its own DRAFT, titled from its file name, and uploads one after
+  // another. A .vtt or .srt file with the same name as a video is attached as its captions. Files in a subfolder whose name
+  // starts with "Not used" are uploaded too, marked as older cuts. Running it again skips videos that already finished.
+  const VID_RX = /\.(mp4|m4v|mov)$/i, CAP_RX = /\.(vtt|srt)$/i;
+  const baseName = f => f.name.replace(/\.[^.]+$/, '');
+  const notUsed = f => /(^|\/)not used/i.test(f.webkitRelativePath || '');
+  function niceTitle(f) {
+    const t = baseName(f).replace(/_+/g, ' ').replace(/\s*\((?:\d{3,4}p|compressed)\)/gi, '').replace(/\s{2,}/g, ' ').trim();
+    return (notUsed(f) && !/older cut/i.test(t) ? t + ' (Older Cut)' : t).slice(0, 140);
+  }
+  async function vBulk() {
+    const { get, api, esc, main, I, toast, S } = C();
+    if (!C().can('videos.manage')) return vAdmin();
+    const d = await get('/admin/videos');
+    if (!d.storage.ready) { main.innerHTML = `<a class="back" href="#/admin/videos">${I.left}Video library</a><div class="note warn">Uploads are off until the video disk is set up.</div>`; return; }
+    let rows = [];
+    main.innerHTML = `<div id="vbP" style="display:flex;flex-direction:column;gap:14px"><a class="back" href="#/admin/videos">${I.left}Video library</a>
+      <div><h1>Add Several Videos</h1><p class="muted" style="margin:0">Pick a folder or several files. Each video becomes its own draft, named from its file name (you can change the names below and later). A caption file (.vtt or .srt) with the same name as a video is attached to it. Nothing is published: each draft still needs captions and someone else's approval.</p></div>
+      <div class="panel" style="gap:12px"><div class="formgrid">
+        <div class="field"><label for="vb-c">Collection</label><select class="input" id="vb-c">${d.collections.map(c => `<option value="${esc(c.slug)}">${esc(c.name)}</option>`).join('')}</select></div>
+        <div class="field"><label for="vb-m">Market</label><select class="input" id="vb-m"><option value="">All of CNB</option>${S.meta.markets.map(m => `<option value="${m.id}">${esc(m.name)}</option>`).join('')}</select></div></div>
+        <div class="btnrow"><label class="btn red" style="cursor:pointer">Choose a Folder<input type="file" id="vb-dir" webkitdirectory multiple hidden></label>
+          <label class="btn ghost" style="cursor:pointer">Choose Files<input type="file" id="vb-files" multiple accept="video/mp4,video/quicktime,.mp4,.m4v,.mov,.vtt,.srt" hidden></label></div>
+        <small class="muted">Up to ${mb(d.storage.maxBytes)} each. ${d.storage.free !== undefined ? mb(d.storage.free) + ' free on the video disk.' : ''} Keep this page open until every row says Done.</small></div>
+      <div id="vb-list"></div></div>`;
+    const P = document.getElementById('vbP'), list = P.querySelector('#vb-list');
+    const existing = t => d.videos.find(v => v.title === t);
+    function pick(files) {
+      const all = [...files].filter(f => !/(^|\/)_/.test(f.webkitRelativePath || ''));
+      const caps = all.filter(f => CAP_RX.test(f.name));
+      rows = all.filter(f => VID_RX.test(f.name)).sort((a, b) => (notUsed(a) - notUsed(b)) || a.name.localeCompare(b.name)).map(f => {
+        const title = niceTitle(f), ex = existing(title);
+        return { f, title, cap: caps.find(c => baseName(c) === baseName(f)) || null, ex, done: !!(ex && Number(ex.file_bytes) === f.size) };
+      });
+      if (!rows.length) { list.innerHTML = '<div class="note warn">No videos found. Pick MP4, M4V or MOV files.</div>'; return; }
+      list.innerHTML = `<div class="panel" style="gap:10px"><h2>${rows.length} Video${rows.length === 1 ? '' : 's'}</h2>
+        ${C().tbl(['Title', 'File', 'Captions', 'Status'], rows.map((r, i) => `<tr><td style="width:45%;min-width:260px"><label class="sr-only" for="vb-t${i}">Title</label><input class="input" style="width:100%" id="vb-t${i}" data-vbt="${i}" maxlength="140" value="${esc(r.title)}" ${r.done ? 'disabled' : ''}></td>
+          <td><small>${esc(r.f.webkitRelativePath || r.f.name)}<br>${mb(r.f.size)}</small></td><td>${r.cap ? '<span class="pill ok">Matched</span>' : '<span class="pill warn">None</span>'}</td>
+          <td id="vb-s${i}">${r.done ? '<span class="pill ok">Already uploaded</span>' : r.f.size > d.storage.maxBytes ? '<span class="pill warn">Too large</span>' : 'Ready'}</td></tr>`))}
+        <div class="btnrow"><button class="btn red" type="button" id="vb-go">Upload All as Drafts</button></div></div>`;
+      list.querySelectorAll('[data-vbt]').forEach(x => x.addEventListener('input', () => { rows[x.dataset.vbt].title = x.value.trim(); }));
+      list.querySelector('#vb-go').addEventListener('click', go);
+    }
+    async function go(e) {
+      const btn = e.target; btn.disabled = true;
+      const collection = P.querySelector('#vb-c').value, market_id = P.querySelector('#vb-m').value || null;
+      let ok = 0, bad = 0;
+      for (let i = 0; i < rows.length; i++) {
+        const r = rows[i], cell = list.querySelector('#vb-s' + i);
+        const say = h => { cell.innerHTML = h; };
+        if (r.done || r.f.size > d.storage.maxBytes) continue;
+        try {
+          if (!r.title) throw new Error('Needs a title.');
+          let id = r.ex && r.ex.kind === 'file' && !r.ex.file_bytes && r.ex.status === 'draft' ? r.ex.id : null;
+          const body = { collection, title: r.title, description: notUsed(r.f) ? 'Older cut kept for reference (a newer version of this episode is in the library).' : '', market_id, kind: 'file' };
+          if (!id) id = (await api('POST', '/admin/videos', body)).id;
+          say('Reading the video…');
+          const url = URL.createObjectURL(r.f); const meta = await probe(url).catch(() => null); URL.revokeObjectURL(url);
+          await uploadFile(id, r.f, (a, b) => say(`<div class="prog"><span style="width:${Math.round(a / b * 100)}%"></span></div><small>${mb(a)} of ${mb(b)}</small>`), true);
+          if (meta) {
+            await api('PATCH', `/admin/videos/${id}`, { duration_sec: meta.duration_sec, width: meta.width, height: meta.height }).catch(() => {});
+            if (meta.jpg) await api('PUT', `/admin/videos/${id}/thumb`, { jpg: meta.jpg }).catch(() => {});
+          }
+          if (r.cap) await api('POST', `/admin/videos/${id}/captions`, { text: await r.cap.text(), lang: 'en' }).catch(err => { throw new Error('Uploaded, but the captions failed: ' + err.message); });
+          r.done = true; ok++;
+          say(`<span class="pill ok">Done</span> <a href="#/admin/videos/${id}">Open</a>`);
+        } catch (err) { bad++; say(`<span class="pill warn">Stopped</span><br><small class="err">${esc(err.message)}</small>`); }
+      }
+      btn.disabled = false;
+      toast(bad ? `${ok} uploaded, ${bad} stopped. Pick the same folder again to retry the rest.` : `${ok} video${ok === 1 ? '' : 's'} uploaded as drafts.`);
+    }
+    P.querySelector('#vb-dir').addEventListener('change', e => pick(e.target.files));
+    P.querySelector('#vb-files').addEventListener('change', e => pick(e.target.files));
   }
 
   // ---------- admin: add / edit ----------
@@ -288,7 +366,7 @@
 
   window.CC_MODS.push({
     name: 'videos',
-    routes: [[/^#\/videos$/, vLibrary], [/^#\/videos\/(\d+)$/, vPlayer], [/^#\/admin\/videos$/, vAdmin], [/^#\/admin\/videos\/(new|\d+)$/, vEdit]],
+    routes: [[/^#\/videos$/, vLibrary], [/^#\/videos\/(\d+)$/, vPlayer], [/^#\/admin\/videos$/, vAdmin], [/^#\/admin\/videos\/bulk$/, vBulk], [/^#\/admin\/videos\/(new|\d+)$/, vEdit]],
     links: { videos: () => '#/videos' },
     tools: () => [['videos.manage', '#/admin/videos', 'play', 'Video Library', 3, 'Beyond the Bank and CNB Videos']],
     home

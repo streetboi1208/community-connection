@@ -10,6 +10,7 @@ if (!process.env.TEST_DATABASE_URL) { test('video library tests', { skip: 'TEST_
 process.env.DATABASE_URL = process.env.TEST_DATABASE_URL;
 const DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'cc-vid-test-'));
 process.env.VIDEO_DIR = DIR;
+process.env.TERMS_GATE = 'off';
 const { pool, one, q } = require('../src/db');
 const { migrate } = require('../db/migrate');
 const { createApp } = require('../src/server');
@@ -134,4 +135,23 @@ test('published videos keep what plays until unpublished; delete removes the fil
   assert.equal((await C.e.get('/api/videos/' + fid)).status, 404);
   assert.equal((await C.m.del('/api/admin/videos/' + fid)).status, 200);
   assert.equal(fs.readdirSync(DIR).length, 0);
+});
+
+test('production finds a Render disk at /var/data (or VIDEO_DISK_PATH) when VIDEO_DIR is missing', () => {
+  const keep = { dir: process.env.VIDEO_DIR, env: process.env.NODE_ENV, disk: process.env.VIDEO_DISK_PATH };
+  try {
+    delete process.env.VIDEO_DIR; process.env.NODE_ENV = 'production';
+    process.env.VIDEO_DISK_PATH = path.join(DIR, 'no-such-disk');
+    // The disk path is read when the module loads, so load a fresh copy for each case.
+    const fresh = () => { delete require.cache[require.resolve('../src/modules/videos')]; return require('../src/modules/videos'); };
+    assert.equal(fresh().videoDir(), null);
+    process.env.VIDEO_DISK_PATH = DIR;
+    assert.equal(fresh().videoDir(), path.join(DIR, 'videos'));
+    process.env.VIDEO_DIR = '/x/y';
+    assert.equal(fresh().videoDir(), '/x/y');
+  } finally {
+    const back = (k, v) => { if (v === undefined) delete process.env[k]; else process.env[k] = v; };
+    back('VIDEO_DIR', keep.dir); back('NODE_ENV', keep.env); back('VIDEO_DISK_PATH', keep.disk);
+    delete require.cache[require.resolve('../src/modules/videos')];
+  }
 });

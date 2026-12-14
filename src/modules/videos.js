@@ -25,10 +25,15 @@ const name = 'videos';
 const MB = 1024 * 1024;
 const CHUNK_MAX = 16 * MB;
 const maxBytes = () => (Number(process.env.VIDEO_MAX_MB) || 1500) * MB;
-// Where uploaded files go. Production needs VIDEO_DIR (a persistent disk); local runs and tests fall back to a temp folder.
+// Where uploaded files go. Production uses VIDEO_DIR, or the Render persistent disk at /var/data when it is mounted
+// (so a missed environment variable doesn't turn uploads off). Local runs and tests fall back to a temp folder.
+const RENDER_DISK = process.env.VIDEO_DISK_PATH || '/var/data';
 function videoDir() {
   if (process.env.VIDEO_DIR) return process.env.VIDEO_DIR;
-  if (process.env.NODE_ENV === 'production') return null;
+  if (process.env.NODE_ENV === 'production') {
+    try { if (fs.statSync(RENDER_DISK).isDirectory()) return path.join(RENDER_DISK, 'videos'); } catch (e) { /* no disk */ }
+    return null;
+  }
   return path.join(require('os').tmpdir(), 'cc-videos');
 }
 
