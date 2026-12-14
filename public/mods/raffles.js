@@ -21,7 +21,7 @@
       ${R.iWon ? '<div class="note ok"><b>You won!</b> The Culture Committee will be in touch about your prize.</div>'
         : R.eligible ? `<div class="note ok">You have <b>${R.myEntries} entr${R.myEntries === 1 ? 'y' : 'ies'}</b>.${R.draw ? ` Drawing is live on ${fmtDate(R.draw, { month: 'short', day: 'numeric' })}.` : ''}</div>`
           : `<div class="note">This raffle is for ${R.market_id ? esc(R.market) + ' employees' : 'other employees'}${R.no_committee ? ' (Culture Committee members sit this one out)' : ''}.</div>`}
-      ${full && R.winners.length ? `<h3 style="margin:8px 0 0">Winners so far</h3>${R.winners.map(w => `<div class="vol"><span class="avatar">${w.place}</span><span style="flex:1"><b>${esc(w.name)}</b><br><span class="muted" style="font-size:.78rem">${esc(w.market || '')}</span></span></div>`).join('')}` : ''}
+      ${full && R.winners.length ? `<h3 style="margin:8px 0 0">Winners So Far</h3>${R.winners.map(w => `<div class="vol"><span class="avatar">${w.place}</span><span style="flex:1"><b>${esc(w.name)}</b><br><span class="muted" style="font-size:.78rem">${esc(w.market || '')}</span></span></div>`).join('')}` : ''}
 </div>`;
   }
   async function vRaffleEmp() {
@@ -44,7 +44,7 @@
     const R = L && L.raffle;
     const done = R && R.winners.length >= R.prizes;
     const rl = k => (RRULES.find(x => x[0] === k) || RRULES[0])[1];
-    C().main.innerHTML = `<div id="rfA"><a class="back" href="#/admin">${I.left}Your tools</a>`
+    C().main.innerHTML = `<div id="rfA"><a class="back" href="#/admin">${I.left}Your Tools</a>`
       + (R ? `<div style="display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end"><div style="flex:1;min-width:0"><div class="eyebrow">Live drawing · ${esc(R.range)}</div><h1>${esc(R.title)}: ${esc(R.prize)}</h1></div><span class="pill">${R.winners.length} of ${R.prizes} prizes drawn</span><a class="btn red sm" href="#/admin/raffle/new">${I.plus.replace('<svg', '<svg width="16" height="16"')}New raffle</a></div>
       <div class="drum"><div class="sub">${st.drawing ? 'Drawing…' : R.winners.length ? 'Winner' : 'Ready to draw'}</div><div class="nm" aria-live="polite">${esc(st.drawName || '')}</div><div class="sub">${L.total} entries from ${L.entries.length} employees in the drum</div>
         <div style="margin-top:16px;display:flex;gap:10px;justify-content:center;flex-wrap:wrap"><button class="btn red" type="button" id="drawBtn" ${st.drawing || done || !L.total ? 'disabled' : ''}>${done ? 'All prizes drawn' : 'Draw winner ' + (R.winners.length + 1)}</button></div></div>
@@ -54,14 +54,14 @@
             + (done ? `<button class="btn red" type="button" id="rafClose">Close raffle and save the record</button>` : `<small class="muted">Each winner is saved to the record the moment they are drawn.</small>${R.winners.length ? ' <button class="btn sm ghost" type="button" id="rafClose">Close early and save the record</button>' : ''}`)
             + '<small class="muted">The record lists each winner, their department and market, when they were drawn and by whom, and their entries out of the total in the drum.</small>'
             : '<div class="muted">No winners yet. Each winner\'s remaining entries leave the drum, so no one wins twice.</div>'}</div>
-        <div class="panel"><h2>Entries in the drum</h2>${L.entries.map(e => `<div class="vol"><span style="flex:1">${esc(e.name)}</span><b style="font-variant-numeric:tabular-nums">${e.n}</b></div>`).join('') || '<div class="muted">No entries yet.</div>'}
+        <div class="panel"><h2>Entries in the Drum</h2>${L.entries.map(e => `<div class="vol"><span style="flex:1">${esc(e.name)}</span><b style="font-variant-numeric:tabular-nums">${e.n}</b></div>`).join('') || '<div class="muted">No entries yet.</div>'}
           <small class="muted">${rl(R.rule).replace(/^1/, 'One')}, ${esc(R.range)}${R.market_id ? ', ' + esc(R.market) + ' only' : ''}${R.no_committee ? ', Culture Committee left out' : ''}. Former employees are left out.</small></div>
       </div>`
         : `<div style="display:flex;flex-wrap:wrap;gap:12px;align-items:center"><h1 style="flex:1">Raffle</h1><a class="btn red" href="#/admin/raffle/new">${I.plus.replace('<svg', '<svg width="18" height="18"')}New raffle</a></div>
       <div class="empty">${data.upcoming.length ? 'No raffle is live. Make one from Up next the live raffle.' : 'No raffle is running. Start one with New raffle.'}</div>`)
-      + (data.upcoming.length ? `<div class="panel"><h2>Up next</h2><div class="list">${data.upcoming.map(U => `<div class="row" style="flex-wrap:wrap;gap:10px"><div class="grow" style="min-width:200px"><b>${esc(U.title)}</b> · ${esc(U.prize)}<br><small class="muted">${esc(U.range)} · ${U.prizes} winner${U.prizes > 1 ? 's' : ''} · ${rl(U.rule)} · ${U.market_id ? esc(U.market) : 'all markets'}</small></div>
+      + (data.upcoming.length ? `<div class="panel"><h2>Up Next</h2><div class="list">${data.upcoming.map(U => `<div class="row" style="flex-wrap:wrap;gap:10px"><div class="grow" style="min-width:200px"><b>${esc(U.title)}</b> · ${esc(U.prize)}<br><small class="muted">${esc(U.range)} · ${U.prizes} winner${U.prizes > 1 ? 's' : ''} · ${rl(U.rule)} · ${U.market_id ? esc(U.market) : 'all markets'}</small></div>
           <button class="btn sm" type="button" data-rlive="${U.id}" ${R ? 'disabled' : ''}>Make it the live raffle</button><button class="btn sm ghost" type="button" data-rdel="${U.id}">Remove</button></div>`).join('')}</div>${R ? '<small class="muted">Close the current raffle and save its record first. Then make the next one live.</small>' : ''}</div>` : '')
-      + `<div class="panel"><h2>Raffle history</h2><small class="muted" style="margin-top:-6px">Every finished raffle's winners record is saved here permanently, so you can pull it again even if a download gets lost. Records can't be edited after the raffle closes.</small>
+      + `<div class="panel"><h2>Raffle History</h2><small class="muted" style="margin-top:-6px">Every finished raffle's winners record is saved here permanently, so you can pull it again even if a download gets lost. Records can't be edited after the raffle closes.</small>
         <div class="list">${data.history.map(H => `<div class="row" style="flex-direction:column;align-items:stretch;gap:8px"><div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center"><div class="grow" style="min-width:200px"><b>${esc(H.title)}</b> · ${esc(H.prize)}<br><small class="muted">${esc(H.range)} · ${H.winners.length} winner${H.winners.length === 1 ? '' : 's'} · ${H.total_entries} entries from ${H.total_people} employees · closed ${day(H.closed_at, true)} by ${esc(H.closed_by || '')}</small></div>
           <button class="btn sm ghost" type="button" data-rafhv="${H.id}" aria-expanded="${st.open === H.id}">${st.open === H.id ? 'Hide winners' : 'View winners'}</button><button class="btn sm" type="button" data-rafx="${H.id}">Export</button></div>
           ${st.open === H.id ? `<div class="tablewrap"><table style="min-width:560px"><thead><tr><th>#</th><th>Winner</th><th>Department · market</th><th>Drawn</th><th class="num">Entries</th><th class="num">Odds</th></tr></thead><tbody>${H.winners.map(w => `<tr><td>${w.place}</td><td><b>${esc(w.name)}</b></td><td>${esc(w.department || '')} · ${esc(w.market || '')}</td><td>${day(w.drawn_at, true)} ${at(w.drawn_at)} by ${esc(w.drawn_by || '')}</td><td class="num">${w.entries} of ${w.pool}</td><td class="num">${(w.entries / w.pool * 100).toFixed(1)}%</td></tr>`).join('')}</tbody></table></div>` : ''}</div>`).join('') || '<div class="muted">No closed raffles yet.</div>'}</div></div></div>`;
@@ -110,7 +110,7 @@
     const txt = (k, ph, max) => `<input class="input" id="rf-${k}" data-rf="${k}" value="${esc(d[k])}" placeholder="${ph}" maxlength="${max}">`;
     const date = k => `<input class="input" type="date" id="rf-${k}" data-rf="${k}" value="${esc(d[k])}">`;
     const rRange = () => fmtDate(d.start, { month: 'short', day: 'numeric' }) + ' – ' + fmtDate(d.end, { month: 'short', day: 'numeric', year: 'numeric' });
-    C().main.innerHTML = `<div id="rnP"><a class="back" href="#/admin/raffle">${I.left}Raffle</a><h1>New raffle</h1>
+    C().main.innerHTML = `<div id="rnP"><a class="back" href="#/admin/raffle">${I.left}Raffle</a><h1>New Raffle</h1>
     <div class="detail"><div class="panel" style="gap:14px"><div class="formgrid">
       ${f('title', 'Raffle name', txt('title', 'e.g. Spring Volunteer Challenge', 120))}
       ${f('prize', 'Prize', txt('prize', 'e.g. Rangers tickets (pair)', 160))}
@@ -145,7 +145,7 @@
     name: 'raffles',
     routes: [[/^#\/raffle$/, vRaffleEmp], [/^#\/admin\/raffle$/, vRaffle], [/^#\/admin\/raffle\/new$/, vRNew]],
     links: { raffle: () => (C().can('raffles.manage') ? '#/admin/raffle' : null) },
-    tools: () => [['raffles.manage', '#/admin/raffle', 'gift', 'Raffles and live drawing']],
+    tools: () => [['raffles.manage', '#/admin/raffle', 'gift', 'Raffles and Live Drawing']],
     home
   });
 })();

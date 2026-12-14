@@ -75,7 +75,7 @@
     styleOnce();
     const T = C().S.meta.today; const cy = Number(T.slice(0, 4));
     st.year = y || st.year || (Number(T.slice(5, 7)) >= 9 ? cy + 1 : cy);
-    try { await load(); } catch (e) { main.innerHTML = (window.CC_CCHEAD ? window.CC_CCHEAD('plan', '') : '<h1>Year planner</h1>') + `<p class="muted">${esc(e.message)}</p>`; return; }
+    try { await load(); } catch (e) { main.innerHTML = (window.CC_CCHEAD ? window.CC_CCHEAD('plan', '') : '<h1>Year Planner</h1>') + `<p class="muted">${esc(e.message)}</p>`; return; }
     draw();
     clearInterval(st.timer);
     // Others may be moving things too: refresh every 30 seconds while this page is open and you're not mid-edit.
@@ -101,7 +101,7 @@
         ${a.list.sort((x, y) => (x.date || '9').localeCompare(y.date || '9')).map(chip).join('') || '<div class="cpdrop">Drop a day here</div>'}</div>`;
     }).join('');
     const yrs = [cy, cy + 1, ...(st.year < cy ? [st.year] : [])].sort();
-    main.innerHTML = (window.CC_CCHEAD ? window.CC_CCHEAD('plan', 'Plan the whole year together. Drag ideas onto months; each month tells you when it gets crowded.') : `<h1>Year planner</h1>`)
+    main.innerHTML = (window.CC_CCHEAD ? window.CC_CCHEAD('plan', 'Plan the whole year together. Drag ideas onto months; each month tells you when it gets crowded.') : `<h1>Year Planner</h1>`)
       + `<div id="cpP"><div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:12px">
           <div role="group" aria-label="Year" style="display:flex;gap:6px">${yrs.map(v => `<button class="chip" type="button" data-cpy="${v}" aria-pressed="${v === st.year}">${v}</button>`).join('')}</div>
           <span style="flex:1"></span>
@@ -109,7 +109,7 @@
           ${d.canRun && d.items.length ? '<button class="btn sm red" type="button" data-cpa="publish">Send to the employee calendar</button>' : ''}</div>
         <div class="cpyr" aria-hidden="true">${MONTHS.map((n, i) => `<div title="${n}" style="background:${lvl(analyze(i + 1).score)[0]}"></div>`).join('')}</div>
         <small class="muted">${tot} days and events for employees placed · ${d.items.filter(i => !i.month).length} ideas waiting · ${over ? over + ' overloaded month' + (over > 1 ? 's' : '') : 'no overloaded months'}</small>
-        ${!d.items.length ? `<div class="panel" style="margin-top:12px;gap:8px"><h2>Nothing planned for ${st.year} yet</h2><p class="muted" style="margin:0">Add ideas one at a time${d.starter ? ', or load the starter list: last year\'s culture days and community impact days on their new dates, plus new ideas to consider' : ''}.</p>${d.starter ? '<div><button class="btn red" type="button" data-cpa="starter">Load the starter list</button></div>' : ''}</div>` : ''}
+        ${!d.items.length ? `<div class="panel" style="margin-top:12px;gap:8px"><h2>Nothing Planned for ${st.year} Yet</h2><p class="muted" style="margin:0">Add ideas one at a time${d.starter ? ', or load the starter list: last year\'s culture days and community impact days on their new dates, plus new ideas to consider' : ''}.</p>${d.starter ? '<div><button class="btn red" type="button" data-cpa="starter">Load the starter list</button></div>' : ''}</div>` : ''}
         <div class="cpwrap"><div class="panel cpside" style="gap:8px"><h2>Ideas</h2>
           <div style="display:flex;flex-wrap:wrap;gap:6px">${filters.map(([k, l]) => `<button class="chip" type="button" data-cpf="${k}" aria-pressed="${st.filt === k}" style="font-size:.78rem;padding:4px 10px">${esc(l)}</button>`).join('')}</div>
           <div class="cppool" data-m="0">${groups.map(([t, l]) => (l.length ? `<small class="muted" style="font-weight:700;margin-top:6px">${t} (${l.length})</small>` + l.map(chip).join('') : '')).join('') || `<div class="cpdrop">${d.items.length ? 'Everything is placed. Drag a day back here to take it off the plan.' : 'Ideas you add show here.'}</div>`}</div></div>

@@ -54,7 +54,7 @@
     const d = isNew ? { nonprofit: { market_id: S.me.market_id }, causes: (await get('/admin/nonprofits')).causes } : await get(`/admin/nonprofits/${id}` + (st.year ? '?year=' + st.year : ''));
     const n = d.nonprofit, m = d.impact;
     const f = (k, l, ph, span, type) => `<div class="field${span ? ' span' : ''}"><label for="npf-${k}">${l}</label><input class="input" id="npf-${k}" name="${k}" ${type ? `type="${type}"` : ''} value="${esc(n[k] || '')}" placeholder="${ph || ''}"${k === 'name' ? ' required maxlength="120"' : ''}></div>`;
-    const form = `<form class="panel" id="npForm"><h2>On file</h2>
+    const form = `<form class="panel" id="npForm"><h2>On File</h2>
       ${isNew ? '' : `<div class="field"><span class="flabel">Logo</span><div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">${logo(n, 56)}<label class="btn sm ghost" for="npf-logo" style="cursor:pointer">${n.has_logo ? 'Replace logo' : 'Upload logo'}</label><input type="file" id="npf-logo" accept="image/png,image/jpeg,image/webp" hidden>${n.has_logo ? '<button class="btn sm ghost" type="button" id="logoRm">Remove</button>' : ''}</div><small class="muted">Shows on every opportunity with this nonprofit. A square PNG with a clear background looks best.</small></div>`}
       <div class="formgrid">
         ${f('name', 'Legal name', '', true)}${f('ein', 'Tax ID (EIN)', '00-0000000')}
@@ -71,7 +71,7 @@
       <div class="btnrow"><button class="btn red" type="submit">${isNew ? 'Add nonprofit' : 'Save'}</button>${isNew ? '<a class="btn ghost" href="#/admin/nonprofits">Cancel</a>' : ''}</div>
       <small class="muted">Visible to admins who create volunteer opportunities. The main contact here is the nonprofit's contact, not the CNB contact.</small></form>`;
     if (isNew) {
-      main.innerHTML = `<a class="back" href="#/admin/nonprofits">${I.left}All nonprofits</a><h1>Add nonprofit</h1>${form}`;
+      main.innerHTML = `<a class="back" href="#/admin/nonprofits">${I.left}All nonprofits</a><h1>Add Nonprofit</h1>${form}`;
     } else {
       const yrs = [...new Set([String(new Date().getFullYear()), ...d.years.map(String)])];
       main.innerHTML = `<a class="back" href="#/admin/nonprofits">${I.left}All nonprofits</a>
@@ -80,7 +80,7 @@
         ${C().can('opps.createVolunteer') ? `<button class="btn sm red" type="button" id="npNewOpp">${I.plus.replace('<svg', '<svg width="16" height="16"')}New opportunity with them</button>` : ''}<button class="btn sm ghost" type="button" id="npCsv">Export impact</button></div>
       <div class="kpis"><div class="kpi"><b>${m.events}</b><span>Events, ${d.year === 'all' ? 'all time' : d.year}</span></div><div class="kpi"><b>${h2(m.hours)}</b><span>Volunteer hours</span></div><div class="kpi"><b>${m.shifts}</b><span>Employee volunteer shifts</span></div><div class="kpi"><b>${m.guests}</b><span>Guest volunteers</span></div><div class="kpi"><b>${h2(m.craHours)}</b><span>CRA-eligible hours</span></div><div class="kpi"><b>${money(m.value)}</b><span>Value of volunteer time</span></div></div>
       <div class="detail even">${form}
-       <div class="panel"><h2>History with CNB</h2>
+       <div class="panel"><h2>History With CNB</h2>
         <div class="tablewrap"><table class="stbl" style="min-width:0"><thead><tr><th>Date</th><th>Event</th><th class="num">Volunteers</th><th class="num">Hours</th></tr></thead><tbody>${d.history.map(r => `<tr><td style="white-space:nowrap">${fmtDate(r.date, { month: 'short', day: 'numeric', year: 'numeric' })}</td><td>${r.opp_id ? `<a href="#/admin/roster/${r.opp_id}">${esc(r.title)}</a>` : esc(r.title)}${r.cra ? ' <span class="pill ok">CRA</span>' : ''}<br><small class="muted">${esc(r.src)}</small></td><td class="num">${r.vols}${r.src === 'Upcoming' ? ' signed up' : ''}</td><td class="num">${r.hours == null ? '<span class="muted">–</span>' : h2(r.hours)}</td></tr>`).join('') || '<tr><td colspan="4" class="muted">No events yet.</td></tr>'}</tbody></table></div>
         <small class="muted">Value of volunteer time uses $${m.rate} an hour. Upcoming events show sign-ups (guests included) until they happen.</small></div></div>`;
       main.querySelector('#ny').addEventListener('change', e => { st.year = e.target.value; vOne(id); });

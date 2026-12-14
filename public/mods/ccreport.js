@@ -21,7 +21,7 @@
     const { get, esc, I, fmtDate } = C();
     const d = await get('/cc/report' + (st.year ? '?year=' + st.year : ''));
     st.year = d.year;
-    if (!d.months.length) { C().main.innerHTML = `<a class="back" href="#/">${I.left}Home</a><h1>Committee report card</h1><div class="empty">No months to show yet for ${d.year}.</div>`; return; }
+    if (!d.months.length) { C().main.innerHTML = `<a class="back" href="#/">${I.left}Home</a><h1>Committee Report Card</h1><div class="empty">No months to show yet for ${d.year}.</div>`; return; }
     const mi = st.mi == null || st.mi >= d.months.length ? d.months.length - 1 : st.mi;
     const mo = d.months[mi];
     const cur = d.today.slice(0, 7);
@@ -29,8 +29,8 @@
     const rows = d.cards.map(c => c.months[mi]);
     const tally = t => rows.filter(x => x.tone === t).length;
     const mt = d.meetings.find(m => m.date.startsWith(mo));
-    C().main.innerHTML = `<div id="rcP"><a class="back" href="${d.all ? '#/admin' : '#/'}">${I.left}${d.all ? 'Your tools' : 'Home'}</a>
-      <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center"><h1 style="flex:1">${d.all ? 'Committee report cards' : 'My committee report card'}</h1>
+    C().main.innerHTML = `<div id="rcP"><a class="back" href="${d.all ? '#/admin' : '#/'}">${I.left}${d.all ? 'Your Tools' : 'Home'}</a>
+      <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center"><h1 style="flex:1">${d.all ? 'Committee Report Cards' : 'My Committee Report Card'}</h1>
         <select class="input" id="rcYear" style="width:auto" aria-label="Year">${[d.today.slice(0, 4) - 1, Number(d.today.slice(0, 4))].map(y => `<option ${y === d.year ? 'selected' : ''}>${y}</option>`).join('')}</select></div>
       <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center"><span class="seg2">${d.months.map((k, i) => `<button class="chip" type="button" data-rcmi="${i}" aria-pressed="${mi === i}">${mlabel(k)}${k === cur ? ' (so far)' : ''}</button>`).join('')}</span><span style="flex:1"></span>
         ${d.all ? `<label class="toggle"><input type="checkbox" id="rcLim" ${lim ? 'checked' : ''}><span class="sw"></span><span><b>Limited-opportunity month</b><br><small class="muted">4 hours meets the requirement</small></span></label>` : lim ? '<span class="pill">Limited-opportunity month: 4 hours meets it</span>' : ''}</div>
@@ -99,7 +99,7 @@
     name: 'ccreport',
     routes: [[/^#\/cc\/report$/, vReport]],
     ccTabs: () => (C().can('ccreport.all') || C().can('ccreport.self') ? [['rc', '#/cc/report', 'Report card', 60]] : []),
-    tools: () => (C().can('ccreport.all') ? [['ccreport.all', '#/cc/report', 'doc', 'Committee report cards']] : [['ccreport.self', '#/cc/report', 'doc', 'My committee report card']]),
+    tools: () => (C().can('ccreport.all') ? [['ccreport.all', '#/cc/report', 'doc', 'Committee Report Cards']] : [['ccreport.self', '#/cc/report', 'doc', 'My Committee Report Card']]),
     home
   });
 })();

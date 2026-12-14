@@ -177,6 +177,42 @@
 .pfilters select{flex:0 1 auto;width:auto;min-width:130px}
 @media (max-width:640px){.pfilters select{flex:1 1 45%}}
 a.chip{text-decoration:none}
+.ccrc>div{border:0;border-left:1px solid var(--line);border-radius:0;padding:2px 16px}
+.ccrc>div:first-child{border-left:0;padding-left:0}
+@container (max-width:640px){.ccrc>div{border-left:0;padding:8px 0 0;border-top:1px solid var(--line)}.ccrc>div:first-child{border-top:0;padding-top:0}}
+.xtally+.xtwin,.xtally+p,.xtally+.xstrip{margin-top:20px}
+/* Reports and dashboard: plain labels, one numbers strip, notes gathered at the bottom */
+th,.stbl th{text-transform:none;letter-spacing:0;font-family:var(--body,inherit);font-weight:600;font-size:.8rem}
+.kpi span{text-transform:none;letter-spacing:0;font-weight:600;font-size:.82rem}
+.eyebrow{text-transform:none;letter-spacing:0;font-family:inherit;font-weight:700;font-size:.85rem}
+.hbar{grid-template-columns:minmax(90px,140px) 1fr minmax(56px,auto)}
+.hbar b{text-align:right;font-variant-numeric:tabular-nums}
+.dashx{display:flex;flex-direction:column;gap:16px}
+.dhead{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center}
+.dhead h1{flex:1 1 auto;margin:0}
+.dupd{font-size:.82rem;color:var(--muted)}
+.dstrip{display:grid;grid-template-columns:repeat(6,1fr);background:#fff;border:1px solid var(--line);border-radius:var(--r)}
+.dstrip>div{padding:16px 18px;border-left:1px solid var(--line);display:flex;flex-direction:column;gap:4px;min-width:0}
+.dstrip>div:first-child{border-left:0}
+.dstrip b{font:500 2rem/1.05 var(--display);font-variant-numeric:tabular-nums;color:var(--navy,#26337a)}
+.dstrip span{font-size:.82rem;line-height:1.35;color:var(--muted)}
+.dred{color:var(--red)!important;font-weight:700}
+.dok{color:var(--muted);font-weight:600}
+.dside{font-size:.85rem;color:var(--muted)}
+.dpct{display:inline-block;width:56px;height:6px;border-radius:3px;background:var(--surface-2);vertical-align:middle;margin-right:8px;overflow:hidden}
+.dpct i{display:block;height:100%;background:var(--navy,#26337a)}
+.dhow summary{list-style:none;cursor:pointer}
+.dhow summary::-webkit-details-marker{display:none}
+.dhow{padding-top:14px;padding-bottom:14px}
+.dhow summary h2{display:inline;font-size:1.05rem;margin:0}
+.dashx .dred,.dashx .dok{white-space:nowrap}
+.dhow summary::after{content:" +";color:var(--muted)}
+.dhow[open] summary::after{content:" \2212"}
+.xtabs.wrapok,.xtabs{flex-wrap:wrap}
+@media (min-width:641px){.xtabs{flex-wrap:nowrap}}
+.dhow ul{margin:10px 0 0;padding-left:18px;color:var(--muted);font-size:.88rem;line-height:1.5;max-width:75ch}
+@media (max-width:1100px){.dstrip{grid-template-columns:repeat(3,1fr)}.dstrip>div:nth-child(4){border-left:0}.dstrip>div:nth-child(n+4){border-top:1px solid var(--line)}}
+@media (max-width:640px){.dstrip{grid-template-columns:1fr 1fr}.dstrip>div{border-left:0}.dstrip>div:nth-child(even){border-left:1px solid var(--line)}.dstrip>div:nth-child(n+3){border-top:1px solid var(--line)}.dstrip b{font-size:1.7rem}}
 .btn.xwide{width:100%;min-height:50px}
 
 /* ---------- Reports ---------- */

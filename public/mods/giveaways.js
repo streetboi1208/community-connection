@@ -17,7 +17,7 @@
       <p class="muted">Boards for giveaways tied to volunteer hours, like the 50-hour club shirts. People who qualify show up automatically.</p>
       <div id="gvP" style="display:flex;flex-direction:column;gap:14px">
       ${d.giveaways.map(g => `<a class="row" href="#/admin/giveaways/${g.id}" style="text-decoration:none;color:inherit"><span class="grow"><b>${esc(g.title)}</b><br><small class="muted">${g.year} · ${g.min_hours}+ volunteer hours · ${g.given} of ${g.stock} ${esc(g.item.toLowerCase())}s handed out${g.closed ? ' · closed' : ''}</small></span>›</a>`).join('') || '<p class="muted">No giveaways yet.</p>'}
-      <form class="panel" id="gvNew" style="gap:10px"><h2>New giveaway</h2><div class="formgrid">
+      <form class="panel" id="gvNew" style="gap:10px"><h2>New Giveaway</h2><div class="formgrid">
         <div class="field"><label for="gn-t">Name</label><input class="input" id="gn-t" value="${d.year} 50-Hour Club shirts" maxlength="120" required></div>
         <div class="field"><label for="gn-y">Year</label><input class="input" type="number" id="gn-y" value="${d.year}" min="2020" max="2100"></div>
         <div class="field"><label for="gn-h">Volunteer hours to qualify</label><input class="input" type="number" id="gn-h" value="50" min="0" step="0.25"></div>
@@ -55,7 +55,7 @@
         <div class="gvlist">${list.map(card).join('') || '<small class="muted gvempty">Drop here</small>'}</div></div>`;
     const unsorted = d.people.filter(p => !p.size);
     const sizesShown = d.sizes.filter(s => s.qty > 0 || d.people.some(p => p.size === s.size));
-    const stockForm = `<div class="panel" id="gvStock" style="gap:10px"><h2>${esc(g.item)} stock by size</h2><div style="display:flex;flex-wrap:wrap;gap:8px">${d.sizes.map(s => `<label class="field" style="width:84px"><small>${esc(s.size)}</small><input class="input" type="number" min="${s.assigned}" value="${s.qty}" data-stock="${esc(s.size)}"></label>`).join('')}</div>
+    const stockForm = `<div class="panel" id="gvStock" style="gap:10px"><h2>${esc(g.item)} Stock by Size</h2><div style="display:flex;flex-wrap:wrap;gap:8px">${d.sizes.map(s => `<label class="field" style="width:84px"><small>${esc(s.size)}</small><input class="input" type="number" min="${s.assigned}" value="${s.qty}" data-stock="${esc(s.size)}"></label>`).join('')}</div>
       <div style="display:flex;gap:6px"><button class="btn sm red" type="button" data-gvsave>Save stock</button><button class="btn sm ghost" type="button" data-gvstock>Cancel</button></div><small class="muted">A size can't go below the number of people already in it.</small></div>`;
     const html = `<a class="back" href="#/admin/giveaways">${C().I.left}Giveaways</a>
       <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center"><h1 style="flex:1;margin:0">${esc(g.title)}</h1>${g.closed ? '<span class="pill">Closed</span>' : ''}</div>
@@ -110,7 +110,7 @@
     main.innerHTML = `<a class="back" href="#/leaders">${C().I.left}Leaderboard</a><h1>${esc(d.title)}</h1>
       <p class="muted">Everyone with ${d.min_hours}+ volunteer hours this year earns a 50-Hour Club shirt. Thank you for showing up for our communities.</p>
       ${d.meIn ? '<div class="note ok"><b>You made it!</b> The Culture Committee will get your shirt to you.</div>' : ''}
-      <div class="panel"><h2>${d.people.length} ${d.people.length === 1 ? 'member' : 'members'} so far</h2>
+      <div class="panel"><h2>${d.people.length} ${d.people.length === 1 ? 'Member' : 'Members'} So Far</h2>
       ${Object.keys(byMkt).sort().map(m => `<h3 style="margin:12px 0 6px">${esc(m)}</h3><div style="display:flex;flex-wrap:wrap;gap:6px">${byMkt[m].map(p => `<span class="xchip${p.me ? ' n' : ''}">${esc(p.name)}</span>`).join('')}</div>`).join('') || '<p class="muted">No one yet this year. Be the first!</p>'}</div>`;
   }
   // A link to the club on the Leaderboard page.
@@ -127,6 +127,6 @@
     name: 'giveaways',
     after,
     routes: [[/^#\/club$/, vClub], [/^#\/admin\/giveaways$/, vList], [/^#\/admin\/giveaways\/(\d+)$/, id => vBoard(Number(id))]],
-    tools: () => [['giveaways.manage', '#/admin/giveaways', 'shirt', 'Giveaways (50-hour club shirts)']]
+    tools: () => [['giveaways.manage', '#/admin/giveaways', 'shirt', 'Giveaways (50-Hour Club Shirts)']]
   });
 })();

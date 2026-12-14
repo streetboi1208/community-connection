@@ -52,21 +52,21 @@
       st = await api('GET', '/state');
       if (tools && pin) { try { done = (await api('GET', '/done')).rows; } catch (e) { tools = false; } }
       paint();
-    } catch (e) { main.innerHTML = `<div class="panel"><h1>Kiosk closed</h1><p>${esc(e.message)}</p></div>`; }
+    } catch (e) { main.innerHTML = `<div class="panel"><h1>Kiosk Closed</h1><p>${esc(e.message)}</p></div>`; }
   }
   function paint(results) {
     main.innerHTML = `<div class="panel"><div class="eyebrow">${esc(st.nonprofit || 'Community National Bank')}</div><h1>${esc(st.title)}</h1>
         <p class="muted" style="margin:0">${esc(st.location)} · ${st.checkedIn.length} here now · ${st.checkedOutToday} checked out today${st.otype === 'social' ? ' · attendance only' : ''}</p></div>
-      <div class="panel"><h2>Check in</h2><input class="input kbig" id="q" placeholder="Type your name" autocomplete="off" autocapitalize="words">
+      <div class="panel"><h2>Check In</h2><input class="input kbig" id="q" placeholder="Type your name" autocomplete="off" autocapitalize="words">
         <div class="field"><label for="g">Guests with you</label><select class="input" id="g">${[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(n => `<option>${n}</option>`).join('')}</select></div>
         <div class="kres" id="res">${results || ''}</div>
         ${lastIn ? `<div class="note ok">${esc(lastIn.name)} is checked in. <button class="btn sm ghost" id="undo">Undo</button></div>` : ''}</div>
-      <div class="panel"><h2>Here now</h2>${st.checkedIn.length ? `<div class="kres">${st.checkedIn.map(c => `<div style="display:flex;gap:6px;align-items:stretch"><button class="btn ghost kbig" style="flex:1" data-out="${c.id}" data-n="${esc(c.name)}"><span>${esc(c.name)}${c.guests ? ` +${c.guests}` : ''}</span><small class="muted">in at ${since(c.since)} · tap to check out</small></button>${tools ? `<button class="btn ghost sm" data-rmin="${c.id}" data-n="${esc(c.name)}" title="Remove this check-in">Remove</button>` : ''}</div>`).join('')}</div>` : '<p class="muted" style="margin:0">Nobody checked in yet.</p>'}
+      <div class="panel"><h2>Here Now</h2>${st.checkedIn.length ? `<div class="kres">${st.checkedIn.map(c => `<div style="display:flex;gap:6px;align-items:stretch"><button class="btn ghost kbig" style="flex:1" data-out="${c.id}" data-n="${esc(c.name)}"><span class="kname">${esc(c.name)}${c.guests ? ` <small class="muted">+${c.guests} guest${c.guests === 1 ? '' : 's'}</small>` : ''}</span><small class="muted kin">In at ${since(c.since)}</small><span class="kout">Check Out</span></button>${tools ? `<button class="btn ghost sm" data-rmin="${c.id}" data-n="${esc(c.name)}" title="Remove this check-in">Remove</button>` : ''}</div>`).join('')}</div>` : '<p class="muted" style="margin:0">Nobody checked in yet.</p>'}
         ${st.otype === 'social' ? '' : `<small class="muted">Time is rounded to the nearest ${st.roundTo} minutes.</small>`}</div>
-      ${!st.hasPin ? `<form class="panel" id="setPin"><h2>Coordinator: set a PIN</h2><p class="muted" style="margin:0">Pick a 4 to 6 digit PIN for this kiosk. You'll need it to fix a check-out, edit times, check everyone out, and close the kiosk. Volunteers don't need it.</p>${pinInput('np', 'New PIN')}<button class="btn red" type="submit">Set PIN</button></form>`
-        : tools ? `<div class="panel"><h2>Coordinator tools</h2>
+      ${!st.hasPin ? `<form class="panel" id="setPin"><h2>Coordinator: Set a PIN</h2><p class="muted" style="margin:0">Pick a 4 to 6 digit PIN for this kiosk. You'll need it to fix a check-out, edit times, check everyone out, and close the kiosk. Volunteers don't need it.</p>${pinInput('np', 'New PIN')}<button class="btn red" type="submit">Set PIN</button></form>`
+        : tools ? `<div class="panel"><h2>Coordinator Tools</h2>
           <div class="btnrow"><button class="btn red" id="allOut" ${st.checkedIn.length ? '' : 'disabled'}>Check everyone out (${st.checkedIn.length})</button><button class="btn ghost" id="lock">Lock tools</button></div>
-          <h3 style="margin:8px 0 0">Checked out today</h3>
+          <h3 style="margin:8px 0 0">Checked Out Today</h3>
           ${done.length ? `<div class="list">${done.map(d => `<div class="vol" style="flex-wrap:wrap;gap:6px"><span style="flex:1 1 180px;min-width:0"><b>${esc(d.name)}</b>${d.guests ? ` +${d.guests}` : ''}<br><small class="muted">${d.in ? since(d.in) : '?'} to ${d.out ? since(d.out) : '?'} · ${hrs(d.minutes)} hrs</small></span><button class="btn sm ghost" data-edit="${d.id}">Edit times</button><button class="btn sm ghost" data-undo="${d.id}" data-n="${esc(d.name)}">Undo check-out</button></div>`).join('')}</div>` : '<p class="muted" style="margin:0">No one has checked out yet.</p>'}
           <small class="muted">Every change here is saved to the audit log.</small></div>`
         : ''}
@@ -104,7 +104,7 @@
     }));
     main.querySelectorAll('[data-edit]').forEach(b => b.addEventListener('click', async () => {
       const d = done.find(x => String(x.id) === b.dataset.edit); if (!d) return;
-      const ok = await sheet(`<h2>Edit times: ${esc(d.name)}</h2><div class="field"><label for="ei">Checked in</label><input class="input" type="time" id="ei" name="tin" value="${d.in ? hm(d.in) : ''}" required></div>
+      const ok = await sheet(`<h2>Edit Times: ${esc(d.name)}</h2><div class="field"><label for="ei">Checked in</label><input class="input" type="time" id="ei" name="tin" value="${d.in ? hm(d.in) : ''}" required></div>
         <div class="field"><label for="eo">Checked out</label><input class="input" type="time" id="eo" name="tout" value="${d.out ? hm(d.out) : ''}" required></div><small class="muted">Today, Central time. Rounded to the nearest ${st.roundTo} minutes.</small><p class="err" id="ee" hidden></p>
         <button class="btn red" type="submit">Save times</button><button class="btn ghost" type="button" data-x>Cancel</button>`, async f => {
         try { const r = await api('PUT', `/done/${d.id}`, { in: f.tin.value, out: f.tout.value }); toast(`Saved: ${hrs(r.minutes)} hours.`); return true; } catch (e) { const er = f.querySelector('#ee'); er.textContent = e.message; er.hidden = false; return false; }
@@ -136,6 +136,6 @@
       }));
     } catch (e) { toast(e.message); }
   }
-  if (!token) main.innerHTML = '<div class="panel"><h1>Kiosk not open</h1><p>Open it from Admin view &gt; Opportunities &gt; Kiosk.</p></div>';
+  if (!token) main.innerHTML = '<div class="panel"><h1>Kiosk Not Open</h1><p>Open it from Admin view &gt; Opportunities &gt; Kiosk.</p></div>';
   else load();
 })();

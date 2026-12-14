@@ -4,7 +4,7 @@
   let timer = null;
   async function vPick() {
     const { main, esc } = C();
-    main.innerHTML = `<a class="back" href="#/admin">${C().I.left}Admin</a><h1>View as</h1>
+    main.innerHTML = `<a class="back" href="#/admin">${C().I.left}Admin</a><h1>View As</h1>
       <p class="muted">See the app exactly as an employee sees it, to check their screens or walk them through something. It lasts up to an hour. Everything you do is logged as you, for them. Passwords, two-step sign-in, terms and devices can't be changed.</p>
       <input class="input" id="vaQ" placeholder="Search by name or username" autocomplete="off" style="max-width:420px"><div id="vaL" class="list" style="margin-top:12px"></div>`;
     const L = document.getElementById('vaL');
@@ -23,6 +23,6 @@
   window.CC_MODS.push({
     name: 'viewas',
     routes: [[/^#\/admin\/viewas$/, vPick]],
-    tools: () => [['viewas.use', '#/admin/viewas', 'user', 'View as an employee']]
+    tools: () => [['viewas.use', '#/admin/viewas', 'user', 'View as an Employee']]
   });
 })();
