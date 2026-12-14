@@ -107,7 +107,7 @@
         ${sl.map(o => `<tr><td>${fmtDate(o.sent.date, { month: 'short', day: 'numeric', year: 'numeric' })}</td><td>#${o.id}</td><td>${esc(o.name)}<br><small class="muted">${esc(o.market)}</small></td><td>${esc(o.item)}${o.size ? ' (' + esc(o.size) + ')' : ''}</td><td>${esc(o.sent.method)}${o.sent.ref ? '<br><small class="muted">' + esc(o.sent.ref) + '</small>' : ''}</td><td>${o.done ? day(o.done) : '<span class="pill warn">On the way</span>'}</td><td style="text-align:right">${money(o.unit_cost)}</td></tr>`).join('') || '<tr><td colspan="7" class="muted">Nothing sent in this period.</td></tr>'}
         ${sl.length ? `<tr><td colspan="6"><b>Total, ${sl.length} item${sl.length > 1 ? 's' : ''}</b></td><td style="text-align:right"><b>${money(sc)}</b></td></tr>` : ''}</tbody></table></div>`;
     }
-    C().main.innerHTML = `<div id="saP"><a class="back" href="#/admin">${I.left}Your Tools</a><div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center"><div style="flex:1;min-width:220px"><h1>Rewards Store</h1><p class="muted" style="margin:0">Stock, cost, requests and reports for the points store.</p></div>${lowN ? `<span class="pill warn">${lowN} item${lowN > 1 ? 's' : ''} low or out</span>` : ''}</div>${tabs}${body}</div>`;
+    C().main.innerHTML = `<div id="saP"><a class="back" href="#/admin">${I.left}Admin Desk</a><div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center"><div style="flex:1;min-width:220px"><h1>Rewards Store</h1><p class="muted" style="margin:0">Stock, cost, requests and reports for the points store.</p></div>${lowN ? `<span class="pill warn">${lowN} item${lowN > 1 ? 's' : ''} low or out</span>` : ''}</div>${tabs}${body}</div>`;
     wireAdmin();
   }
   function slip(o) {

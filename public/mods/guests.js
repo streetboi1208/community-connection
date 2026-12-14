@@ -195,6 +195,6 @@
     name: 'guests',
     routes: [[/^#\/guests$/, vMine], [/^#\/admin\/guests$/, vAdmin]],
     links: { guests: () => '#/guests' },
-    tools: () => [['guests.manage', '#/admin/guests', 'people', 'Friends and family guests']]
+    tools: () => [['guests.manage', '#/admin/guests', 'people', 'Friends and Family Guests']]
   });
 })();

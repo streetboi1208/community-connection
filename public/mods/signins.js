@@ -9,7 +9,7 @@
     const d = await get('/admin/signins');
     const c = d.counts, s = d.starter, M = d.canManage;
     const stat = (n, label) => `<div class="stat"><b>${n}</b><small>${label}</small></div>`;
-    main.innerHTML = `<a class="back" href="#/admin">${I.left}Your Tools</a><h1>Sign-Ins</h1>
+    main.innerHTML = `<a class="back" href="#/admin">${I.left}Admin Desk</a><h1>Sign-Ins</h1>
       <p class="muted">Everyone's username is their work email without @cnbtx.com (emontoya@cnbtx.com signs in as <b>emontoya</b>). Change one on the person's page.</p>
       <div class="panel"><h2>Where Things Stand</h2><div class="stats" style="display:flex;flex-wrap:wrap;gap:18px">
         ${stat(c.active, 'active employees')}${stat(c.activated, 'signed in and chose a password')}${stat(c.waiting, 'have a temporary password, not signed in yet')}${stat(c.noSignin, 'no sign-in yet')}</div>
