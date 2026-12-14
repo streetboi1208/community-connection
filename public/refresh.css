@@ -102,6 +102,11 @@
 .xgrid4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
 .xgrid4 a{display:flex;flex-direction:column;align-items:center;gap:6px;padding:12px 4px;background:#fff;border:1px solid var(--xline);border-radius:14px;font-size:.8rem;font-weight:600;color:var(--fg);text-decoration:none;text-align:center;min-height:84px;justify-content:center}
 .xgrid4 a svg{width:24px;height:24px;color:var(--red)}
+/* Home shortcuts under the hero (Events, Training, Rewards, Photos) */
+.xquick{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:14px 0 4px}
+.xquick a{display:flex;flex-direction:column;align-items:center;gap:6px;padding:10px 4px;background:#fff;border:1px solid var(--xline);border-radius:14px;font-size:.78rem;font-weight:600;color:var(--fg);text-decoration:none;text-align:center}
+.xquick a svg{width:22px;height:22px;color:var(--red)}
+.xquick a:focus-visible{outline:2px solid var(--red);outline-offset:2px}
 
 /* ---------- Volunteer ---------- */
 .xsrch{display:flex;align-items:center;gap:8px;background:#fff;border-radius:12px;min-height:48px;padding:0 14px;color:var(--xmut);margin-top:12px;max-width:560px}
