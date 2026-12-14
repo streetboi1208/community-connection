@@ -33,6 +33,13 @@ test.before(async () => {
   ID.mia = await addPerson(db, 'F-1', 'mia.mkt', { roles: ['mkt'] });
   ID.eve = await addPerson(db, 'F-2', 'eve.emp');
   ID.sam = await addPerson(db, 'F-3', 'sam.emp');
+  // Gallery albums (the built-in 2026 albums were removed in PR 100): three published albums of four photos each.
+  const m = await one(`SELECT id FROM markets WHERE name='Permian Basin'`);
+  await q('TRUNCATE photo_albums RESTART IDENTITY CASCADE');
+  for (let a = 1; a <= 3; a++) {
+    const al = await one(`INSERT INTO photo_albums (title, event_date, market_id, status) VALUES ($1, $2, $3, 'published') RETURNING id`, [`Test album ${a}`, `2026-12-0${a}`, m.id]);
+    for (let i = 1; i <= 4; i++) await q(`INSERT INTO photos (album_id, sha, full_jpg, thumb_jpg, bytes, sort) VALUES ($1,$2,$3,$3,3,$4)`, [al.id, `t${a}-${i}`, Buffer.from([1, 2, 3]), i]);
+  }
   server = createApp().listen(0); await new Promise(r => server.once('listening', r));
   base = `http://127.0.0.1:${server.address().port}`;
   for (const u of ['ada.admin', 'mia.mkt', 'eve.emp', 'sam.emp']) C[u.split('.')[0]] = await new Client().login(u);
@@ -43,8 +50,12 @@ test.after(async () => { server.close(); await pool.end(); });
 test('a new install starts ON for everyone with face groups, and the consent basis pre-filled from Eddie', async () => {
   const s = (await one(`SELECT value FROM settings WHERE key='findme'`)).value;
   assert.equal(s.enabled, true); assert.equal(s.live, true); assert.equal(s.grouping, true);
-  assert.match(s.consent_basis.document, /Existing CNB employee consent/);
+  assert.match(s.consent_basis.document, /Employee Personnel Policy/);
   assert.equal(s.consent_basis.dated, '2026-12-13');
+  // The first release's placeholder is replaced on the next start.
+  await q(`UPDATE settings SET value = jsonb_set(value::jsonb, '{consent_basis,document}', '"Existing CNB employee consent confirmed by Eddie Montoya (form or policy name to be filled in)"') WHERE key='findme'`);
+  await FM.migrate(pool);
+  assert.match((await one(`SELECT value FROM settings WHERE key='findme'`)).value.consent_basis.document, /Employee Personnel Policy/);
   const r = await C.eve.get('/api/findme');
   assert.equal(r.data.available, true);
   assert.equal(r.data.consent, null, 'on, but nobody is enrolled until they agree');
@@ -76,6 +87,26 @@ test('nothing is stored before consent; the box must be checked; consent is reco
   assert.ok(await one(`SELECT 1 FROM audit_log WHERE action='findme.consented'`));
 });
 
+test('paper consent on file: no checkbox, the selfie itself starts it and records a per-person paper consent', async () => {
+  await setFM({ enabled: true, live: true, consent_basis: { document: 'Employee photo and biometric release', dated: '2026-01-05' } });
+  const st = await C.sam.get('/api/findme');
+  assert.equal(st.data.paper.document, 'Employee photo and biometric release');
+  assert.equal(st.data.consent, null);
+  assert.equal((await C.sam.post('/api/findme/selfie', { descriptor: [1] })).status, 400, 'bad readings still refused, and no consent written');
+  assert.equal((await one('SELECT count(*)::int AS n FROM findme_consents WHERE employee_id=$1', [ID.sam])).n, 0);
+  assert.equal((await C.sam.post('/api/findme/selfie', { descriptor: near(EVE, 0.3, 9) })).status, 200);
+  const c = await one('SELECT * FROM findme_consents WHERE employee_id=$1 AND withdrawn_at IS NULL', [ID.sam]);
+  assert.equal(c.basis, 'paper');
+  assert.ok(await one(`SELECT 1 FROM audit_log WHERE action='findme.consented' AND detail->>'basis'='paper'`));
+  assert.equal((await C.sam.get('/api/findme')).data.consent.basis, 'paper');
+  // No self-delete (personnel policy): an Administrator deletes it.
+  assert.equal((await C.sam.del('/api/findme')).status, 404);
+  assert.equal((await C.ada.post(`/api/admin/findme/people/${ID.sam}/delete`)).status, 200);
+  assert.equal((await one('SELECT count(*)::int AS n FROM findme_samples WHERE employee_id=$1', [ID.sam])).n, 0);
+  await setFM({ enabled: true, live: true });
+  assert.equal((await C.sam.post('/api/findme/selfie', { descriptor: EVE })).status, 403, 'no paper form named: the in-app terms come first');
+});
+
 test('selfie: only 128 sane numbers; stored encrypted-at-rest format; only the owner reads it back', async () => {
   assert.equal((await C.eve.post('/api/findme/selfie', { descriptor: [1, 2, 3] })).status, 400);
   assert.equal((await C.eve.post('/api/findme/selfie', { descriptor: EVE.map(() => 'x') })).status, 400);
@@ -93,7 +124,7 @@ test('selfie: only 128 sane numbers; stored encrypted-at-rest format; only the o
 test('checking photos: only real gallery photos count, matches above the strictness are dropped', async () => {
   const todo = await C.eve.get('/api/findme/todo');
   assert.equal(todo.data.left, photos.length);
-  const batch = todo.data.photos.map(p => p.key);
+  const batch = todo.data.photos.map(p => p.key).slice(0, 4);
   const r = await C.eve.post('/api/findme/results', { checked: [...batch, '/etc/passwd'], matches: [{ key: batch[0], distance: 0.31 }, { key: batch[1], distance: 0.58 }, { key: '/somewhere/else.jpg', distance: 0.1 }] });
   assert.equal(r.status, 200);
   assert.equal(r.data.checked, batch.length);
@@ -116,15 +147,26 @@ test('"not me" hides a photo; "that\'s me" confirms and adds a sample up to the 
   assert.equal((await C.eve.post('/api/findme/photos/answer', { key: '/not/in/list.jpg', answer: 'me' })).status, 400);
 });
 
-test('turning it off deletes the template, matches and checked list at once and keeps a dated record', async () => {
-  const r = await C.eve.del('/api/findme');
+test('employees can\'t delete their own face data (personnel policy); an Administrator can, and it\'s logged', async () => {
+  assert.equal((await C.eve.del('/api/findme')).status, 404);
+  assert.equal((await one('SELECT count(*)::int AS n FROM findme_samples WHERE employee_id=$1', [ID.eve])).n, FM.MAX_SAMPLES);
+  assert.equal((await C.mia.post(`/api/admin/findme/people/${ID.eve}/delete`)).status, 403);
+  const r = await C.ada.post(`/api/admin/findme/people/${ID.eve}/delete`);
   assert.equal(r.status, 200);
   assert.equal(r.data.samples, FM.MAX_SAMPLES);
   for (const t of ['findme_samples', 'findme_matches', 'findme_checked']) assert.equal((await one(`SELECT count(*)::int AS n FROM ${t} WHERE employee_id=$1`, [ID.eve])).n, 0, t);
   const c = await one('SELECT * FROM findme_consents WHERE employee_id=$1', [ID.eve]);
-  assert.ok(c.withdrawn_at); assert.equal(c.ended_reason, 'withdrawn');
-  assert.ok(await one('SELECT 1 FROM findme_optouts WHERE employee_id=$1', [ID.eve]));
+  assert.ok(c.withdrawn_at); assert.equal(c.ended_reason, 'admin_removed');
+  assert.ok(await one(`SELECT 1 FROM audit_log WHERE action='findme.deleted' AND detail->>'reason'='admin_removed'`));
   assert.equal((await C.eve.get('/api/findme')).data.consent, null);
+});
+
+test('using Find Me keeps the face data another 12 months', async () => {
+  await C.eve.post('/api/findme/consent', { agree: true, termsVersion: FM.TERMS_VERSION });
+  await q(`UPDATE findme_consents SET expires_at=now() + interval '10 days' WHERE employee_id=$1 AND withdrawn_at IS NULL`, [ID.eve]);
+  await C.eve.get('/api/findme/photos');
+  const c = await one('SELECT expires_at FROM findme_consents WHERE employee_id=$1 AND withdrawn_at IS NULL', [ID.eve]);
+  assert.ok((Date.parse(c.expires_at) - Date.now()) / 864e5 > 364);
 });
 
 test('retention: expired consent, people who leave, and switched off past 30 days are all deleted', async () => {
@@ -195,9 +237,6 @@ test('face groups: look-alike faces group together, naming adds matches and a co
   assert.equal((await one('SELECT count(*)::int AS n FROM findme_faces')).n, 5);
   const regs = (await C.mia.get('/api/admin/findme/groups')).data.groups;
   const miaG2 = regs.find(g => g.faces === 3);
-  // Eve turned Find Me off earlier, so she can't be named.
-  const no = await C.mia.put('/api/admin/findme/groups/' + miaG2.id, { employee_id: ID.eve });
-  assert.equal(no.status, 400); assert.match(no.data.error, /turned off/);
   const named = await C.mia.put('/api/admin/findme/groups/' + miaG2.id, { employee_id: ID.mia });
   assert.equal(named.status, 200, JSON.stringify(named.data));
   const c = await one(`SELECT * FROM findme_consents WHERE employee_id=$1 AND withdrawn_at IS NULL`, [ID.mia]);
@@ -227,8 +266,8 @@ test('unnamed faces are deleted after 30 days; withdrawing deletes named groups 
   await q(`UPDATE findme_groups SET created_at=now() - interval '31 days' WHERE employee_id IS NULL`);
   await FM.purge();
   assert.equal((await one('SELECT count(*)::int AS n FROM findme_groups WHERE employee_id IS NULL')).n, 0);
-  // Mia turns it off: her named group and every face in it go.
-  await C.mia.del('/api/findme');
+  // An Administrator deletes Mia's face data: her named group and every face in it go.
+  await C.ada.post(`/api/admin/findme/people/${ID.mia}/delete`);
   assert.equal((await one('SELECT count(*)::int AS n FROM findme_groups WHERE employee_id=$1', [ID.mia])).n, 0);
   assert.equal((await one('SELECT count(*)::int AS n FROM findme_faces')).n, 0);
 });

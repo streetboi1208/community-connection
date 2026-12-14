@@ -4,7 +4,7 @@ Built Dec 14, 2026 (proof of concept). Code: `src/modules/findme.js`, `public/mo
 
 ## What it does
 
-- **Find Me** (`#/findme`, button on the Photo Gallery): an employee agrees to plain-language terms, takes one selfie, and gets **Photos of You**: gallery photos that look like them. They can answer "That's me" (which can add that face as another sample, up to 5) or "Not me" (which hides the photo).
+- **Find Me** (`#/findme`, button on the Photo Gallery): an employee sees a one-line notice that this is covered by the consent on file (the Employee Personnel Policy), takes one selfie, and gets **Photos of You**: gallery photos that look like them. They can answer "That's me" (which can add that face as another sample, up to 5) or "Not me" (which hides the photo).
 - **Face Groups** (`#/admin/faces`, Marketing and Administrators): pick albums (for example, the Christmas party). The browser finds every face, the app groups look-alike faces, and an admin names each group. The named person sees those photos in Find Me, and new photos of them join their group automatically.
 - **Admin page** (`#/admin/findme`, Administrators): switches, consent basis, match strictness, counts, consent records, "Delete everything", and an activity log.
 
@@ -16,7 +16,7 @@ Built Dec 14, 2026 (proof of concept). Code: `src/modules/findme.js`, `public/mo
 | Open to every employee | On | Testing mode: only Administrators and Marketing. |
 | Face groups | On | No grouping. Faces nobody has named are deleted on the next 5-minute run. |
 
-Face groups can't be switched on unless the **consent basis** (form or policy name and date) is filled in. It is pre-filled from Eddie's 12/13 confirmation with "form or policy name to be filled in".
+**Consent on file** (admin page): pre-filled with "CNB Employee Personnel Policy: consent to photography and biometric collection" (Eddie, 12/13-12/14: the policy requires employees to consent to photos and biometrics, which they already use to sign in to bank systems). With it filled in, employees skip the in-app checkbox and the selfie records a per-person consent (basis "paper"). Empty: employees check "I agree" in the app first. Face groups can't be switched on while it's empty.
 
 ## How data flows
 
@@ -38,8 +38,8 @@ Face groups: sends 128 numbers + face box        ----->  stored encrypted (PII_K
 
 ## Deleting (retention)
 
-- **Employee turns Find Me off**: template, matches, checked list, and any named face group are deleted at once. They go on a "don't recognize me" list, so nobody can name a face group as them until they turn it back on.
-- **12 months** after consent (in-app or company basis) unless renewed.
+- **No employee self-delete** (Eddie, 12/14, personnel policy). An **Administrator** can delete one person's face data from Consent records (for example, at HR's request), or everyone's with Delete everything.
+- **12 months without using Find Me**: deleted (each use pushes the date out).
 - **Leaves CNB** (account deactivated): deleted within 5 minutes.
 - **Faces nobody names** (other people, guests, children): deleted after 30 days, or right away with "Not an employee: don't keep".
 - **Master switch off**: deleted after 30 days. **Delete everything** button: deleted now.
@@ -71,7 +71,7 @@ Nine demo photos (the face-api.js sample party photos, plus mirrored and cropped
 1. **Consent basis.** Replace the pre-filled text with the exact form or policy name and date, and confirm it covers face recognition (a biometric identifier under Tex. Bus. & Com. Code §503.001), not only a photo release.
 2. **Faces of people who didn't consent.** Face groups store templates of everyone in the photos (guests, children, employees who didn't sign) for up to 30 days until named or dismissed. Legal should confirm this is covered, or the 30 days should be shortened.
 3. **Minors and guests.** Never name a child or guest. Use "Not an employee: don't keep" right away for family-event albums.
-4. **Voluntariness.** Saying no changes nothing; managers aren't told. Keep it that way in any rollout message.
+4. **Personnel policy wording.** The policy covers sign-in biometrics. Confirm with Legal that it also covers matching faces in event photos (a new purpose), and that there's no employee right to deletion CNB must honor. Taking the selfie is still the employee's own step.
 5. **Accuracy and bias.** Face models are less accurate on some skin tones, ages and lighting. Watch the "Not me" count on the admin page and lower strictness if it climbs.
 6. **Privacy Guide and terms.** Add Find Me to the Privacy Guide and app terms (what is collected, why, how long, how to turn it off).
 7. **Records.** Keep the consent records; export them if Compliance asks.

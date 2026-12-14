@@ -6,7 +6,10 @@
 // disclosure, reasonable care, and destruction within a reasonable time (no later than a year after the purpose ends).
 //
 // How it works (everything face-related runs in the employee's own browser; no outside vendor sees anything):
-//  1. The employee reads plain-language terms and agrees. A consent record (dates and terms version, no face data) is kept.
+//  1. Consent. Employees already signed a paper form (Eddie, Dec 14 2026), named on the admin page: they see a one-line
+//     notice and go straight to the selfie, and the selfie records their per-person consent (basis 'paper'). Without a
+//     form on file, they read plain-language terms and check "I agree" first. Either way a consent record (dates and
+//     basis, no face data) is kept.
 //  2. They take a selfie. The browser finds the face and turns it into 128 numbers (a "face template"). The selfie itself
 //     never leaves the phone. Only the 128 numbers are sent here, and they are stored encrypted with PII_KEY.
 //  3. Their browser checks approved gallery photos one by one, compares every face it sees to their template, and tells
@@ -20,8 +23,8 @@
 //  - Live: any employee, still only after their own consent. Saying no changes nothing else in the app.
 //
 // Deleting (retention):
-//  - Turn it off yourself: template, matches and checked-photo list are deleted at once.
-//  - Templates expire 12 months after consent unless the person renews, then everything is deleted.
+//  - No self-delete for employees (personnel policy, Eddie Dec 14 2026). An Administrator can delete one person's data.
+//  - 12 months without using Find Me: everything for that person is deleted (each use pushes the date out).
 //  - People who leave (deactivated) or who aren't allowed to use it any more: deleted by the 5-minute worker.
 //  - Master switch off: face data kept 30 days (so a testing pause doesn't wipe it), then deleted. Admins can delete
 //    everyone's face data at once.
@@ -43,8 +46,8 @@ const OFF = { enabled: false, live: false, threshold: 0.5, grouping: false, cons
 // install starts ON (Find Me for everyone who opts in, plus face grouping), with the consent basis pre-filled from Eddie's
 // confirmation. An Administrator can still turn any of it off in Admin Desk > Find Me (face recognition).
 const DEFAULTS = { ...OFF, enabled: true, live: true, grouping: true,
-  consent_basis: { document: 'Existing CNB employee consent confirmed by Eddie Montoya (form or policy name to be filled in)', dated: '2026-12-13',
-    note: 'Eddie confirmed on 12/13/2026 that CNB already has consent for this. Replace with the exact form or policy name and confirm it covers face recognition (biometric), not only a photo release.',
+  consent_basis: { document: 'CNB Employee Personnel Policy: consent to photography and biometric collection', dated: '2026-12-13',
+    note: 'Eddie confirmed on 12/13/2026 that the personnel policy requires employees to consent to CNB taking and keeping their photos and collecting biometrics (used for system sign-in). Replace the date with the policy version or effective date, and name the section.',
     recorded_by: 'Eddie Montoya (confirmed 12/13; pre-filled at install)', recorded_at: '2026-12-14T00:00:00.000Z' } };
 const GROUP_KEEP_DAYS = 30;       // faces nobody has named yet are deleted after this
 
@@ -57,7 +60,8 @@ async function migrate(pool) {
     expires_at timestamptz NOT NULL,
     withdrawn_at timestamptz,
     ended_reason text)`);
-  // basis: 'in_app' = the employee agreed on the Find Me page; 'company' = an admin named them in a face group,
+  // basis: 'in_app' = the employee agreed on the Find Me page; 'paper' = they took their own selfie, relying on the paper
+  // form on file; 'company' = an admin named them in a face group,
   // relying on the consent CNB has on file (settings 'findme'.consent_basis).
   await pool.query(`ALTER TABLE findme_consents ADD COLUMN IF NOT EXISTS basis text NOT NULL DEFAULT 'in_app'`);
   await pool.query(`CREATE INDEX IF NOT EXISTS findme_consents_e ON findme_consents(employee_id, id DESC)`);
@@ -114,6 +118,10 @@ async function migrate(pool) {
     employee_id int PRIMARY KEY REFERENCES employees(id) ON DELETE CASCADE,
     at timestamptz NOT NULL DEFAULT now())`);
   await pool.query(`INSERT INTO settings (key, value) VALUES ('findme', $1) ON CONFLICT DO NOTHING`, [JSON.stringify(DEFAULTS)]);
+  // The first release pre-filled a placeholder ("form or policy name to be filled in"); Eddie then named the Employee
+  // Personnel Policy (Dec 14 2026). Replace the placeholder only if nobody has edited it.
+  await pool.query(`UPDATE settings SET value = jsonb_set(value::jsonb, '{consent_basis}', $1::jsonb) WHERE key='findme'
+    AND value::jsonb->'consent_basis'->>'document' LIKE 'Existing CNB employee consent confirmed by Eddie Montoya%'`, [JSON.stringify(DEFAULTS.consent_basis)]);
 }
 
 const config = async () => ({ ...OFF, ...((await setting('findme', null)) || DEFAULTS) });
@@ -158,7 +166,7 @@ async function wipe(employeeId, reason, actorId) {
     const m = await c.query('DELETE FROM findme_matches WHERE employee_id=$1', [employeeId]);
     await c.query('DELETE FROM findme_checked WHERE employee_id=$1', [employeeId]);
     const g = await c.query('DELETE FROM findme_groups WHERE employee_id=$1', [employeeId]);   // their named groups and every face in them
-    if (reason === 'withdrawn' || reason === 'admin_removed') await c.query('INSERT INTO findme_optouts (employee_id) VALUES ($1) ON CONFLICT DO NOTHING', [employeeId]);
+    if (reason === 'withdrawn') await c.query('INSERT INTO findme_optouts (employee_id) VALUES ($1) ON CONFLICT DO NOTHING', [employeeId]);
     await c.query(`UPDATE findme_consents SET withdrawn_at=now(), ended_reason=$2 WHERE employee_id=$1 AND withdrawn_at IS NULL`, [employeeId, reason]);
     return { samples: s.rowCount, matches: m.rowCount, groups: g.rowCount };
   });
@@ -195,8 +203,9 @@ r.get('/findme', signedIn, async (req, res) => {
   const total = (await galleryPhotos()).length;
   const checked = c ? (await one('SELECT count(*)::int AS n FROM findme_checked WHERE employee_id=$1', [req.user.id])).n : 0;
   const found = c ? (await one('SELECT count(*)::int AS n FROM findme_matches WHERE employee_id=$1 AND NOT not_me', [req.user.id])).n : 0;
-  res.json({ available: true, live: !!cfg.live, threshold: cfg.threshold, termsVersion: TERMS_VERSION, model: MODEL,
-    consent: c ? { at: c.consented_at, expires: c.expires_at, basis: c.basis, basisDoc: c.basis === 'company' && cfg.consent_basis ? cfg.consent_basis.document : null } : null,
+  const paper = cfg.consent_basis && cfg.consent_basis.document ? { document: cfg.consent_basis.document, dated: cfg.consent_basis.dated || null } : null;
+  res.json({ available: true, live: !!cfg.live, threshold: cfg.threshold, termsVersion: TERMS_VERSION, model: MODEL, paper,
+    consent: c ? { at: c.consented_at, expires: c.expires_at, basis: c.basis, basisDoc: c.basis !== 'in_app' && cfg.consent_basis ? cfg.consent_basis.document : null } : null,
     named: c ? !!(await one('SELECT 1 FROM findme_groups WHERE employee_id=$1 LIMIT 1', [req.user.id])) : false, samples, maxSamples: MAX_SAMPLES, total, checked: Math.min(checked, total), found });
 });
 
@@ -220,8 +229,20 @@ r.post('/findme/renew', consented, async (req, res) => {
 });
 
 // The selfie's face template. A new selfie replaces everything (old samples, matches and checked list).
-r.post('/findme/selfie', consented, async (req, res) => {
+// Employees already agreed on paper (Eddie, Dec 14 2026): when the admin page names the paper form, taking a selfie is the
+// employee's own step to start, so it records a per-person consent with basis 'paper' (no in-app checkbox). Without a form
+// on file, the in-app terms come first.
+r.post('/findme/selfie', canUse, async (req, res) => {
   const d = readDescriptor((req.body || {}).descriptor);
+  if (!await activeConsent(req.user.id)) {
+    const cfg = await config();
+    const doc = cfg.consent_basis && cfg.consent_basis.document;
+    if (!doc) return res.status(403).json({ error: 'Please read and agree to the Find Me terms first.' });
+    const c = await one(`INSERT INTO findme_consents (employee_id, terms_version, expires_at, basis) VALUES ($1,$2, now() + make_interval(days => $3), 'paper') RETURNING *`,
+      [req.user.id, TERMS_VERSION, LIMITS.expireDays]);
+    await q('DELETE FROM findme_optouts WHERE employee_id=$1', [req.user.id]);
+    await audit(req.user.id, 'findme.consented', `employee:${req.user.id}`, { basis: 'paper', document: doc, dated: cfg.consent_basis.dated || null, expires: c.expires_at });
+  }
   await tx(async c => {
     await c.query('DELETE FROM findme_samples WHERE employee_id=$1', [req.user.id]);
     await c.query('DELETE FROM findme_matches WHERE employee_id=$1 AND NOT confirmed', [req.user.id]);
@@ -232,8 +253,10 @@ r.post('/findme/selfie', consented, async (req, res) => {
   res.json({ ok: true });
 });
 
-// The owner's own templates, so their browser can compare. Never anyone else's.
+// The owner's own templates, so their browser can compare. Never anyone else's. Using Find Me keeps the face data for
+// another 12 months; 12 months without use deletes it (the purpose has ended).
 r.get('/findme/me', consented, async (req, res) => {
+  await q(`UPDATE findme_consents SET expires_at=now() + make_interval(days => $2) WHERE id=$1`, [req.consent.id, LIMITS.expireDays]);
   const rows = await many('SELECT id, source, descriptor_enc FROM findme_samples WHERE employee_id=$1 ORDER BY id', [req.user.id]);
   const cfg = await config();
   res.set('Cache-Control', 'no-store');
@@ -268,6 +291,7 @@ r.post('/findme/results', consented, async (req, res) => {
 });
 
 r.get('/findme/photos', consented, async (req, res) => {
+  await q(`UPDATE findme_consents SET expires_at=now() + make_interval(days => $2) WHERE id=$1`, [req.consent.id, LIMITS.expireDays]);
   const all = new Map((await galleryPhotos()).map(p => [p.key, p]));
   const rows = await many('SELECT photo, distance, confirmed FROM findme_matches WHERE employee_id=$1 AND NOT not_me ORDER BY distance', [req.user.id]);
   const photos = rows.filter(m => all.has(m.photo)).map(m => { const p = all.get(m.photo); return { key: p.key, th: p.th, src: p.key, album: p.album, date: p.date, confirmed: m.confirmed, sure: m.distance <= 0.42 }; });
@@ -307,11 +331,9 @@ r.post('/findme/recheck', consented, async (req, res) => {
   res.json({ ok: true });
 });
 
-// Turn it off for yourself: delete everything now. Works even if the feature has since been switched off.
-r.delete('/findme', signedIn, async (req, res) => {
-  const n = await wipe(req.user.id, 'withdrawn', req.user.id);
-  res.json({ ok: true, ...n });
-});
+// No employee self-delete (Eddie, Dec 14 2026): CNB's personnel policy requires employees to consent to photos and
+// biometric collection. Face data is deleted by an Administrator (Admin Desk > Find Me > Consent records), when the
+// employee leaves CNB, after 12 months without use, or when Find Me is switched off for 30 days.
 
 // ---------- face grouping (Marketing and Administrators) ----------
 const grouper = [signedIn, async (req, res, next) => { if (await canGroup(req.user)) return next(); res.status(403).json({ error: 'Face grouping is switched off.' }); }];
@@ -512,6 +534,14 @@ r.put('/admin/findme', admin, async (req, res) => {
   await audit(req.user.id, 'findme.settings', 'findme', { enabled, live, threshold, grouping, consent_basis: consentBasis && consentBasis.document, was: { enabled: cur.enabled, live: cur.live, threshold: cur.threshold, grouping: cur.grouping } });
   res.json({ ok: true, settings: next });
 });
+// Delete one person's face data (Administrators): for example, at HR's request.
+r.post('/admin/findme/people/:id/delete', admin, async (req, res) => {
+  const id = Number(req.params.id) || 0;
+  const e = await one('SELECT id, first_name, last_name FROM employees WHERE id=$1', [id]);
+  if (!e) throw new Bad('Person not found.', 404);
+  const n = await wipe(id, 'admin_removed', req.user.id);
+  res.json({ ok: true, name: `${e.first_name} ${e.last_name}`, ...n });
+});
 // Delete everyone's face data now (for example, when the test ends or Legal asks).
 r.post('/admin/findme/delete-all', admin, async (req, res) => {
   if ((req.body || {}).confirm !== 'DELETE') throw new Bad('Type DELETE to confirm.');
@@ -537,7 +567,7 @@ async function purge() {
   for (const x of await many(`SELECT DISTINCT employee_id FROM findme_groups g WHERE employee_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM findme_consents c WHERE c.employee_id=g.employee_id AND c.withdrawn_at IS NULL AND c.expires_at > now())`)) ended.push([x.employee_id, 'no_consent']);
   if (cfg.enabled && !cfg.live) {
     // Testing mode: people who are no longer testers.
-    const rows = await many(`SELECT DISTINCT c.employee_id AS id, e.roles FROM findme_consents c JOIN employees e ON e.id=c.employee_id WHERE c.withdrawn_at IS NULL AND c.basis='in_app'`);
+    const rows = await many(`SELECT DISTINCT c.employee_id AS id, e.roles FROM findme_consents c JOIN employees e ON e.id=c.employee_id WHERE c.withdrawn_at IS NULL AND c.basis IN ('in_app','paper')`);
     for (const x of rows) if (!tester({ roles: x.roles })) ended.push([x.id, 'not_a_tester']);
   }
   if (!cfg.enabled && cfg.off_since && Date.now() - Date.parse(cfg.off_since) > LIMITS.offKeepDays * 864e5) {
