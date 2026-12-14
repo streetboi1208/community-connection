@@ -45,10 +45,12 @@ async function config() {
 }
 
 // Money spent this calendar month (Central time), from the question log.
+// Voice interviews (src/modules/interviews.js) share this cap, so their AI spend counts too.
 async function monthSpend() {
-  const r = await one(`SELECT COALESCE(sum(cost_usd),0)::float AS usd, count(*)::int AS n FROM assistant_log
-    WHERE created_at >= (date_trunc('month', now() AT TIME ZONE 'America/Chicago') AT TIME ZONE 'America/Chicago')`);
-  return { usd: r.usd, questions: r.n };
+  const since = `(date_trunc('month', now() AT TIME ZONE 'America/Chicago') AT TIME ZONE 'America/Chicago')`;
+  const r = await one(`SELECT COALESCE(sum(cost_usd),0)::float AS usd, count(*)::int AS n FROM assistant_log WHERE created_at >= ${since}`);
+  const iv = await one(`SELECT COALESCE(sum(cost_usd),0)::float AS usd FROM interview_ai_log WHERE created_at >= ${since}`).catch(() => ({ usd: 0 }));
+  return { usd: r.usd + iv.usd, questions: r.n, interviews: iv.usd };
 }
 
 // What the employee app needs to know: null = hidden (no key, or switched off).
@@ -366,4 +368,4 @@ async function testConnection(adminId) {
   }
 }
 
-module.exports = { testConnection, DEFAULTS, PRICES, MODELS, LIMITS, NOT_ADVICE, hasKey, config, monthSpend, publicStatus, scrub, guideItems, the601Items, sources, rulesText, sourcesText, myData, cost, cleanHistory, ask, log, _setClient };
+module.exports = { getClient, testConnection, DEFAULTS, PRICES, MODELS, LIMITS, NOT_ADVICE, hasKey, config, monthSpend, publicStatus, scrub, guideItems, the601Items, sources, rulesText, sourcesText, myData, cost, cleanHistory, ask, log, _setClient };

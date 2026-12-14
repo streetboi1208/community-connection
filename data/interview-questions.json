@@ -1,0 +1,217 @@
+{
+  "_about": "Question sets for voice interviews that fill The 601 (src/modules/interviews.js). Loaded once per key: a set already in the database is never overwritten, so admin edits stay. Product Book sets come from Eddie's CNB Product Book (Dec 2026): each question settles an open question from the products guide or confirms what it says. Never ask about interest rates or customers.",
+  "sets": [
+    { "key": "practice", "title": "Practice Run", "group": "practice", "topic": "Practice", "who_for": "Anyone trying it out", "practice": true,
+      "intro": "Three easy questions to see how it works. Nothing from a practice run goes into The 601.",
+      "questions": [
+        { "q": "What is your role at CNB, and how long have you been here?" },
+        { "q": "What is your favorite part of working at CNB?" },
+        { "q": "If you could add one fact to The 601 that every employee should know, what would it be?" }
+      ] },
+
+    { "key": "mgr-service-hours", "title": "Customer Service and Hours", "group": "manager", "topic": "Contact", "who_for": "Customer service and branch leaders",
+      "intro": "A few quick questions about when and how customers can reach us.",
+      "questions": [
+        { "q": "What are customer service hours, and what number do customers call?", "known": "The 601 lists customer service as (432) 262-1601." },
+        { "q": "Are there holiday exceptions, early closings, or days the hours change?" },
+        { "q": "What should an employee tell a customer who calls after hours?" },
+        { "q": "When a customer question is outside an employee's area, who should they call inside the bank?" },
+        { "q": "What do customers call about most, and what's the quick answer?" }
+      ] },
+    { "key": "mgr-branch", "title": "Your Branch", "group": "manager", "topic": "Branches", "who_for": "Branch managers",
+      "intro": "Tell us about your branch so every employee can answer the basics.",
+      "questions": [
+        { "q": "Which branch do you lead, and what are the lobby and drive-thru hours?" },
+        { "q": "What services does your branch offer that other branches might not, like safe deposit boxes or a lending office?" },
+        { "q": "Anything about parking, entrances or nearby landmarks that helps people find you?" },
+        { "q": "What do customers ask your branch most often?" },
+        { "q": "Who should another branch call when they need something from yours?" }
+      ] },
+    { "key": "mgr-department", "title": "Your Department", "group": "manager", "topic": "About CNB", "who_for": "Department managers",
+      "intro": "Help everyone at CNB know what your team does and when to reach you.",
+      "questions": [
+        { "q": "What does your department do, for customers and for other employees?" },
+        { "q": "When should another employee come to your team, and how do they reach you?" },
+        { "q": "What are your team's hours, and is there a cutoff time other teams should know about?" },
+        { "q": "What is one thing you wish every employee knew about your area?" },
+        { "q": "What about your area changes often, like people, schedules or forms?" }
+      ] },
+    { "key": "mgr-safety", "title": "Safety and Fraud Basics", "group": "manager", "topic": "Safety and fraud", "who_for": "Security, BSA and fraud leaders",
+      "intro": "The basics every employee should know to keep customers safe.",
+      "questions": [
+        { "q": "What are the warning signs of a scam that employees should watch for?" },
+        { "q": "If an employee thinks a customer is being scammed right now, what's the first thing they should do?" },
+        { "q": "Who should a customer call about a lost or stolen card, during business hours and after hours?" },
+        { "q": "What will CNB never ask a customer for?" }
+      ] },
+
+    { "key": "pb-digital-1", "title": "Product Book: Digital Solutions, Round 1", "group": "product", "topic": "Products: Digital banking", "who_for": "Digital Solutions",
+      "intro": "Online and mobile banking. Some questions settle things the products guide left open; others just check the guide is still right.",
+      "questions": [
+        { "about": "Mobile app", "q": "Let's start with the mobile app. In your own words, what can customers do in the CNBTX app?", "known": "Guide: one app for personal and business; balances, transfers, bill pay, mobile deposit, eStatements, alerts." },
+        { "about": "Mobile app", "q": "The guide lists transfers to other banks as an app feature, but that service isn't turned on. Can customers move money to another bank in the app today?" },
+        { "about": "Mobile app", "q": "When a customer can't log in to the app or online banking, who helps them, and how do they reach that person?" },
+        { "about": "Text banking", "q": "For text banking, customers text commands like BAL to 226563. Is that still right, and who helps if the texts stop working?" },
+        { "about": "Alerts", "q": "CNB has two alert systems: the online banking alerts and Notifi. Which one should employees point customers to, and why?" },
+        { "about": "Alerts", "q": "The important numbers page lists 99588 for account alerts. Is that the online banking alerts or Notifi?" },
+        { "about": "Secure messages", "q": "When a customer sends a secure message, or taps Ask About on a transaction, who reads it and how quickly do they answer?" },
+        { "about": "Business reports", "q": "If a business customer doesn't see Reports in online banking, what's the fix?", "known": "Guide: contact Digital Solutions, 432-262-1668." },
+        { "about": "Direct Connect", "q": "For Quicken and QuickBooks Direct Connect, does the customer need approval first, or is there a cost?" },
+        { "about": "Statement viewer", "q": "In plain words, how is the statement viewer different from eStatements?" },
+        { "about": "eStatements", "q": "The eStatements page in the guide was copied from another bank. How many months of statements can a CNB customer see online, and is there a charge for paper statements?" },
+        { "about": "Address change online", "q": "Personal customers can change their address online. What should a business customer do instead?" },
+        { "about": "Loan payments online", "q": "The guide page for paying a loan online is blank. Walk me through how a customer pays a CNB loan in online banking." },
+        { "about": "Mobile authorization", "q": "The guide page for mobile authorization is blank too. What is it, and when does a customer run into it?" },
+        { "about": "Budgeting tools", "q": "Is the budgeting tool in online banking, Contextual PFM, turned on for CNB customers?" },
+        { "about": "ClickSWITCH and CardSwap", "q": "ClickSWITCH and CardSwap are listed as not set up yet. Is either one coming, and who would provide it?" }
+      ] },
+    { "key": "pb-digital-2", "title": "Product Book: Digital Solutions, Round 2", "group": "product", "topic": "Products: Business banking", "who_for": "Digital Solutions",
+      "intro": "Business tools: ACH, deposits from the office, Positive Pay and security tokens.",
+      "questions": [
+        { "about": "ACH origination", "q": "For business ACH, who at CNB reviews and releases the files: Digital Solutions or the ACH department?" },
+        { "about": "ACH origination", "q": "What is the business ACH agreement called, and where does an employee find a blank copy?" },
+        { "about": "ACH origination", "q": "The guide says a business needs a year with CNB before ACH, unless there's an exception. Who can approve the exception, and who does the yearly ACH review?" },
+        { "about": "Business bill pay", "q": "For business bill pay with two approvers, who sets it up, and does the business pay for it?" },
+        { "about": "Direct Payables", "q": "The guide calls it both Direct Payables and Integrated Payables. Which name is right, and does any customer use it today?" },
+        { "about": "Mobile deposit", "q": "For mobile deposit, the guide says the usual limit is $10,000 a day and a person reviews anything over $500. Is that still right, and who can raise a limit?", "known": "Guide: default $10,000/day; deposits over $500 reviewed by Bookkeeping; cutoff 4 PM Central." },
+        { "about": "Mobile deposit", "q": "Do business customers sign a separate agreement for mobile deposit? What is it called?" },
+        { "about": "Remote deposit", "q": "For remote deposit with an office scanner, who approves the business, and what do they sign?" },
+        { "about": "Positive Pay", "q": "Does Positive Pay cost the business anything, and is it different for checks and ACH?" },
+        { "about": "Positive Pay", "q": "If a business doesn't decide on a Positive Pay exception by noon, what happens?", "known": "Guide: CNB follows the customer's standing choice to pay or return." },
+        { "about": "Security tokens", "q": "Does a customer pay for a security token fob, or a replacement? What should they do if they lose one?" },
+        { "about": "Merchant services", "q": "When a business wants to take cards with Clover, who at CNB takes the referral?" },
+        { "about": "Clover Capital", "q": "Clover Capital is a Fiserv offer, not a CNB loan. Should employees mention it to customers at all?" },
+        { "about": "Online banking themes", "q": "Who is allowed to change the colors and logos in online banking?" },
+        { "about": "Q2 Guides and Discover", "q": "The guide pages for Q2 Guides and Q2 Discover are blank. What are they, and does CNB use them?" }
+      ] },
+    { "key": "pb-vendors", "title": "Product Book: Vendor Contacts", "group": "product", "topic": "Contact", "who_for": "Digital Solutions and IT",
+      "intro": "Who we call when we can't fix it ourselves. Never say a password or PIN out loud; say where it's kept instead.",
+      "questions": [
+        { "about": "Q2", "q": "When something breaks in online banking that CNB can't fix, how do we reach Q2 support, and who at CNB is allowed to open a ticket?" },
+        { "about": "Fiserv", "q": "Fiserv runs a lot for us and has separate support teams. Which products do we call Fiserv about, and how do we reach the right team?" },
+        { "about": "Security tokens", "q": "The guide says security tokens come from Symantec, but Broadcom bought that business. Who do we call for token support now?" },
+        { "about": "Check orders", "q": "Is Harland Clarke still the company that prints our checks, and who do we call about a problem order?" },
+        { "about": "CDARS and ICS", "q": "For CDARS and ICS, is IntraFi the company CNB works with, and who do we call with a question?" },
+        { "about": "Credit cards", "q": "TIB handles our credit cards. Who at CNB talks to TIB, and how?" },
+        { "about": "Vendors", "q": "When a vendor doesn't answer, who should an employee go to next?" }
+      ] },
+    { "key": "pb-customer-solutions", "title": "Product Book: Customer Solutions", "group": "product", "topic": "Products: Digital banking", "who_for": "Customer Solutions",
+      "intro": "Zelle, bill pay and telephone banking, plus what your team gets asked most.",
+      "questions": [
+        { "about": "Zelle", "q": "Let's talk Zelle. The guide says the usual limit is $2,500 and the daily most is $10,000. Is that still right, and is it the same for business?", "known": "Guide: default $2,500; daily maximum $10,000; must enroll in Bill Pay first; personal only." },
+        { "about": "Zelle", "q": "Who can raise a customer's Zelle limit: Digital Solutions or Customer Solutions?" },
+        { "about": "Zelle", "q": "If a customer is locked out of Zelle, what do they do first, and who unlocks them?" },
+        { "about": "Bill pay", "q": "When a bill payment doesn't arrive, what should an employee tell the customer?" },
+        { "about": "Bill pay", "q": "When should an employee send a customer straight to CheckFree at 855-698-3954 instead of helping them in the branch?" },
+        { "about": "Telephone banking", "q": "Telephone banking is 877-685-8400. Who resets a customer's Telebank PIN?" },
+        { "about": "Customer Solutions", "q": "What are your team's hours, and how do branches reach you?" },
+        { "about": "Customer Solutions", "q": "What do customers call your team about most, and what's the quick answer?" }
+      ] },
+    { "key": "pb-wire", "title": "Product Book: Wires and Foreign Items", "group": "product", "topic": "Products: Business banking", "who_for": "Wire department",
+      "intro": "Wires in online banking and in the branch, collections and foreign currency.",
+      "questions": [
+        { "about": "Wires in online banking", "q": "Which department adds a business to the international wires group in online banking?" },
+        { "about": "Wires", "q": "The guide says the domestic wire cutoff is 3:30 and international is 2:30 Central. Is that still right, including the day before a holiday?" },
+        { "about": "Wires in a branch", "q": "When a branch sends a wire for a customer, what system do they use?" },
+        { "about": "Wires in a branch", "q": "Walk me through checking a wire request that comes by email or phone. What must an employee always do, even if they know the customer?" },
+        { "about": "Wires in a branch", "q": "Where does a branch find the Wire Transfer Agreement, and how do they check if a business already has one on file?" },
+        { "about": "Collections", "q": "Which department handles collection items, like foreign checks and oil and gas drafts?" },
+        { "about": "Foreign currency", "q": "How does a customer order foreign currency, and how long does it usually take?" },
+        { "about": "Wire department", "q": "What do you wish every branch employee knew before they call the wire room?" }
+      ] },
+    { "key": "pb-ach", "title": "Product Book: ACH and Instant Payments", "group": "product", "topic": "Products: Business banking", "who_for": "ACH department",
+      "intro": "ACH questions from branches, and FedNow and RTP instant payments.",
+      "questions": [
+        { "about": "FedNow and RTP", "q": "CNB can receive FedNow and RTP instant payments but not send them. Is that still true, and are there plans to send?" },
+        { "about": "FedNow and RTP", "q": "If a customer asks to reverse an instant payment they received or sent, what should an employee tell them?" },
+        { "about": "RTP", "q": "For RTP, does CNB connect to The Clearing House directly or through another company? Who do we call?" },
+        { "about": "CentrixPIQS", "q": "Does CNB use CentrixPIQS today, and what for?" },
+        { "about": "ACH", "q": "What are the most common ACH problems customers bring to a branch, and what's the first step?" },
+        { "about": "ACH department", "q": "How should a branch reach your team, and what should they have ready when they call?" }
+      ] },
+    { "key": "pb-fraud", "title": "Product Book: Fraud", "group": "product", "topic": "Safety and fraud", "who_for": "Fraud department",
+      "intro": "Card monitoring, disputes and what to do when something looks wrong.",
+      "questions": [
+        { "about": "EnFact fraud center", "q": "The fraud center number shows up two ways: 833-735-1891 in the products guide and 833-735-1892 in a CNB post. Which one is right?" },
+        { "about": "EnFact fraud center", "q": "When a customer gets a fraud alert by text or phone, what should they do, and what should they never do?" },
+        { "about": "Q2 Sentinel", "q": "When Q2 Sentinel puts a login or payment on hold, which team reviews it, and how fast?" },
+        { "about": "Q2 Patrol", "q": "Is Q2 Patrol turned on at CNB?" },
+        { "about": "Dispute tracking", "q": "Which CentrixDTS add-ons does CNB use, like online disputes or DocuSign?" },
+        { "about": "Ethoca", "q": "Did Ethoca launch? And is its charge per dispute, and who pays it?" },
+        { "about": "Dormant accounts", "q": "When does an account go dormant, and how does a customer wake it back up?" },
+        { "about": "Fraud", "q": "If an employee thinks a customer is being scammed right now, what's the first thing they should do, and who do they call?" },
+        { "about": "Fraud", "q": "When a customer's phone number or address changes online, what does your team check?" }
+      ] },
+    { "key": "pb-debit-card", "title": "Product Book: Debit Cards", "group": "product", "topic": "Products: Cards", "who_for": "Debit Card department",
+      "intro": "CardHub, digital wallets and lost cards.",
+      "questions": [
+        { "about": "CardHub", "q": "What can customers do in CardHub on their own, and what still needs a call to CNB?" },
+        { "about": "Digital wallets", "q": "To add a card to Apple Pay or Google Pay, customers sometimes have to verify by phone. What number do they call?" },
+        { "about": "3D Secure", "q": "Is 3D Secure live? The guide shows the code coming from 33072, but another page lists 34308. Which is right?" },
+        { "about": "Digital card issuance", "q": "Is instant digital card issuance live yet, and who provides it?" },
+        { "about": "Debit cards", "q": "The guide mentions reissuing cards two months early and closing cards unused for six months. Are those in place?" },
+        { "about": "Lost or stolen card", "q": "Lost or stolen card: walk me through what the customer does during business hours and after hours." },
+        { "about": "Debit cards", "q": "Who in a branch can order a replacement card, and how long does it take to arrive?" }
+      ] },
+    { "key": "pb-bookkeeping", "title": "Product Book: Bookkeeping", "group": "product", "topic": "Products: Branch services", "who_for": "Bookkeeping",
+      "intro": "Stop payments, returned deposits and deposit reviews.",
+      "questions": [
+        { "about": "Stop payment in a branch", "q": "The guide shows a vendor logo on branch stop payments. Is a vendor involved, or is it all done at CNB?" },
+        { "about": "Returned deposits", "q": "When a deposited check comes back unpaid, what happens, and what should the employee tell the customer?" },
+        { "about": "Returned deposits", "q": "The guide calls this a chargeback, but it's a returned check, not a card dispute. What should we call it?" },
+        { "about": "Mobile deposit", "q": "Your team reviews mobile deposits over $500. What are the most common reasons a deposit gets held or sent back?" },
+        { "about": "Bookkeeping", "q": "When should a branch call Bookkeeping, and how do they reach you?" }
+      ] },
+    { "key": "pb-new-accounts", "title": "Product Book: New Accounts", "group": "product", "topic": "Products: Personal checking", "who_for": "New Accounts",
+      "intro": "Opening accounts: business checking, kids' savings, HSAs and insured deposits.",
+      "questions": [
+        { "about": "Simply Business checking", "q": "For Simply Business checking, what does a business need to open it, and is there a limit on items each month?" },
+        { "about": "BrightStart Savings", "q": "For BrightStart Savings, what are the age limits, and what happens when the child turns 18?" },
+        { "about": "Health Savings Account", "q": "Does the Health Savings Account come with a debit card? What does a customer need to open one?" },
+        { "about": "CDARS and ICS", "q": "In plain words, when would an employee suggest CDARS or ICS to a customer?" },
+        { "about": "Overdraft Protection", "q": "Overdraft Protection is only for customers who ask for it. Where is the agreement kept, and who can approve it?" },
+        { "about": "New Accounts", "q": "What do customers ask most when they open an account?" },
+        { "about": "New Accounts", "q": "What should every new employee know about opening accounts that isn't written down anywhere?" }
+      ] },
+    { "key": "pb-bsa", "title": "Product Book: BSA", "group": "product", "topic": "Products: Business banking", "who_for": "BSA",
+      "intro": "Account Analysis and Money Service Business accounts.",
+      "questions": [
+        { "about": "Account Analysis", "q": "Where does an employee find the Account Analysis fee schedule?" },
+        { "about": "Money Service Business accounts", "q": "For Money Service Business accounts, is the MSB fee charged monthly, yearly or one time?" },
+        { "about": "Money Service Business accounts", "q": "What documents does BSA need before an MSB account can be used?" },
+        { "about": "Money Service Business accounts", "q": "How often are MSB accounts reviewed, and by whom?" },
+        { "about": "BSA", "q": "When should a branch employee call BSA?" }
+      ] },
+    { "key": "pb-lending", "title": "Product Book: Lending", "group": "product", "topic": "Products: Loans and mortgage", "who_for": "Lending",
+      "intro": "Credit cards, sweeps, Capital Advantage and how loans start.",
+      "questions": [
+        { "about": "Credit cards", "q": "For credit cards, does the customer apply with CNB or on TIB's website? How does an employee refer them?" },
+        { "about": "Sweep accounts", "q": "For sweep accounts, what is the agreement called, and is there a fee?" },
+        { "about": "Capital Advantage", "q": "Is there an outside company behind Capital Advantage, and who approves a business for it?" },
+        { "about": "Loans", "q": "How does a customer start a business or personal loan with CNB?" },
+        { "about": "Lending", "q": "Who should a branch call with a loan question?" }
+      ] },
+    { "key": "pb-mortgage", "title": "Product Book: Mortgage", "group": "product", "topic": "Products: Loans and mortgage", "who_for": "Mortgage",
+      "intro": "Home loans and the CNB Mortgage app.",
+      "questions": [
+        { "about": "Mortgage", "q": "What kinds of home loans does CNB offer?", "known": "Guide: conventional, FHA and VA; local processing and underwriting." },
+        { "about": "Mortgage", "q": "Walk me through the steps from application to closing, in plain words." },
+        { "about": "Mortgage app", "q": "Who makes the CNB Mortgage app, and who do we call when it's down?" },
+        { "about": "Mortgage", "q": "Where are the mortgage offices, and how does a customer reach a loan officer?" }
+      ] },
+    { "key": "pb-branch", "title": "Product Book: Branch Services", "group": "product", "topic": "Products: Branch services", "who_for": "Branch staff",
+      "intro": "Gift cards, safe deposit boxes and what branch customers ask.",
+      "questions": [
+        { "about": "Gift cards", "q": "What is the usual fee for a Visa gift card, and is the holiday free-purchase offer every year?" },
+        { "about": "Safe deposit boxes", "q": "Which branches have safe deposit boxes, and what sizes?" },
+        { "about": "Safe deposit boxes", "q": "What happens when a safe deposit box key is lost, or the box owner dies?" },
+        { "about": "Branch services", "q": "What do branch customers ask about most that employees have a hard time answering?" }
+      ] },
+    { "key": "pb-marketing", "title": "Product Book: Marketing", "group": "product", "topic": "Products: Digital banking", "who_for": "Marketing",
+      "intro": "Messages to customers inside online banking.",
+      "questions": [
+        { "about": "Q2 SMART", "q": "Is CNB paying for and using Q2 SMART, the targeted messages in online banking?" },
+        { "about": "Marketing", "q": "Who approves anything shown to customers inside online banking or the app?" }
+      ] }
+  ]
+}
