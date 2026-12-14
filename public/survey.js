@@ -11,6 +11,8 @@
   const key = location.pathname.split('/').pop();
   const API = pub ? `/api/public/surveys/${encodeURIComponent(key)}` : `/api/surveys/${encodeURIComponent(key)}`;
   const S = { survey: null, a: {}, page: -1 };
+  // Employee surveys: the logo goes back to Community Connection Home. The public customer survey has no way into the app.
+  if (!pub) { const img = document.querySelector('.top img'); if (img) { const a = document.createElement('a'); a.href = '/'; a.className = 'home'; a.setAttribute('aria-label', 'Back to Community Connection Home'); img.replaceWith(a); a.appendChild(img); } }
 
   async function call(method, url, body) {
     const r = await fetch(url, { method, credentials: 'same-origin', headers: { 'X-Requested-With': 'cc', ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined });
