@@ -25,7 +25,9 @@ a{color:var(--navy)}
 .top .who small{display:block;opacity:.8}
 .top .addidea{background:var(--red);color:#fff;border:0;border-radius:10px;min-height:40px;padding:0 14px;font-weight:700;cursor:pointer;display:inline-flex;gap:6px;align-items:center}
 .top .addidea:hover{background:var(--red-dark)}
-.top a.exit{color:#fff;font-size:.85rem}
+.top a.back{display:inline-flex;align-items:center;gap:8px;color:#fff;text-decoration:none;font-weight:600;font-size:.88rem;min-height:44px;padding:0 12px 0 6px;border-radius:10px;border:1px solid rgba(255,255,255,.35)}
+.top a.back:hover,.top a.back:focus-visible{background:rgba(255,255,255,.12)}
+.top a.t{color:#fff;text-decoration:none}
 .preview{background:#fff6d6;color:#5b4200;border-bottom:1px solid #e8d48a;padding:8px 18px;display:flex;gap:12px;align-items:center;flex-wrap:wrap;font-weight:600}
 .shell{display:grid;grid-template-columns:230px minmax(0,1fr);min-height:calc(100vh - 60px)}
 .side{background:#fff;border-right:1px solid var(--line);padding:14px 10px;position:sticky;top:60px;height:calc(100vh - 60px);overflow:auto}
@@ -189,6 +191,10 @@ table.t tr.mk td{background:var(--s2);font-weight:700}
   .top .who{display:none}
   .top .addidea span{display:none}
   .top .t{font-size:1.1rem}
+  .top{gap:10px}
+  .top .priv{display:none}
+  .top a.back{padding:0 8px 0 2px;gap:4px}
+  .top img{height:26px}
   main{padding:16px 14px 100px}
   h1{font-size:1.55rem}
   .g2,.g3,.g4{grid-template-columns:minmax(0,1fr)}
