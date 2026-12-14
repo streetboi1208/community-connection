@@ -118,6 +118,10 @@ async function migrate(pool) {
     employee_id int PRIMARY KEY REFERENCES employees(id) ON DELETE CASCADE,
     at timestamptz NOT NULL DEFAULT now())`);
   await pool.query(`INSERT INTO settings (key, value) VALUES ('findme', $1) ON CONFLICT DO NOTHING`, [JSON.stringify(DEFAULTS)]);
+  // The first release pre-filled a placeholder ("form or policy name to be filled in"); Eddie then named the Employee
+  // Personnel Policy (Dec 14 2026). Replace the placeholder only if nobody has edited it.
+  await pool.query(`UPDATE settings SET value = jsonb_set(value::jsonb, '{consent_basis}', $1::jsonb) WHERE key='findme'
+    AND value::jsonb->'consent_basis'->>'document' LIKE 'Existing CNB employee consent confirmed by Eddie Montoya%'`, [JSON.stringify(DEFAULTS.consent_basis)]);
 }
 
 const config = async () => ({ ...OFF, ...((await setting('findme', null)) || DEFAULTS) });

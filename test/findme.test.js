@@ -52,6 +52,10 @@ test('a new install starts ON for everyone with face groups, and the consent bas
   assert.equal(s.enabled, true); assert.equal(s.live, true); assert.equal(s.grouping, true);
   assert.match(s.consent_basis.document, /Employee Personnel Policy/);
   assert.equal(s.consent_basis.dated, '2026-12-13');
+  // The first release's placeholder is replaced on the next start.
+  await q(`UPDATE settings SET value = jsonb_set(value::jsonb, '{consent_basis,document}', '"Existing CNB employee consent confirmed by Eddie Montoya (form or policy name to be filled in)"') WHERE key='findme'`);
+  await FM.migrate(pool);
+  assert.match((await one(`SELECT value FROM settings WHERE key='findme'`)).value.consent_basis.document, /Employee Personnel Policy/);
   const r = await C.eve.get('/api/findme');
   assert.equal(r.data.available, true);
   assert.equal(r.data.consent, null, 'on, but nobody is enrolled until they agree');
