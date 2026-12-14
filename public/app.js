@@ -253,6 +253,12 @@
       paintChrome(hash);
       const m = routes.concat(modRoutes()).find(([re]) => re.test(hash));
       if (!m) return go('#/');
+      // Bank-network lock: show its screen before a closed section loads (the server blocks the data either way).
+      if (S.me && !S.terms && !S.me.must_change && hash !== '#/admin/network') {
+        if (!S.net || S.net.at < Date.now() - 60000) S.net = { at: Date.now(), ...(await get('/netlock').catch(() => ({ sections: [] }))) };
+        const sec = S.net.sections.find(x => x.hash.some(h => hash === h || hash.startsWith(h + '/')));
+        if (sec) { const e = new Error(sec.label); e.data = { networkOnly: true, section: sec.label, test: S.net.test }; throw e; }
+      }
       main.innerHTML = '<p class="muted">Loading…</p>';
       await m[1](...hash.match(m[0]).slice(1));
       // Feature modules can add to a screen once it has painted (a tab, a panel, the header bell).
@@ -260,6 +266,16 @@
       window.scrollTo(0, 0);
       if (S.checkin && S.checkin.due && !S.checkinShown && S.meta) { S.checkinShown = true; checkinModal(); }
     } catch (e) {
+      // Bank-network lock (src/netlock.js): a friendly screen instead of an error.
+      if (e.data && e.data.networkOnly) {
+        main.innerHTML = `<div class="panel" style="max-width:560px;margin:24px auto;text-align:center">${e.data.test ? '<p><span class="pill warn">Test mode</span></p>' : ''}
+          <div style="color:var(--navy,#26337a)">${I.lock.replace('<svg', '<svg width="48" height="48"')}</div><h1>Available on the Bank Network Only</h1>
+          <p>${esc(e.data.section || 'This section')} opens only from CNB's network. Connect to CNB Wi-Fi or use a bank computer, then try again.</p>
+          <p class="muted">Everything else in the app still works from anywhere.</p>
+          ${e.data.test ? '<p class="muted">You\'re testing as if you were off the bank network. Nobody else sees this. <a href="#/admin/network">Stop the test</a></p>' : (S.perms || []).includes('security.view') ? '<p class="muted"><a href="#/admin/network">Bank Network Lock settings</a></p>' : ''}
+          <a class="btn red" href="#/">Go Home</a></div>`;
+        return;
+      }
       main.innerHTML = `<div class="panel"><p class="err">${esc(e.message)}</p><a class="btn ghost" href="#/">Go home</a></div>`;
     }
   }
@@ -2887,7 +2903,7 @@
 
   // ================= Security (Administrators) =================
   const ALERT = { failed_logins: 'Failed sign-ins', failed_logins_ip: 'Failed sign-ins (one address)', large_export: 'Large export', contact_export: 'Contact list export',
-    mfa_lockout: 'Two-step lockout', mfa_enrolled: 'Two-step set up', mfa_reset: 'Two-step reset', mfa_recovery_used: 'Recovery code used', role_granted: 'Role given' };
+    mfa_lockout: 'Two-step lockout', mfa_enrolled: 'Two-step set up', mfa_reset: 'Two-step reset', mfa_recovery_used: 'Recovery code used', role_granted: 'Role given', netlock_changed: 'Bank network lock' };
   async function vSecurity() {
     const s = await get('/admin/security');
     const e = s.encryption;
@@ -2908,6 +2924,7 @@
           <div class="field"><label for="cxw">Include</label><select class="input" id="cxw" name="fields"><option value="all">Emails and mobile numbers</option><option value="work_email">Emails only</option><option value="phone">Mobile numbers only</option></select></div></div>
         <label class="toggle"><input type="checkbox" name="text_ok_only"><span class="sw"></span><small>Only people who agreed to texts</small></label>
         <p class="err" id="cxe" hidden></p><button class="btn red" type="submit">Export CSV</button></form></div>
+      <a class="panel" href="#/admin/network" style="display:flex;gap:12px;align-items:center;text-decoration:none;color:inherit">${I.lock}<span style="flex:1"><b>Bank Network Lock</b><br><small class="muted">Choose sections that open only from the bank's network. Built, switched off until go-live.</small></span>›</a>
       <div class="panel"><div class="btnrow" style="justify-content:space-between"><h2>Alerts${s.unseen ? ` <span class="pill warn">${s.unseen} new</span>` : ''}</h2>${s.unseen ? '<button class="btn ghost sm" id="seen">Mark all as seen</button>' : ''}</div>
         <div class="tablewrap"><table class="stbl tight"><thead><tr><th>When</th><th>Type</th><th>What happened</th><th>Seen</th></tr></thead><tbody>
         ${s.alerts.map(x => `<tr><td>${when(x.at)}</td><td>${esc(ALERT[x.kind] || x.kind)}</td><td>${esc(x.message)}</td><td>${x.seen_at ? esc(x.seen_by || '') : '<span class="pill warn">New</span>'}</td></tr>`).join('') || '<tr><td colspan="4" class="muted">No alerts.</td></tr>'}
