@@ -167,6 +167,7 @@
   // starts with "Not used" are uploaded too, marked as older cuts. Running it again skips videos that already finished.
   const VID_RX = /\.(mp4|m4v|mov)$/i, CAP_RX = /\.(vtt|srt)$/i;
   const baseName = f => f.name.replace(/\.[^.]+$/, '');
+  const capKey = f => baseName(f).trim().toLowerCase().replace(/\s+/g, ' ');
   const notUsed = f => /(^|\/)not used/i.test(f.webkitRelativePath || '');
   function niceTitle(f) {
     const t = baseName(f).replace(/_+/g, ' ').replace(/\s*\((?:\d{3,4}p|compressed)\)/gi, '').replace(/\s{2,}/g, ' ').trim();
@@ -190,17 +191,18 @@
     const P = document.getElementById('vbP'), list = P.querySelector('#vb-list');
     const existing = t => d.videos.find(v => v.title === t);
     function pick(files) {
-      const all = [...files].filter(f => !/(^|\/)_/.test(f.webkitRelativePath || ''));
+      // Skip Mac "._" sidecar files, hidden files and folders starting with "_" or ".".
+      const all = [...files].filter(f => !/(^|\/)[._]/.test(f.webkitRelativePath || f.name) && !/^[._]/.test(f.name));
       const caps = all.filter(f => CAP_RX.test(f.name));
       rows = all.filter(f => VID_RX.test(f.name)).sort((a, b) => (notUsed(a) - notUsed(b)) || a.name.localeCompare(b.name)).map(f => {
         const title = niceTitle(f), ex = existing(title);
-        return { f, title, cap: caps.find(c => baseName(c) === baseName(f)) || null, ex, done: !!(ex && Number(ex.file_bytes) === f.size) };
+        return { f, title, cap: caps.find(c => capKey(c) === capKey(f)) || null, ex, done: !!(ex && Number(ex.file_bytes) === f.size) };
       });
       if (!rows.length) { list.innerHTML = '<div class="note warn">No videos found. Pick MP4, M4V or MOV files.</div>'; return; }
       list.innerHTML = `<div class="panel" style="gap:10px"><h2>${rows.length} Video${rows.length === 1 ? '' : 's'}</h2>
         ${C().tbl(['Title', 'File', 'Captions', 'Status'], rows.map((r, i) => `<tr><td style="width:45%;min-width:260px"><label class="sr-only" for="vb-t${i}">Title</label><input class="input" style="width:100%" id="vb-t${i}" data-vbt="${i}" maxlength="140" value="${esc(r.title)}" ${r.done ? 'disabled' : ''}></td>
           <td><small>${esc(r.f.webkitRelativePath || r.f.name)}<br>${mb(r.f.size)}</small></td><td>${r.cap ? '<span class="pill ok">Matched</span>' : '<span class="pill warn">None</span>'}</td>
-          <td id="vb-s${i}">${r.done ? '<span class="pill ok">Already uploaded</span>' : r.f.size > d.storage.maxBytes ? '<span class="pill warn">Too large</span>' : 'Ready'}</td></tr>`))}
+          <td id="vb-s${i}">${r.done ? `<span class="pill ok">Already uploaded</span>${r.cap && !r.ex.captions ? '<br><small>Captions will be added</small>' : ''}` : r.f.size > d.storage.maxBytes ? '<span class="pill warn">Too large</span>' : 'Ready'}</td></tr>`))}
         <div class="btnrow"><button class="btn red" type="button" id="vb-go">Upload All as Drafts</button></div></div>`;
       list.querySelectorAll('[data-vbt]').forEach(x => x.addEventListener('input', () => { rows[x.dataset.vbt].title = x.value.trim(); }));
       list.querySelector('#vb-go').addEventListener('click', go);
@@ -212,7 +214,14 @@
       for (let i = 0; i < rows.length; i++) {
         const r = rows[i], cell = list.querySelector('#vb-s' + i);
         const say = h => { cell.innerHTML = h; };
-        if (r.done || r.f.size > d.storage.maxBytes) continue;
+        if (r.done) {
+          // Already uploaded: still attach a matching caption file if the video has none yet.
+          if (r.cap && !r.ex.captions && !r.capDone) {
+            try { await api('POST', `/admin/videos/${r.ex.id}/captions`, { text: await r.cap.text(), lang: 'en' }); r.capDone = true; ok++; say('<span class="pill ok">Captions added</span>'); } catch (err) { bad++; say(`<span class="pill warn">Captions failed</span><br><small class="err">${esc(err.message)}</small>`); }
+          }
+          continue;
+        }
+        if (r.f.size > d.storage.maxBytes) continue;
         try {
           if (!r.title) throw new Error('Needs a title.');
           let id = r.ex && r.ex.kind === 'file' && !r.ex.file_bytes && r.ex.status === 'draft' ? r.ex.id : null;
@@ -231,7 +240,7 @@
         } catch (err) { bad++; say(`<span class="pill warn">Stopped</span><br><small class="err">${esc(err.message)}</small>`); }
       }
       btn.disabled = false;
-      toast(bad ? `${ok} uploaded, ${bad} stopped. Pick the same folder again to retry the rest.` : `${ok} video${ok === 1 ? '' : 's'} uploaded as drafts.`);
+      toast(bad ? `${ok} done, ${bad} stopped. Pick the same folder again to retry the rest.` : `${ok} video${ok === 1 ? '' : 's'} done. They are drafts.`);
     }
     P.querySelector('#vb-dir').addEventListener('change', e => pick(e.target.files));
     P.querySelector('#vb-files').addEventListener('change', e => pick(e.target.files));
