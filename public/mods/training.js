@@ -216,7 +216,7 @@
 
   // ================= admin =================
   const tabs = () => `<div class="notif">${[['lessons', 'Lessons'], ['ppl', 'People'], ['done', 'Reports'], ['rem', 'Reminders']].filter(([k]) => k === 'lessons' || C().can('training.manage')).map(([k, l]) => `<button class="chip" type="button" data-trtab="${k}" aria-pressed="${st.tab === k}">${l}</button>`).join('')}</div>`;
-  const head = () => `<a class="back" href="#/admin">${C().I.left}Your Tools</a><div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center"><h1 style="flex:1">Training</h1>${C().can('training.manage') ? `<a class="btn red" href="#/admin/training/new">${svg('plus', 16)} New lesson</a>` : ''}</div>${tabs()}`;
+  const head = () => `<a class="back" href="#/admin">${C().I.left}Admin Desk</a><div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center"><h1 style="flex:1">Training</h1>${C().can('training.manage') ? `<a class="btn red" href="#/admin/training/new">${svg('plus', 16)} New lesson</a>` : ''}</div>${tabs()}`;
   async function vTrAdmin() {
     const { main } = C();
     if (!C().can('training.manage')) st.tab = 'lessons';

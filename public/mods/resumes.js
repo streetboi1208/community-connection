@@ -39,7 +39,7 @@
     const paint = () => {
       const list = people();
       const allOn = list.length && list.every(p => st.sel.has(p.id));
-      main.innerHTML = `<a class="back" href="#/admin">${I.left}Your Tools</a><h1>Résumés</h1>
+      main.innerHTML = `<a class="back" href="#/admin">${I.left}Admin Desk</a><h1>Résumés</h1>
         <p class="muted">Every employee's volunteer résumé, ready to open, download, print or email. Only approved hours count.</p>${tabs('r')}
         <div class="rsbar"><input class="input" id="rsS" placeholder="Find a name, department or branch" value="${esc(st.q)}">
           ${d.markets.length > 1 ? `<select class="input" id="rsM" aria-label="Market"><option value="">All markets</option>${d.markets.map(m => `<option value="${m.id}" ${String(m.id) === st.market ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}</select>` : ''}
@@ -96,7 +96,7 @@
     const [d, r0] = await Promise.all([get('/admin/team'), get('/admin/resumes')]);
     const sv = r0.canEmail ? await emailState() : null;
     const qs = () => `year=${st.year}${st.quarter ? '&quarter=' + st.quarter : ''}`;
-    main.innerHTML = `<a class="back" href="#/admin">${I.left}Your Tools</a><h1>Résumés</h1>
+    main.innerHTML = `<a class="back" href="#/admin">${I.left}Admin Desk</a><h1>Résumés</h1>
       <p class="muted">A year or quarter overview for each supervisor of how the people who report to them volunteered. A supervisor's team comes from the HR reporting lines, every level down, so nobody sees anyone else's people.</p>${tabs('t')}
       ${!r0.managersLoaded ? `<div class="note">Reporting lines aren't loaded yet. Add each person's manager in the HR roster import (Data imports) or under Departments and managers, and supervisors will show up here.</div>` : ''}
       <div class="rsbar">${yearPick(st.year, st.quarter)}<span style="flex:1"></span>

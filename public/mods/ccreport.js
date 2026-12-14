@@ -29,7 +29,7 @@
     const rows = d.cards.map(c => c.months[mi]);
     const tally = t => rows.filter(x => x.tone === t).length;
     const mt = d.meetings.find(m => m.date.startsWith(mo));
-    C().main.innerHTML = `<div id="rcP"><a class="back" href="${d.all ? '#/admin' : '#/'}">${I.left}${d.all ? 'Your Tools' : 'Home'}</a>
+    C().main.innerHTML = `<div id="rcP"><a class="back" href="${d.all ? '#/admin' : '#/'}">${I.left}${d.all ? 'Admin Desk' : 'Home'}</a>
       <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center"><h1 style="flex:1">${d.all ? 'Committee Report Cards' : 'My Committee Report Card'}</h1>
         <select class="input" id="rcYear" style="width:auto" aria-label="Year">${[d.today.slice(0, 4) - 1, Number(d.today.slice(0, 4))].map(y => `<option ${y === d.year ? 'selected' : ''}>${y}</option>`).join('')}</select></div>
       <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center"><span class="seg2">${d.months.map((k, i) => `<button class="chip" type="button" data-rcmi="${i}" aria-pressed="${mi === i}">${mlabel(k)}${k === cur ? ' (so far)' : ''}</button>`).join('')}</span><span style="flex:1"></span>

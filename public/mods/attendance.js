@@ -115,7 +115,7 @@
     const [d, st] = await Promise.all([get('/admin/attendance?' + qs()), get('/admin/attendance/settings').catch(() => ({ noshowPoints: 1, canEdit: false }))]);
     rs.from = d.from; rs.to = d.to;
     const T = d.totals;
-    main.innerHTML = `<a class="back" href="#/admin">${I.left}Your Tools</a><h1>Attendance and Cancellations</h1>
+    main.innerHTML = `<a class="back" href="#/admin">${I.left}Admin Desk</a><h1>Attendance and Cancellations</h1>
       <p class="muted" style="margin:-8px 0 0">A cancellation within ${d.lateHours} hours of the start counts as late. No-shows come from the roster after each event; anyone who checked in at the kiosk counts as attended. Each no-show takes points off (Excused takes nothing) and asks the person why. Sign-up priority isn't affected.</p>
       <div class="panel" style="flex-direction:row;flex-wrap:wrap;align-items:flex-end;gap:10px"><div class="field" style="margin:0"><label for="arP">Points off per no-show</label><input class="input" type="number" id="arP" min="0" max="10" step="0.25" value="${st.noshowPoints}" ${st.canEdit ? '' : 'disabled'} style="max-width:110px"></div>
         ${st.canEdit ? '<button class="btn sm ghost" type="button" id="arPs">Save</button>' : ''}<small class="muted" style="flex:1 1 220px">${st.canEdit ? 'Applies to no-shows marked from now on; earlier ones keep their amount. 0 turns it off.' : 'Set by Administrators.'} One after-hours volunteer hour earns 1 point.</small></div>

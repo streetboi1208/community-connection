@@ -1,7 +1,7 @@
 'use strict';
 // Live Photo Gallery (Eddie, Dec 13 2026). Two sources, one list:
 //   - the 2026 "Final" folder albums built into the app (gallery/2026/albums.json, served from /preview/photos/...)
-//   - albums Marketing uploads and publishes under Your tools > Event photos (photos / photo_albums tables)
+//   - albums Marketing uploads and publishes under Admin Desk > Event photos (photos / photo_albums tables)
 // Photos are only served to signed-in people.
 const fs = require('fs');
 const path = require('path');

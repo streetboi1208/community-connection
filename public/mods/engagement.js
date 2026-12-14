@@ -60,6 +60,6 @@
   window.CC_MODS.push({
     name: 'engagement',
     routes: [[/^#\/admin\/engagement$/, vList], [/^#\/admin\/engagement\/(\d+)$/, id => vOne(Number(id))]],
-    tools: () => [['engagement.view', '#/admin/engagement', 'chart', 'Volunteering vs. events']]
+    tools: () => [['engagement.view', '#/admin/engagement', 'chart', 'Volunteering vs. Events']]
   });
 })();

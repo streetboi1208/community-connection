@@ -151,7 +151,7 @@
     // Ledger (the AI assistant) sits in the middle when it's turned on (Eddie, Dec 12 2026).
     if (S.asst) items.splice(2, 0, ['#/ask', S.asst.name, `<span class="xledic">${I.chat}</span>`]);
     // People with a role get one more link on wide screens; on phones their tools are on Home and under More.
-    if (hasAdmin()) items.splice(items.length - 1, 0, ['#/admin', 'Your Tools', I.grid]);
+    if (hasAdmin()) items.splice(items.length - 1, 0, ['#/admin', 'Admin Desk', I.grid]);
     return items;
   }
   // "View as": a yellow bar on every page while an Administrator sees the app as someone else.
@@ -182,7 +182,7 @@
       : hash.startsWith(h));
     const waiting = waitingTotal();
     const badge = waiting ? `<span class="xbdg" aria-label="${waiting} waiting on you">${waiting}</span>` : '';
-    // The waiting count sits on Your tools (wide screens) or More (phones).
+    // The waiting count sits on Admin Desk (wide screens) or More (phones).
     const link = phone => ([h, l, ic]) => `<a href="${h}" ${h === '#/ask' ? 'class="xled" ' : ''}${cur(h, phone) ? 'aria-current="page"' : ''}>${ic}<span>${l}</span>${(phone ? h === '#/more' : h === '#/admin') ? badge : ''}</a>`;
     $('#nav').innerHTML = items.map(link(false)).join('');
     tb.innerHTML = tabs.map(link(true)).join('');
@@ -587,7 +587,7 @@
     const bulkBar = () => (drafts.length || waiting.length) && (S_CF.from601 || S_CF.status || S_CF.kind || S_CF.topic || S_CF.q)
       ? `<div class="note">${S_CF.from601 && counts.from601_drafts ? `Games written from The 601 start as drafts. Once the answer book is approved, turn them on here. ` : ''}<span class="btnrow" style="display:inline-flex;margin:.4rem 0 0">${drafts.length ? `<button class="btn red" id="clBulkOn">Turn on ${drafts.length} draft${drafts.length === 1 ? '' : 's'} shown</button>` : ''}${waiting.length ? `<button class="btn ghost" id="clBulkOk">Compliance: approve ${waiting.length} shown</button>` : ''}</span></div>` : '';
     const chip = (k, l, n) => `<button class="chip" data-kind="${k}" aria-pressed="${S_CF.kind === k}">${esc(l)}${n != null ? ` <span class="muted">${n}</span>` : ''}</button>`;
-    main.innerHTML = `<a class="back" href="#/admin">${I.left}Your Tools</a>`
+    main.innerHTML = `<a class="back" href="#/admin">${I.left}Admin Desk</a>`
       + band(`<h1>Content Library</h1><p>The questions, words, category sets, facts and photos our games use. A game only uses an item that is active, has a source, isn't expired, and has Compliance's OK when it talks about products, rates, fees or deposit insurance.</p>
         <div class="xstrip"><div><b>${counts.live}</b><small>in games now</small></div><div><b>${counts.attention}</b><small>need attention</small></div><div><b>${counts.compliance}</b><small>waiting on Compliance</small></div><div><b>${counts.featured}</b><small>this month's priority</small></div></div>`)
       + `<div class="btnrow cl-actions">${m.canManage ? `<label class="sr" for="clAdd">Add an item</label><select class="input" id="clAdd" style="width:auto"><option value="">+ Add an item…</option>${Object.entries(m.kinds).map(([k, v]) => `<option value="${k}">${esc(v.label)}</option>`).join('')}</select>
@@ -808,7 +808,7 @@
     for (const t of r.rows) { if (!cur || cur.name !== t.section) groups.push(cur = { name: t.section, rows: [] }); cur.rows.push(t); }
     const prodStart = r.sections.findIndex(s => s.products);
     const secOpts = r.sections.map((s, i) => `${i === prodStart ? '<optgroup label="Product library">' : ''}<option value="${esc(s.name)}" ${S_601.section === s.name ? 'selected' : ''}>${esc(s.name)} (${s.n})</option>${s.products && !(r.sections[i + 1] || {}).products ? '</optgroup>' : ''}`).join('');
-    main.innerHTML = `<a class="back" href="#/admin">${I.left}Your Tools</a>`
+    main.innerHTML = `<a class="back" href="#/admin">${I.left}Admin Desk</a>`
       + band(`<h1>The 601</h1><p>Everything CNB, from our first address. This is the source for training, games, trivia and new-employee material. If a fact isn't here, ask before using it. No customer information and no interest rates.</p>
         <div class="xstrip"><div><b>${k.active}</b><small>items in use</small></div><div><b>${k.due}</b><small>recheck due in 30 days</small></div><div><b>${k.unsettled}</b><small>not settled</small></div><div><b>${k.sources}</b><small>sources</small></div></div>`)
       + `<div class="note">Admin only. Some product wording comes from CNB's internal Products guide, so nothing here goes on a public page. Items marked "changes often" (people, hours, fees, balances) need a recheck every ${r.recheck.often} days; everything else yearly. A game written from an item stops automatically when that item is retired, not settled, or past its recheck.</div>
@@ -888,7 +888,7 @@
     const qs = `year=${year}${mk ? '&market=' + mk : ''}`;
     const r = await get('/admin/points?' + qs);
     const show = sessionStorage.getItem('cc_apall') === '1' ? r.rows : r.rows.filter(x => x.points > 0 || x.noshowPoints);
-    main.innerHTML = `<a class="back" href="#/admin">${I.left}Your Tools</a>` + band(`<h1>Points</h1><p>Worked out from approved hours and event attendance, using the rules below.</p>
+    main.innerHTML = `<a class="back" href="#/admin">${I.left}Admin Desk</a>` + band(`<h1>Points</h1><p>Worked out from approved hours and event attendance, using the rules below.</p>
         <div class="xstrip"><div><b>${n2(r.total)}</b><small>points in ${r.year}</small></div><div><b>${r.earners}</b><small>people earned points</small></div><div><b>${r.earners ? n2(r.total / r.earners) : 0}</b><small>average per earner</small></div></div>`)
       + `<div class="xsel"><label>Year<select class="input" id="apy">${r.years.map(y => `<option ${y === r.year ? 'selected' : ''}>${y}</option>`).join('')}</select></label>
         ${scoped ? '' : `<label>Market<select class="input" id="apm"><option value="">All markets</option>${S.meta.markets.map(m => `<option value="${m.id}" ${String(m.id) === mk ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}</select></label>`}
@@ -1011,7 +1011,7 @@
     const pv = (v, l, sub, icn, admin) => (live(v) ? [live(v), l, sub, icn] : [`/preview?view=${v}${admin ? '&admin=1' : ''}`, l, sub, icn, 'Preview']);
     const av = S.me.has_photo ? `<img class="avimg" alt="" src="/api/people/${S.me.id}/photo">` : esc((S.me.first_name[0] + S.me.last_name[0]).toUpperCase());
     const tiles = [
-      hasAdmin() ? `<a class="nv" href="#/admin">${I.grid}Your Tools${waitingTotal() ? ` <span class="xbdg" style="position:static;margin-left:auto">${waitingTotal()}</span>` : ''}</a>` : '',
+      hasAdmin() ? `<a class="nv" href="#/admin">${I.grid}Admin Desk${waitingTotal() ? ` <span class="xbdg" style="position:static;margin-left:auto">${waitingTotal()}</span>` : ''}</a>` : '',
       S.hub ? `<a href="/hub/">${I.chart}Team Hub</a>` : ''  // Only people with Team Hub access see this; the server checks again.
     ].join('');
     const inst = canInstall() ? `<div class="xlist"><button data-install>${ic('download')}<span class="xtx"><b>Install the app</b><small>Add Community Connection to your home screen</small></span>${chev()}</button></div>` : '';
@@ -1443,14 +1443,15 @@
   }
 
   // ================= your tools (role-based, no separate admin view) =================
-  // Everyone uses the same app. People with a role see the tools their permissions allow, on Home and under Your tools.
-  // Your tools, in the groups admins think in. Each entry: [permission, link, icon, label, group, note].
+  // Everyone uses the same app. People with a role see the tools their permissions allow, on Home and under Admin Desk.
+  // Admin Desk, in the groups admins think in. Each entry: [permission, link, icon, label, group, note].
   // Two entries with the same link are one tile: the first one this person's role allows wins
   // (so the help desk still sees "Reset a password" where an Administrator sees "People").
-  const TOOL_GROUPS = ['Events and Volunteering', 'People', 'Rewards and Recognition', 'Photos and Games', 'Messages', 'Culture Committee', 'Reports', 'More Tools', 'Settings and Security'];
+  const TOOL_GROUPS = ['Events and Volunteering', 'People', 'Rewards and Recognition', 'Photos and Games', 'Messages', 'Culture Committee', 'Reports', 'Other Tools', 'Settings and Security'];
   const TOOL_GROUP_OF = {
     '#/admin/tickets': 0, '#/admin/nonprofits': 0, '#/admin/attendance': 0, '#/admin/giveaways': 0,
-    '#/admin/training': 2, '#/admin/store': 2, '#/admin/raffle': 2, '#/leaders': 2
+    '#/admin/training': 2, '#/admin/store': 2, '#/admin/raffle': 2, '#/leaders': 2,
+    '#/calendar': 0, '#/admin/guests': 1, '#/admin/signins': 1, '#/admin/resumes': 6, '#/admin/engagement': 6
   };
   const toolGroup = t => (t[4] != null ? t[4] : TOOL_GROUP_OF[t[1]] != null ? TOOL_GROUP_OF[t[1]] : String(t[1]).startsWith('#/cc') ? 5 : 7);
   function myTools() {
@@ -1503,7 +1504,7 @@
     if (!hasAdmin()) return '';
     const t = myTools(); if (!t.length) return '';
     const waiting = NEED.some(([k]) => sum[k]);
-    return `<section class="xsec"><div class="xsh"><h2>Your Tools</h2>${t.length > 4 ? `<a href="#/admin">All ${t.length} tools</a>` : ''}</div>
+    return `<section class="xsec"><div class="xsh"><h2>Admin Desk</h2>${t.length > 4 ? `<a href="#/admin">All ${t.length} tools</a>` : ''}</div>
       ${waiting ? needTiles(sum) : ''}
       <div class="xtools">${homeToolPick(t).map(x => `<a href="${x[1]}">${I[x[2]]}${esc(x[3])}</a>`).join('')}</div></section>`;
   }
@@ -1513,7 +1514,7 @@
     const t = myTools();
     const first = t[0] && t[0][0] === 'opps.create' ? t.shift() : null;
     const scope = roles().includes('mkta') && !roles().includes('admin') ? ` You manage ${esc(S.me.market)}.` : '';
-    main.innerHTML = band(`<h1>Your Tools</h1><p>${roles().map(r => ROLE[r]).join(', ')}.${scope}</p>
+    main.innerHTML = band(`<h1>Admin Desk</h1><p>${roles().map(r => ROLE[r]).join(', ')}.${scope}</p>
         ${sum.month ? `<div class="xstrip"><div><b>${n1(sum.month.hours)}</b><small>hours in ${new Date().toLocaleDateString('en-US', { month: 'long' })}</small></div><div><b>${sum.month.volunteers}</b><small>volunteers this month</small></div><div><b>${sum.participation}%</b><small>participation in ${S.meta.today.slice(0, 4)}</small></div></div>` : ''}`)
       // Waiting on you: only what's above zero; otherwise one quiet line.
       + (NEED.some(([k]) => sum[k] != null) ? `<section class="xsec"><div class="xsh"><h2>Waiting on You</h2></div>${needTiles(sum) || '<div class="xcaught"><b>All caught up.</b> Nothing needs you right now.</div>'}</section>` : '')
@@ -1724,7 +1725,7 @@
     const brs = S.meta.branches.filter(b => !F.market || b.market_id === Number(F.market));
     const opt = (v, l, cur) => `<option value="${esc(v)}" ${String(cur) === String(v) ? 'selected' : ''}>${esc(l)}</option>`;
     const filtersOn = ['market', 'branch', 'role', 'signin'].some(k => F[k]) || F.status !== 'active' || F.q;
-    main.innerHTML = `<a class="back" href="#/admin">${I.left}Your Tools</a>
+    main.innerHTML = `<a class="back" href="#/admin">${I.left}Admin Desk</a>
       <div class="btnrow" style="justify-content:space-between"><h1>${full ? 'People' : 'Password Resets'}</h1>${can('data.import') ? '<a class="btn ghost" href="#/admin/import">Import roster</a>' : ''}</div>
       ${full ? '<p class="muted" style="margin:0 0 8px">Open a person to edit their profile, reset their password or view the app as them.</p>' : ''}
       <form id="pq" class="pfilters">
@@ -1912,9 +1913,9 @@
     if (!tabs.length) return go('#/admin');
     if (!tab || !tabs.some(t => t[0] === tab)) tab = tabs[0][0];
     // Event albums share one Photos tool with Photos to approve.
-    if (tab === 'photos') main.innerHTML = `<a class="back" href="#/admin">${I.left}Your Tools</a><h1>Photos</h1>
+    if (tab === 'photos') main.innerHTML = `<a class="back" href="#/admin">${I.left}Admin Desk</a><h1>Photos</h1>
       <div class="toolbar">${can('photos.manage') ? '<a class="chip" href="#/admin/photos">Photos to approve</a>' : ''}<span class="chip" aria-pressed="true">Event albums</span></div><div id="itab"></div>`;
-    else main.innerHTML = `<a class="back" href="#/admin">${I.left}Your Tools</a><h1>Data Imports</h1>
+    else main.innerHTML = `<a class="back" href="#/admin">${I.left}Admin Desk</a><h1>Data Imports</h1>
       <p class="muted" style="margin:0">Load CNB's real employees, past events, hours and photos. Every file is checked first and nothing is saved until you press Import. Importing the same file again won't create duplicates.</p>
       <div class="toolbar" role="tablist">${tabs.map(t => `<a class="chip" role="tab" href="#/admin/import/${t[0]}" aria-pressed="${t[0] === tab}">${esc(t[1])}</a>`).join('')}</div><div id="itab"></div>`;
     const el = $('#itab');
@@ -2591,7 +2592,7 @@
     const usd = x => '$' + Number(x).toFixed(x < 1 ? 4 : 2);
     const status = !st.keySet ? '<span class="pill warn">Waiting for the API key</span>' : !st.enabled ? '<span class="pill">Turned off</span>' : st.cap > 0 && d.spend.usd >= st.cap ? '<span class="pill warn">Paused: monthly cap reached</span>' : '<span class="pill ok">On for employees</span>';
     const chip = (v, l, n) => `<button class="chip" data-o="${v}" aria-pressed="${f.outcome === v && !f.flagged}">${l}${n != null ? ` (${n})` : ''}</button>`;
-    main.innerHTML = `<a class="back" href="#/admin">${I.left}Your Tools</a><h1>AI Assistant ${status}</h1>
+    main.innerHTML = `<a class="back" href="#/admin">${I.left}Admin Desk</a><h1>AI Assistant ${status}</h1>
       <div class="formgrid">
       <div class="panel"><h2>This Month</h2><p style="margin:0"><b>${usd(d.spend.usd)}</b> of ${st.cap > 0 ? usd(st.cap) + ' cap' : 'no cap'} · ${d.spend.questions} question${d.spend.questions === 1 ? '' : 's'}</p>
         ${st.cap > 0 ? `<div class="meter ${pct >= 80 ? 'hot' : ''}"><i style="width:${pct}%"></i></div>` : ''}
@@ -2646,7 +2647,7 @@
     const st = d.stats; const byId = new Map(d.depts.map(x => [x.id, x]));
     const path = x => { const out = []; let c = x, n = 0; while (c && n++ < 20) { out.unshift(c.name); c = byId.get(c.parent_id); } return out.join(' › '); };
     const sorted = d.depts.slice().sort((a, b) => path(a).localeCompare(path(b)));
-    main.innerHTML = `<a class="back" href="#/admin">${I.left}Your Tools</a><h1>Departments and Managers</h1>
+    main.innerHTML = `<a class="back" href="#/admin">${I.left}Admin Desk</a><h1>Departments and Managers</h1>
       <p class="muted" style="max-width:70ch">This decides whose volunteer details each person can ask ${esc(S.asst ? S.asst.name : 'the AI assistant')} about. Everyone: only themselves and their own rank. Managers: the people who report to them. Bank officers: everyone in their department and the departments under it. Culture Committee: their department, but not other committee members. Administrators and executives: the whole bank.</p>
       <div class="xneed"><a><b>${st.active}</b><small>Active people</small></a><a><b>${st.linked}</b><small>Linked to a manager</small></a><a class="${st.unlinked ? '' : 'zero'}"><b>${st.unlinked}</b><small>Manager name not matched</small></a><a class="${st.no_dept ? '' : 'zero'}"><b>${st.no_dept}</b><small>No department</small></a></div>
       <div class="formgrid">
@@ -2695,7 +2696,7 @@
     const when = t => t ? new Date(t).toLocaleString('en-US', { dateStyle: 'short', timeStyle: 'short' }) : '';
     const RES = { logged: 'logged only', queued: 'queued', sent: 'sent', failed: 'failed', no_consent: 'no text consent', no_phone: 'no mobile number', opted_out: 'replied STOP', daily_cap: 'daily limit', not_active: 'inactive' };
     const shiftLbl = x => `${fmtDate(x.date)}, ${new Date('2000-01-01T' + x.start).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}${x.label ? ' · ' + esc(x.label) : ''}`;
-    main.innerHTML = `<a class="back" href="#/admin">${I.left}Your Tools</a><h1>Text Messages</h1>
+    main.innerHTML = `<a class="back" href="#/admin">${I.left}Admin Desk</a><h1>Text Messages</h1>
       <form class="panel" id="bcf"><h2>Send a Text</h2>
         ${cp.mode !== 'live' ? '<p class="note">Texting isn\'t connected to a vendor yet. Sending writes the texts to the log below so you can see exactly who would get them. Nobody\'s phone gets a text.</p>' : ''}
         <div class="field"><label for="bty">Send to</label><select class="input" id="bty" name="type"><option value="all">Everyone</option><option value="market">Everyone in one market</option><option value="opp" ${oppId ? 'selected' : ''}>Everyone signed up for a volunteer opportunity</option></select></div>
@@ -2838,7 +2839,7 @@
   async function vAdminEmail() {
     const d = await get('/admin/email');
     const e = d.everyone;
-    main.innerHTML = `<a class="back" href="#/admin">${I.left}Your Tools</a><h1>Email From the Bank ${emailService(d.service)}</h1>
+    main.innerHTML = `<a class="back" href="#/admin">${I.left}Admin Desk</a><h1>Email From the Bank ${emailService(d.service)}</h1>
       <div class="formgrid">
       <div class="panel"><h2>Sending</h2><p style="margin:0">${emailServiceNote(d.service)}</p></div>
       <div class="panel"><h2>Who Email Reaches</h2><p style="margin:0">${reachLine(e)}.</p>
@@ -3120,7 +3121,7 @@
   // ================= admin: shared photos to approve =================
   async function vAdminPhotos() {
     const { rows, albums } = await get('/admin/gallery-submissions');
-    main.innerHTML = `<a class="back" href="#/admin">${I.left}Your Tools</a>
+    main.innerHTML = `<a class="back" href="#/admin">${I.left}Admin Desk</a>
       <header class="galhead"><h1>Photos</h1><p class="muted">Photos employees shared. Nothing shows in the gallery until you approve it.</p></header>
       <div class="toolbar"><span class="chip" aria-pressed="true">Photos to approve</span><a class="chip" href="#/admin/import/photos">Event albums</a></div>
       ${rows.length ? rows.map(x => `<section class="panel spq" data-sid="${x.id}">
@@ -3149,7 +3150,7 @@
   // ================= admin: terms and disclosures =================
   async function vAdminTerms() {
     const t = await get('/admin/terms');
-    main.innerHTML = `<a class="back" href="#/admin">${I.left}Your Tools</a><h1>Terms and Disclosures</h1>
+    main.innerHTML = `<a class="back" href="#/admin">${I.left}Admin Desk</a><h1>Terms and Disclosures</h1>
       <div class="kpis"><div class="kpi"><b>${t.counts.accepted}</b><span>Accepted version ${t.version}</span></div><div class="kpi"><b>${t.counts.declined}</b><span>Declined</span><small><a href="#/admin/approvals">Follow up</a></small></div><div class="kpi"><b>${t.counts.with_signin}</b><span>People with a sign-in</span></div></div>
       <div class="note"><b>Everyone sees these the first time they sign in</b>, and again after you publish a new version. Agreeing includes agreeing to texts (with a mobile number). "I don't agree" signs them out and lists them under Approvals so someone can reach out.${t.isDefault ? ' <b>This is the draft wording.</b> Have Compliance and HR review it before employees start signing in.' : ''}</div>
       <form class="panel" id="tmf"><h2>Wording</h2>
@@ -3171,7 +3172,7 @@
     const when = x => x ? new Date(x).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '—';
     const REP = { none: 'Once', weekly: 'Every week', monthly: 'Every month' };
     const KIND = { shift_reminder: 'Shift reminder', campaign: 'Scheduled message', day_of: 'Day-of update' };
-    main.innerHTML = `<a class="back" href="#/admin">${I.left}Your Tools</a><h1>App Notifications</h1>
+    main.innerHTML = `<a class="back" href="#/admin">${I.left}Admin Desk</a><h1>App Notifications</h1>
       <div class="kpis"><div class="kpi"><b>${st.people}</b><span>People with notifications on</span><small>of ${st.employees} employees</small></div><div class="kpi"><b>${st.devices}</b><span>Devices</span></div><div class="kpi"><b>${w.openNow ? 'Open' : 'Closed'}</b><span>Sending window now</span><small>${w.openNow ? 'Until 5 PM Central' : 'Next: ' + when(w.nextOpen)}</small></div></div>
       <div class="note"><b>When anything goes out</b> (texts, notifications, emails): 8 AM to 5 PM Central, Monday to Friday, never on Federal Reserve holidays or the extra closed days below. Shift reminders go about ${set.push_reminder_hours} hours ahead; a weekend or holiday event gets its reminder the business day before, at 3 PM. The only exception is a day-of update an event's organizer sends from the event's sign-up list. iPhones need the app added to the Home Screen (iOS 16.4 or later) to get notifications.</div>
       <form class="panel" id="psf2" style="max-width:560px"><h2>Shift Reminders</h2>
