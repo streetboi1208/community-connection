@@ -38,6 +38,19 @@ const boot = isAdmin => '<script>(function(){var q=new URLSearchParams(location.
   + "if(matchMedia('(max-width:700px)').matches)c('[data-dev=phone]');"
   + "var v=q.get('view');if(v&&/^[a-z]+$/.test(v)){" + (isAdmin ? "if(q.get('admin')==='1')S.role='coordinator';" : '') + 'try{go(v)}catch(e){}}'
   + '})();</script>';
+// App usage: each preview screen is recorded as "Preview: <screen>", kept apart from the live pages (public/track.js).
+const NAMES = { home: 'Home', list: 'Volunteer', detail: 'Event Details', mine: 'My Activity', profile: 'Profile', more: 'More',
+  games: 'Games', glive: 'Live Game', trivia: 'Live Game', training: 'Training', trlesson: 'Training Lesson', rewards: 'Points Store',
+  cc: 'Culture Committee', leaders: 'Leaderboard', gallery: 'Photo Gallery', btb: 'Beyond the Bank', raffle: 'Raffles', tickets: 'Tickets',
+  events: 'Events', swag: 'Swag Orders', inbox: 'Notifications', nset: 'Notification Settings', nonprofits: 'Nonprofits', np: 'Nonprofits',
+  ownlog: 'Log Hours', donpublic: 'Donation Request', kiosk: 'Kiosk', tradmin: 'Admin Training', storeadmin: 'Admin Store',
+  gadmin: 'Admin Games', swagadmin: 'Admin Swag', galadmin: 'Admin Gallery', ahome: 'Admin Home', dash: 'Admin Dashboard',
+  manage: 'Admin Opportunities', new: 'Admin Opportunities', rosters: 'Admin Roster', roster: 'Admin Roster', approvals: 'Admin Approvals',
+  people: 'Admin People', person: 'Admin People', roles: 'Admin Roles', creports: 'Admin Reports', donations: 'Admin Donations',
+  notify: 'Admin Notifications', attendance: 'Admin Attendance', venues: 'Admin Tickets', tnew: 'Admin Tickets', rnew: 'Admin Raffles' };
+const TRACK = '<script src="/track.js"></script><script>(function(){var N=' + JSON.stringify(NAMES)
+  + ';if(typeof render!=="function"||!window.ccTrack)return;var r0=render,last="";function t(){try{var n="Preview: "+(N[S.view]||"Other");if(n!==last){last=n;ccTrack(n)}}catch(e){}}'
+  + 'render=function(){var o=r0.apply(this,arguments);t();return o};t()})();</script>';
 let parts = null;
 // The mockup split around its gallery list, so each request can add albums uploaded in Admin > Data imports.
 function pageParts() {
@@ -106,6 +119,7 @@ module.exports = function preview(app) {
       ].join('; ')
     });
     const isAdmin = (req.user.roles || []).length > 0;
-    res.type('html').send(await page() + boot(isAdmin) + '</body></html>');
+    // Not tracked in View as, so the person being viewed doesn't get the visits.
+    res.type('html').send(await page() + boot(isAdmin) + (req.viewAs ? '' : TRACK) + '</body></html>');
   });
 };

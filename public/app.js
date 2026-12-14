@@ -2309,6 +2309,7 @@
       ${r.rows.map(x => `<tr><td>${esc(x.group)}</td><td class="num">${x.employees}</td><td class="num xw">${x.volunteers}</td><td class="xp">${bar(x.participation)}</td><td class="num xw">${n1(x.hours)}</td><td class="num xw">${money(x.impact)}</td></tr>`).join('')}
       </tbody><tfoot><tr><td>Total</td><td class="num">${T.employees}</td><td class="num xw">${T.volunteers}</td><td class="xp">${bar(T.participation)}</td><td class="num xw">${n1(T.hours)}</td><td class="num xw">${money(T.impact)}</td></tr></tfoot></table></div></section>
       <a class="btn xout xwide" href="#/admin/reports/build">${I.doc}Build a custom report</a>
+      ${can('usage.view') ? `<a class="btn xout xwide" href="#/admin/usage">${I.chart}App usage: page visits and time on screen</a>` : ''}
       <div class="btnrow"><button class="btn ghost" id="d1">Export this table</button><button class="btn ghost" id="d2">Export all hours</button>${can('reports.cra') ? '<button class="btn ghost" id="d3">Export CRA hours</button><button class="btn ghost" id="d4">Export board seats</button>' : ''}</div>
       <small class="muted">Participation uses the employee roster. Load the full roster under People for accurate numbers. On a phone, turn sideways or use Export to see hours and impact by group.</small>`;
     main.querySelectorAll('[data-by]').forEach(b => b.addEventListener('click', () => { sessionStorage.setItem('cc_by', b.dataset.by); vReports(); }));
