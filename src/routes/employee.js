@@ -699,7 +699,7 @@ r.get('/games', async (req, res) => {
     many(`SELECT game, count(DISTINCT employee_id)::int AS n FROM game_plays WHERE day=$1 GROUP BY game`, [day])
   ]);
   const t = Object.fromEntries(todays.map(x => [x.game, x.score])); const s = Object.fromEntries(solved.map(x => [x.game, x.n]));
-  res.json({ week, range: G.weekRange(), featured, next: G.nextAfter(featured), games: G.SOLO.concat(await readyKnow()), preview: G.PREVIEW, day,
+  res.json({ week, range: G.weekRange(), featured, next: G.nextAfter(featured), games: G.SOLO.concat(await readyKnow()), day,
     daily: P.DAILY.map(g => ({ ...g, today: t[g.key] ?? null, players: s[g.key] || 0 })),
     mine: Object.fromEntries(mine.map(m => [m.game, { best: m.best, plays: m.plays }])), board });
 });

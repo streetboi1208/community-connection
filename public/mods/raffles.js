@@ -5,9 +5,11 @@
   const RRULES = [['hour', '1 entry per volunteer hour', 'Logged hours in the entry period, including approved self-logged time'],
     ['event', '1 entry per event attended', 'Each opportunity or CNB event they check in to'],
     ['training', '1 entry per training completed', 'Product of the Month lessons and quizzes'],
-    ['flat', '1 entry per person', 'Everyone eligible gets one entry, no matter how much they did']];
+    ['flat', '1 entry per person', 'Everyone eligible gets one entry, no matter how much they did'],
+    ['games', 'Game Day entries', 'Daily Five, scratch cards, 7-day streaks and monthly bingo on the Play page']];
   const EARN = { hour: 'Every volunteer hour you log during the raffle is one entry.', event: 'Every opportunity or CNB event you check in to during the raffle is one entry.',
-    training: 'Every training you complete during the raffle is one entry.', flat: 'Everyone eligible gets one entry.' };
+    training: 'Every training you complete during the raffle is one entry.', flat: 'Everyone eligible gets one entry.',
+    games: 'Earn entries on the Play page: 1 for each Daily Five you finish, 1 to 3 from each scratch card, 2 for every 7 days in a row, and 3 for a monthly bingo.' };
   const st = { drawing: false, drawName: '', open: null };
   const at = d => new Date(d).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
   const day = (d, y) => new Date(d).toLocaleDateString('en-US', { month: 'short', day: 'numeric', ...(y ? { year: 'numeric' } : {}) });
