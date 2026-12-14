@@ -435,7 +435,7 @@
           <span class="xtags"><span class="xchip n">${I.check}You're signed up</span></span></div></a></section>` : ''}
       ${h.committeeMeeting ? `<section class="xsec"><div class="xsh"><h2>Next Committee Meeting</h2><a href="#/committee">All meetings</a></div>${meetingTicket(h.committeeMeeting, h.committeeMeeting.time_confirmed, '#/committee')}</section>` : ''}
       <div id="modHome"></div>
-      ${g ? `<section class="xsec"><div class="xsh"><h2>Game of the Week</h2><a href="#/play">All games</a></div>${gameStrip(g)}${dailyLine(g)}</section>` : ''}
+      ${g ? `<section class="xsec"><div class="xsh"><h2>Just for Fun</h2><a href="#/play">All games</a></div>${dailyLine(g)}</section>` : ''}
       <section class="xsec"><div class="xsh"><h2>Explore</h2><a href="#/more">See everything</a></div>
         <div class="xgrid4">${EXPLORE.map(([v, l, icn]) => `<a href="${v === 'gallery' ? '#/gallery' : live(v) || '/preview?view=' + v}">${I[icn]}<span>${l}</span></a>`).join('')}</div>
         ${exploreNote()}</section>`;
@@ -500,7 +500,7 @@
     if (!g.daily || !g.daily.length) return '';
     const doneN = g.daily.filter(d => d.today != null).length;
     const next = g.daily.find(d => d.today == null);
-    return `<a class="mrow xdaily" href="${next ? '#/play/' + next.key : '#/play'}">${gameArt(next ? next.key : g.daily[0].key)}<span class="grow"><b>Today's puzzles</b><small>${doneN === g.daily.length ? 'All done for today. New puzzles tomorrow.' : `${doneN} of ${g.daily.length} done${next ? `. Up next: ${esc(next.title)}` : ''}`}</small></span>${I.right}</a>`;
+    return `<a class="mrow xdaily" href="${next ? '#/play/' + next.key : '#/play'}">${gameArt(next ? next.key : g.daily[0].key)}<span class="grow"><b>Need a break? Today's puzzles</b><small>${doneN === g.daily.length ? 'All done for today. New puzzles tomorrow.' : `${doneN} of ${g.daily.length} done${next ? `. Up next: ${esc(next.title)}` : ''}`}</small></span>${I.right}</a>`;
   }
   function exploreNote() {
     const pv = EXPLORE.filter(([v]) => v !== 'gallery' && !live(v)).map(x => x[1]);
@@ -509,13 +509,6 @@
     return `<p class="xnote">${list} ${pv.length === 1 ? 'opens' : 'open'} the preview: sample data, nothing is saved.</p>`;
   }
   const EXPLORE = [['events', 'Events', 'ticket'], ['training', 'Training', 'book'], ['rewards', 'Rewards', 'gift'], ['gallery', 'Photos', 'camera']];
-  function gameStrip(g) {
-    const f = g.games.find(x => x.key === g.featured); if (!f) return '';
-    const best = g.mine[f.key];
-    return `<div class="xgame">${gameArt(f.key)}<div><b>${esc(f.title)}</b><small>${best ? `Your best this week: ${best.best}` : `About ${f.minutes} min`}</small>
-      <a class="btn red sm" href="#/play/${f.key}">${I.play}${best ? 'Play again' : 'Play now'}</a></div></div>`;
-  }
-
   // ================= games =================
   const GART = { quiz: '?', scramble: '<span>A</span><span>B</span><span>C</span>', match: '<i></i><i></i>',
     sunrush: '<b class="gsun"></b>', stack: '<i></i><i></i><i></i>', scam: '<span class="gx">✕</span><span class="gok">✓</span>', wordhunt: '<span>W</span><span class="hl">O</span><span>R</span><span>D</span>',
@@ -533,18 +526,27 @@
       <div class="xfr"><a class="btn red" href="#/play/${f.key}">${I.play}${best ? 'Play again' : 'Play now'}</a>
       ${best ? `<div class="xbest"><b>${best.best}</b>your best</div>` : `<div class="xbest"><b>${f.minutes} min</b>to play</div>`}${rank ? `<div class="xbest"><b>${ord(rank)}</b>this week</div>` : ''}</div></div></article>`;
   }
+  // Play (Eddie, Dec 14 2026): two clearly labeled zones. Bank and CNB games first (the ones we promote, and the
+  // ones that earn Game Day Drawing entries), then games just for fun, to unwind during the day.
   async function vPlay() {
     const g = await get('/games');
     const dn = g.daily.filter(d => d.today != null).length;
-    main.innerHTML = band(`<h1>Play</h1><p>New puzzles every morning and a new featured game every Monday. Scores are just for bragging rights.</p>`)
-      + '<div id="modPlay"></div>'
-      + `<section class="xsec"><div class="xsh"><h2>Today's Puzzles</h2><span class="muted">${dn} of ${g.daily.length} done</span></div>
+    const bank = g.games.filter(x => x.bank), fun = g.games.filter(x => !x.bank);
+    const f = g.games.find(x => x.key === g.featured);
+    const row = x => `<a href="#/play/${x.key}">${gameArt(x.key)}<span class="xtx"><b>${esc(x.title)}${x.key === g.featured ? ' <span class="xchip ro" style="margin-left:4px">This week</span>' : ''}</b><small>${esc(x.blurb)}</small>${g.mine[x.key] ? `<small>Your best this week: ${g.mine[x.key].best}</small>` : ''}</span>${chev()}</a>`;
+    const week = () => `<section class="xsec"><div class="xsh"><h2>Game of the Week</h2></div>${featuredCard(g)}</section>`
+      + (g.board.length ? `<section class="xsec"><div class="xsh"><h2>This Week's Top ${g.board.length === 1 ? 'Score' : g.board.length}</h2></div><div class="xlist xboard"><ol>${g.board.map((b, i) => `<li ${b.me ? 'class="me"' : ''}><span class="xrk">${i + 1}</span>${b.me ? 'You' : esc(b.name)}<span class="xsc">${b.score}</span></li>`).join('')}</ol></div></section>` : '');
+    main.innerHTML = band(`<h1>Play</h1><p>Bank and CNB games come first: learn something new and earn Game Day Drawing entries. Below them are games just for fun, for a quick break.</p>`)
+      + `<div class="xzone xbank"><div class="xzh"><span class="xztag">Bank and CNB</span><h2>Learn and Earn</h2><p>Know our bank, our products and our community. These earn Game Day Drawing entries.</p></div>
+        <div id="modPlay"></div>
+        ${bank.length ? `<section class="xsec"><div class="xsh"><h2>Bank Games</h2></div><div class="xlist">${bank.map(row).join('')}</div></section>` : ''}
+        ${f && f.bank ? week() : ''}</div>`
+      + `<div class="xzone xfun"><div class="xzh"><span class="xztag">Just for Fun</span><h2>Take a Break</h2><p><b>You don't need to know a thing about banking here, and that's the point.</b> They're here so you can decompress, reset your brain between tasks, or give it a little workout. Bored? You've come to the right place. No quiz, no pressure, just play.</p></div>
+        <section class="xsec"><div class="xsh"><h2>Today's Puzzles</h2><span class="muted">${dn} of ${g.daily.length} done</span></div>
         <div class="xdgrid">${g.daily.map(d => `<a href="#/play/${d.key}" class="${d.today != null ? 'done' : ''}">${gameArt(d.key)}<span class="xtx"><b>${esc(d.title)}</b><small>${d.today != null ? `${I.check}Done: ${d.today} points` : `About ${d.minutes} min`}</small>${d.players ? `<small>${d.players} teammate${d.players > 1 ? 's' : ''} played today</small>` : ''}</span></a>`).join('')}</div>
-        <p class="xnote">A new puzzle each day you play, picked just for you: no repeats until you've seen them all. Your first finish each day counts.</p></section>`
-      + `<section class="xsec"><div class="xsh"><h2>Game of the Week</h2></div>${featuredCard(g)}</section>`
-      + (g.board.length ? `<section class="xsec"><div class="xsh"><h2>This Week's Top ${g.board.length === 1 ? 'Score' : g.board.length}</h2></div><div class="xlist xboard"><ol>${g.board.map((b, i) => `<li ${b.me ? 'class="me"' : ''}><span class="xrk">${i + 1}</span>${b.me ? 'You' : esc(b.name)}<span class="xsc">${b.score}</span></li>`).join('')}</ol></div></section>` : '')
-      + `<section class="xsec"><div class="xsh"><h2>Game Library</h2></div><div class="xlist">${g.games.map(x => `<a href="#/play/${x.key}">${gameArt(x.key)}<span class="xtx"><b>${esc(x.title)}${x.key === g.featured ? ' <span class="xchip ro" style="margin-left:4px">This week</span>' : ''}</b><small>${esc(x.blurb)}</small>${g.mine[x.key] ? `<small>Your best this week: ${g.mine[x.key].best}</small>` : ''}</span>${chev()}</a>`).join('')}</div></section>`
-      ;
+        <p class="xnote">A new puzzle each day you play, picked just for you: no repeats until you've seen them all.</p></section>
+        ${f && !f.bank ? week() : ''}
+        <section class="xsec"><div class="xsh"><h2>Quick Games</h2></div><div class="xlist">${fun.map(row).join('')}</div></section></div>`;
     modPlay();
   }
   async function vGame(key) {

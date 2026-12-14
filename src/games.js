@@ -4,22 +4,23 @@
 const { today } = require('./util');
 
 // Playable in the app. Order sets the rotation.
+// bank: true = a Bank and CNB game (Eddie, Dec 14 2026): shown first on Play, and the ones we promote. The rest are just for fun.
 const SOLO = [
   { key: 'sunrush', title: 'Sun Rush', blurb: 'Catch the falling suns and dodge the storm clouds. 30 seconds, go!', minutes: 1, max: 100 },
-  { key: 'scam', title: 'Scam or Safe?', blurb: 'Swipe left on scams, right on safe moves. How sharp is your fraud radar?', minutes: 2, max: 100 },
+  { key: 'scam', title: 'Scam or Safe?', blurb: 'Swipe left on scams, right on safe moves. How sharp is your fraud radar?', minutes: 2, max: 100, bank: true },
   { key: 'stack', title: 'Sky High', blurb: 'Drop each block right on top. Miss the edge and the tower shrinks.', minutes: 2, max: 100 },
   { key: 'wordhunt', title: 'Word Hunt', blurb: 'Find six hidden words. New theme every time you play.', minutes: 3, max: 100 },
-  { key: 'quiz', title: 'Community Quiz', blurb: 'Five quick questions on money smarts and giving back.', minutes: 2, max: 100 },
+  { key: 'quiz', title: 'Community Quiz', blurb: 'Five quick questions on money smarts and giving back.', minutes: 2, max: 100, bank: true },
   { key: 'match', title: 'Photo Match', blurb: 'Flip cards to find eight matching pairs of photos from CNB events, in as few moves as you can.', minutes: 3, max: 100 },
   { key: 'scramble', title: 'Word Scramble', blurb: 'Unscramble five words from banking and volunteering.', minutes: 2, max: 100 }
 ];
 // Knowledge games written from The 601. They only show on Play once the Content library has approved
 // content for them (until then there is nothing to play).
 const KNOW = [
-  { key: 'branches', title: 'Name That Branch', blurb: 'Match addresses, opening years and clues to the right CNB branch.', minutes: 2, max: 100, kind: 'match_set', game: 'branch' },
-  { key: 'whocall', title: 'Who to Call', blurb: 'A customer needs help. Pick the right number or team.', minutes: 2, max: 100, kind: 'scenario' },
-  { key: 'timeline', title: 'Timeline', blurb: 'Tap CNB moments in order, from earliest to latest.', minutes: 2, max: 100, kind: 'timeline' },
-  { key: 'products', title: 'Product Match', blurb: 'Match each CNB product to what it does or who it helps.', minutes: 2, max: 100, kind: 'match_set', game: 'product' }
+  { key: 'branches', title: 'Name That Branch', blurb: 'Match addresses, opening years and clues to the right CNB branch.', minutes: 2, max: 100, kind: 'match_set', game: 'branch', bank: true },
+  { key: 'whocall', title: 'Who to Call', blurb: 'A customer needs help. Pick the right number or team.', minutes: 2, max: 100, kind: 'scenario', bank: true },
+  { key: 'timeline', title: 'Timeline', blurb: 'Tap CNB moments in order, from earliest to latest.', minutes: 2, max: 100, kind: 'timeline', bank: true },
+  { key: 'products', title: 'Product Match', blurb: 'Match each CNB product to what it does or who it helps.', minutes: 2, max: 100, kind: 'match_set', game: 'product', bank: true }
 ];
 
 // ISO 8601 week of a YYYY-MM-DD date, like "2026-W50".
@@ -47,4 +48,5 @@ function featuredFor(week, pinned) {
 }
 const nextAfter = key => SOLO[(SOLO.findIndex(g => g.key === key) + 1) % SOLO.length].key;
 
-module.exports = { SOLO, KNOW, isoWeek, weekRange, featuredFor, nextAfter };
+const BANK = SOLO.concat(KNOW).filter(g => g.bank).map(g => g.key).concat('live');
+module.exports = { SOLO, KNOW, BANK, isoWeek, weekRange, featuredFor, nextAfter };

@@ -46,7 +46,7 @@
     const d5 = !g.daily5.ready ? `<div class="gdt off"><div class="gdart d5"><span>5</span></div><span class="xtx"><b>Daily Five</b><small>Questions are on the way</small></span></div>`
       : `<a href="#/daily5" class="${g.daily5.done ? 'done' : ''}"><div class="gdart d5"><span>5</span></div><span class="xtx"><b>Daily Five</b><small>${g.daily5.done ? `${I.check}Done: ${g.daily5.score}%` : 'Five quick questions'}</small></span></a>`;
     const sc = g.scratch;
-    const scT = sc.prize != null ? `${I.check}Won ${plural(sc.prize, 'entry', 'entries')}` : sc.unlocked ? 'Ready to scratch' : `Unlocks after Daily Five + ${sc.need} puzzles (${Math.min(sc.puzzles, sc.need)} of ${sc.need})`;
+    const scT = sc.prize != null ? `${I.check}Won ${plural(sc.prize, 'entry', 'entries')}` : sc.unlocked ? 'Ready to scratch' : 'Unlocks after Daily Five + 1 more bank game';
     const live = g.live.open ? 'A game is on now. Join in' : 'Join with the code on the screen';
     const dr = g.drawing;
     return `<section class="xsec" id="gameday"><div class="xsh"><h2>Game Day</h2><span class="muted">${g.streak.streak ? `${plural(g.streak.streak, 'day')} in a row` : 'Play today to start a streak'}</span></div>
@@ -100,7 +100,7 @@
     if (!s.unlocked && s.prize == null) {
       main.innerHTML = head + `<div class="panel" style="gap:10px"><p style="margin:0">Your card unlocks when you finish today's games:</p>
         <div class="row">${s.daily5 ? I.check : '○'} <span class="grow">Today's Daily Five</span>${s.daily5 ? '' : '<a class="btn sm red" href="#/daily5">Play</a>'}</div>
-        <div class="row">${s.puzzles >= s.need ? I.check : '○'} <span class="grow">${s.need} of today's puzzles (${Math.min(s.puzzles, s.need)} done)</span>${s.puzzles >= s.need ? '' : '<a class="btn sm red" href="#/play">Pick one</a>'}</div></div>`;
+        <div class="row">${s.puzzles >= s.need ? I.check : '○'} <span class="grow">One more bank game, like Scam or Safe? or the Community Quiz</span>${s.puzzles >= s.need ? '' : '<a class="btn sm red" href="#/play">Pick one</a>'}</div></div>`;
       return;
     }
     const won = n => `<div><b>+${n}</b>Game Day Drawing ${n === 1 ? 'entry' : 'entries'}</div>`;
@@ -140,8 +140,21 @@
       <p class="xnote">Your card is new each month and is yours alone. Squares count what you did this month in the app.</p>`;
   }
 
+  // Home: the bank game is the one we promote (Eddie, Dec 14 2026). Fun games get one small line further down.
+  async function home() {
+    const { get, I } = C();
+    const g = await get('/gameday');
+    const d5 = g.daily5;
+    const sub = !d5.ready ? 'Questions are on the way' : d5.done ? `Done today: ${d5.score}%. ${g.scratch.prize != null ? 'Come back tomorrow.' : g.scratch.unlocked ? 'Your scratch card is ready.' : 'Play one more bank game to unlock your scratch card.'}` : 'Five quick questions about CNB, products and giving back. Earn a drawing entry.';
+    const href = !d5.ready ? '#/play' : d5.done ? (g.scratch.unlocked && g.scratch.prize == null ? '#/scratch' : '#/play') : '#/daily5';
+    return `<section class="xsec"><div class="xsh"><h2>Today's Bank Game</h2><a href="#/play">All games</a></div>
+      <a class="mrow xdaily" href="${href}"><span class="gdart d5" style="width:48px;height:48px;border-radius:12px;font-size:1.4rem;flex:none"><span>5</span></span><span class="grow"><b>Daily Five${g.streak.streak ? ` · ${plural(g.streak.streak, 'day')} in a row` : ''}</b><small>${sub}</small></span>${I.right}</a>
+      ${g.live.open ? `<a class="mrow" href="#/live"><span class="gdart lv on" style="width:48px;height:48px;border-radius:12px;flex:none"><span style="font-size:.6rem;padding:3px 5px">LIVE</span></span><span class="grow"><b>A live game is on now</b><small>Join with the code on the screen</small></span>${I.right}</a>` : ''}</section>`;
+  }
+
   window.CC_MODS.push({
     name: 'gameday',
+    home,
     routes: [[/^#\/daily5$/, vDaily5], [/^#\/scratch$/, vScratch], [/^#\/bingo$/, vBingo]],
     play
   });

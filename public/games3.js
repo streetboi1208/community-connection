@@ -43,6 +43,7 @@
         return `<div class="sw-row" role="row" aria-label="${g ? `Guess ${i + 1}: ${g}, ${res.map((r, k) => g[k] + ' ' + ({ hit: 'right spot', near: 'in the word', miss: 'not in the word' })[r]).join(', ')}` : live ? 'Current guess' : 'Empty row'}">${letters.split('').map((c, k) => `<span class="sw-t ${res ? 'sw-' + res[k] : c.trim() ? 'sw-typed' : ''}" style="${res ? `animation-delay:${k * 90}ms` : ''}">${esc(c.trim())}</span>`).join('')}</div>`;
       }).join('');
       root.innerHTML = `<div class="pz-msg" role="status" aria-live="polite"></div>
+        ${p.theme ? `<div class="sw-hint"><b>Today's theme:</b> ${esc(p.theme)}</div>` : ''}
         ${p.clue ? `<div class="sw-hint">${st.hint ? `<b>Hint:</b> ${esc(p.clue)}` : '<button class="btn sm ghost" id="swHint">Show a hint (costs 10 points)</button>'}</div>` : ''}
         <div class="sw-grid" role="grid" aria-label="Sunword guesses">${rows}</div>
         <div class="sw-kb" aria-label="Keyboard">${KB.map(r => `<div>${r.split('').map(c => c === '>' ? '<button class="sw-k wide" data-k="Enter">Enter</button>' : c === '<' ? '<button class="sw-k wide" data-k="Backspace" aria-label="Delete">⌫</button>' : `<button class="sw-k ${known[c] ? 'sw-' + known[c] : ''}" data-k="${c}">${c}</button>`).join('')}</div>`).join('')}</div>
