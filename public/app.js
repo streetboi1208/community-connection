@@ -503,6 +503,10 @@
         <a class="xtk" href="#/opp/${nx.id}">${stub(nx.date)}<div class="xbd"><span class="xorg">${esc(nx.nonprofit || 'Community National Bank')}</span><h3>${esc(nx.title)}</h3>
           <span class="xmeta">${I.clock}${fmtT(nx.start_time)}${nx.end_time ? ' to ' + fmtT(nx.end_time) : ''}</span><span class="xmeta">${I.pin}${esc(nx.location)}</span>
           <span class="xtags"><span class="xchip n">${I.check}You're signed up</span></span></div></a></section>` : ''}
+      ${!nx && h.open ? `<section class="xsec"><div class="xsh"><h2>Coming Up</h2><a href="#/volunteer">All opportunities</a></div>
+        <a class="xtk" href="#/opp/${h.open.id}">${stub(h.open.date)}<div class="xbd"><span class="xorg">${esc(h.open.nonprofit || 'Community National Bank')}</span><h3>${esc(h.open.title)}</h3>
+          ${h.open.start_time ? `<span class="xmeta">${I.clock}${fmtT(h.open.start_time)}${h.open.end_time ? ' to ' + fmtT(h.open.end_time) : ''}</span>` : ''}${h.open.location ? `<span class="xmeta">${I.pin}${esc(h.open.location)}</span>` : ''}
+          <span class="xtags"><span class="xchip">${h.open.left != null ? `${h.open.left} spot${h.open.left === 1 ? '' : 's'} left` : 'Spots open'}</span></span></div></a></section>` : ''}
       ${h.committeeMeeting ? `<section class="xsec"><div class="xsh"><h2>Next Committee Meeting</h2><a href="#/committee">All meetings</a></div>${meetingTicket(h.committeeMeeting, h.committeeMeeting.time_confirmed, '#/committee')}</section>` : ''}
       <div id="modHome"></div>
       ${g ? `<section class="xsec"><div class="xsh"><h2>Just for Fun</h2><a href="#/play">All games</a></div>${dailyLine(g)}</section>` : ''}`;

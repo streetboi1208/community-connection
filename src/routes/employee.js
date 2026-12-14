@@ -413,12 +413,21 @@ r.get('/home', async (req, res) => {
     markets: exec ? byMarket.map(x => ({ name: x.name, hours: x.min / 60, impact: Math.round((x.comm / 60) * rate), people: x.people })) : null,
     boards: (await one(`SELECT count(*)::int AS n FROM board_seats WHERE employee_id=$1 AND status='approved' AND is_current`, [req.user.id])).n,
     next, pendingHours: pending.n,
+    // No shift yet: the next opportunity in their market that still has room, so Home always has something coming up.
+    open: next ? null : await nextOpenOpp(req.user),
     // Culture Committee members see their next standing meeting on Home (null for everyone else).
     committeeMeeting: await require('./committee').nextFor(req.user)
   });
 });
 
 // ---------- opportunities ----------
+async function nextOpenOpp(user) {
+  const rows = await oppRows(`o.status='published' AND o.market_id=$1 AND EXISTS (SELECT 1 FROM shifts s WHERE s.opp_id=o.id AND s.date >= $2::date)`, [user.market_id], user.id);
+  const o = rows.filter(x => !x.mine && !(x.cap > 0 && x.filled >= x.cap))
+    .sort((a, b) => String(a.next_date).localeCompare(String(b.next_date)) || String(a.next_start || '').localeCompare(String(b.next_start || '')))[0];
+  return o ? { id: o.id, title: o.title, location: o.location, nonprofit: o.nonprofit, date: o.next_date, start_time: o.next_start, end_time: o.next_end,
+    left: o.cap > 0 ? o.cap - o.filled : null } : null;
+}
 async function oppRows(where, params, userId) {
   return many(
     `SELECT o.id, o.otype, o.title, o.location, o.address, o.description, o.collect_shirts, o.max_guests, o.cra, o.cra_lmi, o.cra_finance, o.market_id, m.name AS market,
