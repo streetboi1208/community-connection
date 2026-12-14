@@ -530,6 +530,9 @@ async function commitHistory(c, p, { actorId, fileName, createEvents }) {
   }
   const fresh = p.recs.filter(r => r.status === 'new');
   for (const r of fresh) if (!r.emp_id && !r.guest) r.emp_id = formerIds[r.former_key];
+  // Nonprofit names an admin merged (e.g. "Senior Life" into "Senior Life Midland") save under the kept name.
+  const canon = require('./nonprofit-names').canonicalizer(c);
+  for (const r of fresh) if (r.org) r.org = await canon(r.org);
   // Past events: one per event name and date, so the history shows up as real events.
   const ev = {};
   if (createEvents) {

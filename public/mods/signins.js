@@ -9,7 +9,7 @@
     const d = await get('/admin/signins');
     const c = d.counts, s = d.starter, M = d.canManage;
     const stat = (n, label) => `<div class="stat"><b>${n}</b><small>${label}</small></div>`;
-    main.innerHTML = `<a class="back" href="#/admin">${I.left}Your Tools</a><h1>Sign-Ins</h1>
+    main.innerHTML = `<a class="back" href="#/admin">${I.left}Admin Desk</a><h1>Sign-Ins</h1>
       <p class="muted">Everyone's username is their work email without @cnbtx.com (emontoya@cnbtx.com signs in as <b>emontoya</b>). Change one on the person's page.</p>
       <div class="panel"><h2>Where Things Stand</h2><div class="stats" style="display:flex;flex-wrap:wrap;gap:18px">
         ${stat(c.active, 'active employees')}${stat(c.activated, 'signed in and chose a password')}${stat(c.waiting, 'have a temporary password, not signed in yet')}${stat(c.noSignin, 'no sign-in yet')}</div>
@@ -36,6 +36,10 @@
 
       <div class="panel"><h2>Haven't Signed in Yet (${d.waiting.length})</h2>
         ${C().tbl(['Name', 'Username', 'Market', 'Password', 'Good until'], d.waiting.map(w => `<tr><td><a href="#/admin/person/${w.id}">${esc(w.name)}</a></td><td>${esc(w.username || '')}</td><td>${esc(w.market)}</td><td>${w.kind === 'starter' ? 'Starter' : 'Personal temporary'}</td><td>${w.kind === 'starter' ? (w.expired ? '<span class="pill">Expired</span>' : day(w.until)) : 'Until they sign in'}</td></tr>`))}</div>
+
+      ${d.renamed.length ? `<div class="panel"><h2>Usernames Switched to the Email Name (${d.renamed.length})</h2>
+        <p class="muted" style="margin:0">Their old username still signs them in, so nobody is locked out. ${d.renamed.filter(x => x.in_use).length ? `Let the ${d.renamed.filter(x => x.in_use).length} marked "Already uses the app" know their new username.` : ''}</p>
+        ${C().tbl(['Name', 'Old username (still works)', 'New username', ''], d.renamed.map(x => `<tr><td><a href="#/admin/person/${x.id}">${esc(x.name)}</a></td><td>${esc(x.from)}</td><td><b>${esc(x.to)}</b></td><td>${x.in_use ? '<span class="pill warn">Already uses the app</span>' : ''}</td></tr>`))}</div>` : ''}
 
       <div class="panel"><h2>Signed in With the Starter Password</h2>
         <p class="muted" style="margin:0">If someone says they never signed in but they're on this list, reset their password on their page and tell an Administrator. The network address helps IT look into it.</p>

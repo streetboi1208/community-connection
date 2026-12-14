@@ -157,7 +157,7 @@
     adData = await get('/admin/tickets' + (st.past ? '?past=1' : ''));
     const today = adData.today;
     const dayOpts = (cur, list, lbl) => list.map(n => `<option value="${n}" ${cur === n ? 'selected' : ''}>${lbl(n)}</option>`).join('');
-    C().main.innerHTML = `<div id="tkA"><a class="back" href="#/admin">${I.left}Your Tools</a>
+    C().main.innerHTML = `<div id="tkA"><a class="back" href="#/admin">${I.left}Admin Desk</a>
       <div style="display:flex;flex-wrap:wrap;gap:12px;align-items:center"><h1 style="flex:1">Tickets</h1><a class="btn red" href="#/admin/tickets/new">${I.plus.replace('<svg', '<svg width="18" height="18"')}New ticketed event</a></div>
       <p class="muted" style="margin:-8px 0 0">Each event builds its own release schedule from its start date and the days you give each group. Release early anytime if seats aren't moving.</p>
       ${st.past ? '' : `<details class="panel" style="gap:8px"><summary><b>Release rules by market</b> <small class="muted">${esc(adData.rules.map(x => x.market + ': ' + (x.mode === 'all' ? 'everyone at once' : 'tiers')).join(' · '))}</small></summary>

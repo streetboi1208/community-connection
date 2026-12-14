@@ -44,7 +44,7 @@
     const R = L && L.raffle;
     const done = R && R.winners.length >= R.prizes;
     const rl = k => (RRULES.find(x => x[0] === k) || RRULES[0])[1];
-    C().main.innerHTML = `<div id="rfA"><a class="back" href="#/admin">${I.left}Your Tools</a>`
+    C().main.innerHTML = `<div id="rfA"><a class="back" href="#/admin">${I.left}Admin Desk</a>`
       + (R ? `<div style="display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end"><div style="flex:1;min-width:0"><div class="eyebrow">Live drawing · ${esc(R.range)}</div><h1>${esc(R.title)}: ${esc(R.prize)}</h1></div><span class="pill">${R.winners.length} of ${R.prizes} prizes drawn</span><a class="btn red sm" href="#/admin/raffle/new">${I.plus.replace('<svg', '<svg width="16" height="16"')}New raffle</a></div>
       <div class="drum"><div class="sub">${st.drawing ? 'Drawing…' : R.winners.length ? 'Winner' : 'Ready to draw'}</div><div class="nm" aria-live="polite">${esc(st.drawName || '')}</div><div class="sub">${L.total} entries from ${L.entries.length} employees in the drum</div>
         <div style="margin-top:16px;display:flex;gap:10px;justify-content:center;flex-wrap:wrap"><button class="btn red" type="button" id="drawBtn" ${st.drawing || done || !L.total ? 'disabled' : ''}>${done ? 'All prizes drawn' : 'Draw winner ' + (R.winners.length + 1)}</button></div></div>

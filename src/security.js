@@ -1,6 +1,6 @@
 'use strict';
 // Security alerts: bursts of failed sign-ins, large or sensitive exports, and changes to who holds power.
-// Every alert is saved (Administrators see them under Your tools > Security), written to the server log
+// Every alert is saved (Administrators see them under Admin Desk > Security), written to the server log
 // with a "[SECURITY ALERT]" prefix (so a log drain or SIEM can pick them up), and, when ALERT_WEBHOOK_URL is
 // set, posted to that address (for example a Microsoft Teams or Slack incoming webhook watched by IT/ISO).
 const { q, one, audit } = require('./db');

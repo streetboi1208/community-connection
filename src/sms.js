@@ -267,7 +267,7 @@ async function recordOptOut(phone, source) {
   return emps.length;
 }
 // Someone replied STOP (Eddie, Dec 13 2026): STOP always works, and Administrators are told so they can follow up.
-// It lands in Security alerts (Your tools > Security) and as an app notification to Administrators.
+// It lands in Security alerts (Admin Desk > Security) and as an app notification to Administrators.
 async function tellAdminsStopped(ids, source) {
   try {
     const people = await many(`SELECT e.id, e.first_name, e.last_name, m.name AS market FROM employees e JOIN markets m ON m.id=e.market_id WHERE e.id = ANY($1::int[])`, [ids]);

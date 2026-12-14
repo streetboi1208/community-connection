@@ -6,6 +6,7 @@ const { Bad, str, int, bool, isoDate, hhmm, oneOf, today, parseCsv, toCsv } = re
 
 const { promoteWaitlist, SPOTS } = require('../waitlist');
 const pii = require('../pii');
+const canonicalOrg = name => require('../nonprofit-names').canonical(require('../db').pool, name);
 const security = require('../security');
 const U = require('../usernames');
 const r = express.Router();
@@ -70,7 +71,7 @@ async function saveOpp(req, id) {
   const status = oneOf(b.status || 'published', 'Status', ['draft', 'published', 'cancelled']);
   let nonprofitId = null;
   if (otype === 'community') {
-    const npName = str(b.nonprofit, 'Nonprofit', { max: 120 });
+    const npName = await canonicalOrg(str(b.nonprofit, 'Nonprofit', { max: 120 })); // a merged-away name lands on the kept record
     const np = await one('INSERT INTO nonprofits (name, market_id) VALUES ($1,$2) ON CONFLICT (name) DO UPDATE SET name=EXCLUDED.name RETURNING id', [npName, marketId]);
     nonprofitId = np.id;
   }
@@ -263,7 +264,7 @@ r.post('/hours', A.requirePerm('hours.approve'), async (req, res) => {
   const h = await one(
     `INSERT INTO hours (employee_id, opp_id, source, date, minutes, otype, org_name, details, status, decided_by, decided_at, created_by)
      VALUES ($1,$2,'admin',$3,$4,$5,$6,$7,'approved',$8,now(),$8) RETURNING id`,
-    [emp.id, oppId, date, minutes, otype, str(b.org_name, 'Organization', { max: 120, required: !oppId }), str(b.details, 'Details', { max: 1000, required: false }), req.user.id]);
+    [emp.id, oppId, date, minutes, otype, await canonicalOrg(str(b.org_name, 'Organization', { max: 120, required: !oppId })), str(b.details, 'Details', { max: 1000, required: false }), req.user.id]);
   await audit(req.user.id, 'hours.added', `hours:${h.id}`, { employee: emp.id, minutes });
   res.json({ ok: true, id: h.id });
 });
@@ -330,7 +331,7 @@ r.get('/people/:id', A.requirePerm('people.view', 'accounts.reset'), async (req,
 r.post('/people/:id/board-seats', A.requirePerm('hours.approve'), async (req, res) => {
   const e = await employeeInScope(req.user, int(req.params.id, 'id', { min: 1 }));
   const b = req.body || {};
-  const org = str(b.org_name, 'Organization', { max: 120 });
+  const org = await canonicalOrg(str(b.org_name, 'Organization', { max: 120 }));
   const title = str(b.title, 'Title', { max: 80 });
   const start = isoDate(b.start_date, 'Start date');
   const row = await one(`INSERT INTO board_seats (employee_id, org_name, title, is_current, start_date, description, cra_lmi, cra_finance, status, decided_by, decided_at, added_by)

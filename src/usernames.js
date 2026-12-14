@@ -25,7 +25,7 @@ const fromName = (first, last) => clean(`${first}.${last}`.replace(/\s+/g, '')) 
 const suggested = e => fromWorkEmail(e.work_email) || fromName(e.first_name, e.last_name) || `user${e.id}`;
 
 async function taken(name, exceptId) {
-  return !!(await one('SELECT 1 FROM employees WHERE lower(username)=$1 AND id <> $2', [name, exceptId || 0]));
+  return !!(await one('SELECT 1 FROM employees WHERE (lower(username)=$1 OR lower(old_username)=$1) AND id <> $2', [name, exceptId || 0]));
 }
 // base, then base2, base3 ... until one is free.
 async function unique(base, exceptId) {
