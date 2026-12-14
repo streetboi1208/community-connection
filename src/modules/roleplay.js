@@ -21,6 +21,7 @@ const { q, one, many, tx, audit } = require('../db');
 const { Bad, str, int, bool, today, toCsv } = require('../util');
 const H = require('../assistant');
 const P = require('../points');
+const RV = require('./reviews');
 
 const name = 'roleplay';
 const LIMITS = { say: 400, perDay: 8, maxTurns: 20, keepDays: 180 };
@@ -343,6 +344,7 @@ async function scenarioFor(req, id) {
   const s = await getScenario(id);
   if (!s) throw new Bad('That scenario was not found.', 404);
   if (canReview(req.user)) return s; // admins and Compliance can try drafts (practice mode, no points)
+  if (await RV.isReviewer('roleplay-dept', s.id, req.user.id) || await RV.isReviewer('roleplay-comp', s.id, req.user.id)) return s; // assigned reviewers can try it too
   const me = await meRow(req.user.id);
   if (s.status !== 'Published' || !inAud(s, me)) throw new Bad('That scenario was not found.', 404);
   return s;
@@ -369,7 +371,7 @@ r.post('/roleplay/:id/start', signedIn, async (req, res) => {
   if (n >= LIMITS.perDay) throw new Bad(`That's ${LIMITS.perDay} practice conversations today. Nice work! Try again tomorrow.`, 429);
   // Admins and Compliance may pick either path to check both; their runs are practice (no points).
   let path = pathFor(s, me);
-  if (canReview(req.user) && ['general', 'dept'].includes(req.body && req.body.path)) path = req.body.path;
+  if (['general', 'dept'].includes(req.body && req.body.path) && (canReview(req.user) || s.status !== 'Published')) path = req.body.path;
   const practice = s.status !== 'Published';
   const x = await one(`INSERT INTO roleplay_sessions (scenario_id, employee_id, path, practice) VALUES ($1,$2,$3,$4) RETURNING *`, [s.id, me.id, path, practice]);
   res.json(shapeSession(x, s));
@@ -423,10 +425,8 @@ r.post('/roleplay/sessions/:sid/finish', signedIn, async (req, res) => {
   const { x, s } = await mySession(req);
   if (x.status === 'graded') return res.json(shapeSession(x, s));
   const emp = x.turns.filter(t => t.who === 'emp');
-  if (!emp.length) {
-    await q(`UPDATE roleplay_sessions SET status='abandoned', finished_at=now() WHERE id=$1`, [x.id]);
-    throw new Bad('Say at least one thing to the customer before finishing.');
-  }
+  // Nothing said yet: the conversation stays open so they can keep going.
+  if (!emp.length) throw new Bad("You haven't said anything to the customer yet. Type or tap the mic, then send.");
   const steps = stepsFor(s, x.path);
   const transcript = [`CUSTOMER: ${s.persona.opening}`, ...x.turns.map(t => `${t.who === 'emp' ? 'EMPLOYEE' : 'CUSTOMER'}: ${t.text}`)].join('\n');
   const list = 'APPROVED STEPS\n' + steps.map((st, i) => `[S${i + 1}] ${st.t}`).join('\n') + '\n\nNEVER-DO ITEMS\n' + (s.never.length ? s.never.map((nv, i) => `[N${i + 1}] ${nv.t}`).join('\n') : '(none)');
@@ -509,7 +509,7 @@ r.get('/admin/roleplay/sessions/:sid', review, async (req, res) => {
 r.get('/admin/roleplay/:id', review, async (req, res) => {
   const s = await getScenario(int(req.params.id, 'id', { min: 1 }));
   if (!s) throw new Bad('Not found.', 404);
-  res.json({ scenario: adminShape(s) });
+  res.json({ scenario: { ...adminShape(s), reviews: { dept: await RV.history('roleplay-dept', s.id), comp: await RV.history('roleplay-comp', s.id) } } });
 });
 
 function readBody(b) {
@@ -548,6 +548,8 @@ r.put('/admin/roleplay/:id', manage, async (req, res) => {
     ${changed ? ", dv_name=NULL, dv_title=NULL, dv_at=NULL, dv_rec_by=NULL, cr=false, cr_by=NULL, cr_at=NULL, status='Draft', published_at=NULL" : ''} WHERE id=$1`,
   [id, v.title, v.dept_id, v.aud, JSON.stringify(v.persona), JSON.stringify(v.general), JSON.stringify(v.dept), JSON.stringify(v.never), v.pts, v.pass, v.raffle, v.max_turns]);
   await audit(req.user.id, 'roleplay.edit', 'roleplay', { id, changed, wasPublished: before.status === 'Published' });
+  // The people who signed off are asked to look again.
+  if (changed) { await RV.outdate('roleplay-dept', id, req.user.id); await RV.outdate('roleplay-comp', id, req.user.id); }
   res.json({ ok: true, reset: changed && !!(before.dv_at || before.cr || before.status === 'Published') });
 });
 r.delete('/admin/roleplay/:id', manage, async (req, res) => {
@@ -558,21 +560,30 @@ r.delete('/admin/roleplay/:id', manage, async (req, res) => {
   await audit(req.user.id, 'roleplay.delete', 'roleplay', { id });
   res.json({ ok: true });
 });
-// The department's sign-off, recorded by an admin: who in the department checked the steps.
+// The department's sign-off: an admin picks the person (from the employee list) and they approve in their own account.
 r.post('/admin/roleplay/:id/validate', manage, async (req, res) => {
   const id = int(req.params.id, 'id', { min: 1 });
   const s = await getScenario(id);
   if (!s) throw new Bad('Not found.', 404);
-  if (!s.dept_id) throw new Bad('Pick the department that owns this scenario first.');
   if (req.body && req.body.clear) {
     await q(`UPDATE roleplay_scenarios SET dv_name=NULL, dv_title=NULL, dv_at=NULL, dv_rec_by=NULL, status='Draft', published_at=NULL WHERE id=$1`, [id]);
-  } else {
-    const nm = str(req.body && req.body.name, 'Name of the person who validated', { max: 80 });
-    const ti = str(req.body && req.body.title, 'Their title', { max: 80, required: false });
-    if (s.sample && (s.dept || []).some(st => /write the exact step here/i.test(st.t))) throw new Bad("Replace the placeholder step (\"write the exact step here\") with the department's real step first.");
-    await q('UPDATE roleplay_scenarios SET dv_name=$2, dv_title=$3, dv_at=now(), dv_rec_by=$4 WHERE id=$1', [id, nm, ti || null, req.user.id]);
+    await q(`UPDATE review_requests SET status='cancelled', decided_at=now() WHERE kind='roleplay-dept' AND item_id=$1 AND status='pending'`, [id]);
+    await audit(req.user.id, 'roleplay.validate.clear', 'roleplay', { id });
+    return res.json({ ok: true });
   }
-  await audit(req.user.id, 'roleplay.validate', 'roleplay', { id, clear: !!(req.body && req.body.clear) });
+  if (!s.dept_id) throw new Bad('Pick the department that owns this scenario first.');
+  const reviewer = int(req.body && req.body.reviewer_id, 'Reviewer', { min: 1 });
+  await RV.assign({ kind: 'roleplay-dept', itemId: id, reviewerId: reviewer, assignedBy: req.user.id });
+  await audit(req.user.id, 'roleplay.validate.assign', 'roleplay', { id, reviewer });
+  res.json({ ok: true });
+});
+// Ask a specific Compliance person to review (they can also mark it reviewed directly from the admin page).
+r.post('/admin/roleplay/:id/compliance-assign', manage, async (req, res) => {
+  const id = int(req.params.id, 'id', { min: 1 });
+  if (!(await getScenario(id))) throw new Bad('Not found.', 404);
+  const reviewer = int(req.body && req.body.reviewer_id, 'Reviewer', { min: 1 });
+  await RV.assign({ kind: 'roleplay-comp', itemId: id, reviewerId: reviewer, assignedBy: req.user.id });
+  await audit(req.user.id, 'roleplay.compliance.assign', 'roleplay', { id, reviewer });
   res.json({ ok: true });
 });
 // Compliance review: Compliance only (UDAAP: no wrong guidance reaches employees).
@@ -581,6 +592,8 @@ r.post('/admin/roleplay/:id/compliance', signedIn, async (req, res) => {
   const id = int(req.params.id, 'id', { min: 1 });
   const ok = bool(req.body && req.body.ok);
   await q(`UPDATE roleplay_scenarios SET cr=$2, cr_by=$3, cr_at=${ok ? 'now()' : 'NULL'} ${ok ? '' : ", status='Draft', published_at=NULL"} WHERE id=$1`, [id, ok, ok ? req.user.id : null]);
+  // Close any Compliance review requests for this scenario: this person's counts as done, others are no longer needed.
+  if (ok) await q(`UPDATE review_requests SET status=CASE WHEN reviewer_id=$2 THEN 'approved' ELSE 'cancelled' END, decided_at=now() WHERE kind='roleplay-comp' AND item_id=$1 AND status='pending'`, [id, req.user.id]);
   await audit(req.user.id, 'roleplay.compliance', 'roleplay', { id, ok });
   res.json({ ok: true });
 });
@@ -608,5 +621,39 @@ async function monthSpend() {
   return (await one(`SELECT COALESCE(sum(cost_usd),0)::float AS usd FROM roleplay_sessions
     WHERE started_at >= (date_trunc('month', now() AT TIME ZONE 'America/Chicago') AT TIME ZONE 'America/Chicago')`)).usd;
 }
+
+// ---------- My Reviews (src/modules/reviews.js) ----------
+const PLACEHOLDER = /write the exact step here/i;
+async function reviewItem(id) {
+  const s = await getScenario(id);
+  return s && { title: s.title, sub: s.dept_name ? `Owner: ${s.dept_name}` : '', url: `/#/reviews`, adminUrl: `/#/admin/practice/${id}` };
+}
+async function reviewView(id) {
+  const s = await getScenario(id);
+  if (!s) throw new Bad('Not found.', 404);
+  return { type: 'roleplay', id: s.id, title: s.title, dept: s.dept_name, sample: s.sample, persona: s.persona, general: s.general, dept_steps: s.dept, never: s.never, pass: s.pass };
+}
+RV.register('roleplay-dept', {
+  label: 'Department validation: Practice Conversation steps',
+  help: "Check that the department steps match how your team really handles this, and that the routing steps send customers to the right place. Approve only if they're right as written.",
+  item: reviewItem, view: reviewView,
+  async onDecide({ id, decision, reviewer }) {
+    if (decision !== 'approved') return;
+    const s = await getScenario(id);
+    if ((s.dept || []).some(st => PLACEHOLDER.test(st.t))) throw new Bad("One department step is still a placeholder (\"write the exact step here\"). Choose Needs changes and write the real step in your note.");
+    await q('UPDATE roleplay_scenarios SET dv_name=$2, dv_title=$3, dv_at=now(), dv_rec_by=$4 WHERE id=$1', [id, reviewer.name, reviewer.title || null, reviewer.id]);
+  }
+});
+RV.register('roleplay-comp', {
+  label: 'Compliance review: Practice Conversation',
+  help: 'Check for UDAAP risk and that nothing in the customer, steps or coaching gives wrong guidance.',
+  whoMsg: 'Pick someone with the Compliance role.',
+  canReview: async who => ((await one('SELECT roles FROM employees WHERE id=$1', [who.id])).roles || []).includes('comp'),
+  item: reviewItem, view: reviewView,
+  async onDecide({ id, decision, reviewer }) {
+    if (decision !== 'approved') return;
+    await q('UPDATE roleplay_scenarios SET cr=true, cr_by=$2, cr_at=now() WHERE id=$1', [id, reviewer.id]);
+  }
+});
 
 module.exports = { name, migrate, router: r, perms, tick, monthSpend, score, blockers, cleanSteps, sampleScenario, personaRules, contentKey, _setClient, LIMITS };
