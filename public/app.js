@@ -208,6 +208,13 @@
     if (slot.isConnected) { slot.innerHTML = parts.join(''); MODS().forEach(m => m.wireHome && m.wireHome(slot)); }
   }
 
+  // Play page sections from modules (Game Day: Daily Five, streak, scratch card, bingo, live games), at the top of Play.
+  async function modPlay() {
+    const slot = $('#modPlay'); if (!slot) return;
+    const parts = await Promise.all(MODS().filter(m => m.play).map(m => m.play().catch(() => '')));
+    if (slot.isConnected) { slot.innerHTML = parts.join(''); MODS().forEach(m => m.wirePlay && m.wirePlay(slot)); }
+  }
+
   // ---------- router ----------
   const routes = [
     [/^#\/login$/, vLogin], [/^#\/password$/, vPassword], [/^#\/2step$/, vTwoStep],
@@ -530,15 +537,15 @@
     const g = await get('/games');
     const dn = g.daily.filter(d => d.today != null).length;
     main.innerHTML = band(`<h1>Play</h1><p>New puzzles every morning and a new featured game every Monday. Scores are just for bragging rights.</p>`)
+      + '<div id="modPlay"></div>'
       + `<section class="xsec"><div class="xsh"><h2>Today's Puzzles</h2><span class="muted">${dn} of ${g.daily.length} done</span></div>
         <div class="xdgrid">${g.daily.map(d => `<a href="#/play/${d.key}" class="${d.today != null ? 'done' : ''}">${gameArt(d.key)}<span class="xtx"><b>${esc(d.title)}</b><small>${d.today != null ? `${I.check}Done: ${d.today} points` : `About ${d.minutes} min`}</small>${d.players ? `<small>${d.players} teammate${d.players > 1 ? 's' : ''} played today</small>` : ''}</span></a>`).join('')}</div>
         <p class="xnote">A new puzzle each day you play, picked just for you: no repeats until you've seen them all. Your first finish each day counts.</p></section>`
       + `<section class="xsec"><div class="xsh"><h2>Game of the Week</h2></div>${featuredCard(g)}</section>`
       + (g.board.length ? `<section class="xsec"><div class="xsh"><h2>This Week's Top ${g.board.length === 1 ? 'Score' : g.board.length}</h2></div><div class="xlist xboard"><ol>${g.board.map((b, i) => `<li ${b.me ? 'class="me"' : ''}><span class="xrk">${i + 1}</span>${b.me ? 'You' : esc(b.name)}<span class="xsc">${b.score}</span></li>`).join('')}</ol></div></section>` : '')
       + `<section class="xsec"><div class="xsh"><h2>Game Library</h2></div><div class="xlist">${g.games.map(x => `<a href="#/play/${x.key}">${gameArt(x.key)}<span class="xtx"><b>${esc(x.title)}${x.key === g.featured ? ' <span class="xchip ro" style="margin-left:4px">This week</span>' : ''}</b><small>${esc(x.blurb)}</small>${g.mine[x.key] ? `<small>Your best this week: ${g.mine[x.key].best}</small>` : ''}</span>${chev()}</a>`).join('')}</div></section>`
-      + (g.preview.length ? `<section class="xsec"><div class="xlist"><details><summary><span class="xtx"><b>${g.preview.length} more game${g.preview.length > 1 ? 's' : ''} on the way</b><small>${g.preview.map(x => esc(x.title)).join(', ')}</small></span><span class="xtag">Preview</span>${chev()}</summary>
-        ${g.preview.map(x => `<a href="/preview?view=${x.view}"><span class="xtx"><b>${esc(x.title)}</b><small>${esc(x.blurb)}</small></span>${chev()}</a>`).join('')}</details></div>
-        <p class="xnote">Preview games use sample data and don't save scores yet.</p></section>` : '');
+      ;
+    modPlay();
   }
   async function vGame(key) {
     const [g, ctx] = await Promise.all([get('/games'), get(`/games/${key}/today`).catch(() => ({}))]);

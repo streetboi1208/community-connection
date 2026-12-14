@@ -21,12 +21,6 @@ const KNOW = [
   { key: 'timeline', title: 'Timeline', blurb: 'Tap CNB moments in order, from earliest to latest.', minutes: 2, max: 100, kind: 'timeline' },
   { key: 'products', title: 'Product Match', blurb: 'Match each CNB product to what it does or who it helps.', minutes: 2, max: 100, kind: 'match_set', game: 'product' }
 ];
-// In the full preview (sample data) until they're wired to the live app.
-const PREVIEW = [
-  { key: 'daily', title: 'Daily Five and scratch card', blurb: 'Five new questions every morning, plus streaks.', view: 'games' },
-  { key: 'bingo', title: 'Monthly bingo', blurb: 'Squares fill in on their own as you volunteer, train and play.', view: 'games' },
-  { key: 'live', title: 'Live games at events', blurb: 'Trivia, closest guess and scavenger hunts on the big screen.', view: 'games' }
-];
 
 // ISO 8601 week of a YYYY-MM-DD date, like "2026-W50".
 function isoWeek(iso = today()) {
@@ -53,4 +47,4 @@ function featuredFor(week, pinned) {
 }
 const nextAfter = key => SOLO[(SOLO.findIndex(g => g.key === key) + 1) % SOLO.length].key;
 
-module.exports = { SOLO, KNOW, PREVIEW, isoWeek, weekRange, featuredFor, nextAfter };
+module.exports = { SOLO, KNOW, isoWeek, weekRange, featuredFor, nextAfter };

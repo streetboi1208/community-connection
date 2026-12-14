@@ -19,7 +19,8 @@ const RULES = {
   hour: ['1 entry per volunteer hour', 'Logged hours in the entry period, including approved self-logged time'],
   event: ['1 entry per event attended', 'Each opportunity or CNB event they check in to'],
   training: ['1 entry per training completed', 'Product of the Month lessons and quizzes'],
-  flat: ['1 entry per person', 'Everyone eligible gets one entry, no matter how much they did']
+  flat: ['1 entry per person', 'Everyone eligible gets one entry, no matter how much they did'],
+  games: ['Game Day entries', 'Daily Five, scratch cards, 7-day streaks and monthly bingo on the Play page']
 };
 
 async function migrate(pool) {
@@ -42,6 +43,9 @@ async function migrate(pool) {
     created_at timestamptz NOT NULL DEFAULT now(),
     closed_by int REFERENCES employees(id),
     closed_at timestamptz)`);
+  // Game Day Drawing (Dec 14 2026): a raffle can draw from the Play page's Game Day entries.
+  await pool.query(`ALTER TABLE raffles DROP CONSTRAINT IF EXISTS raffles_rule_check`);
+  await pool.query(`ALTER TABLE raffles ADD CONSTRAINT raffles_rule_check CHECK (rule IN ('hour','event','training','flat','games'))`);
   await pool.query(`CREATE UNIQUE INDEX IF NOT EXISTS raffles_one_live ON raffles((true)) WHERE status='live'`);
   // Winners are copied as they were at the drawing (name, department, market), so the record never changes later.
   await pool.query(`CREATE TABLE IF NOT EXISTS raffle_winners (
@@ -84,6 +88,12 @@ async function entries(r, { includeZero = false } = {}) {
     // The training module provides training_raffle_entries (employee_id, at, entries) once it's live.
     if ((await one(`SELECT to_regclass('training_raffle_entries') AS t`)).t) {
       (await many(`SELECT employee_id, sum(entries)::int AS n FROM training_raffle_entries WHERE (at AT TIME ZONE 'America/Chicago')::date BETWEEN $1 AND $2 GROUP BY employee_id`, [from, to]))
+        .forEach(x => { count[x.employee_id] = x.n; });
+    }
+  } else if (r.rule === 'games') {
+    // The gameday module keeps game_entries (Daily Five, scratch cards, streaks, bingo).
+    if ((await one(`SELECT to_regclass('game_entries') AS t`)).t) {
+      (await many(`SELECT employee_id, sum(entries)::int AS n FROM game_entries WHERE (at AT TIME ZONE 'America/Chicago')::date BETWEEN $1 AND $2 GROUP BY employee_id`, [from, to]))
         .forEach(x => { count[x.employee_id] = x.n; });
     }
   } else {
