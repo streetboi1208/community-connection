@@ -1023,10 +1023,15 @@
         pv('inbox', 'Notifications', '', 'bell'), ...(isCommittee() ? [['#/committee', 'Culture Committee Meetings', '', 'cal'], ['#/cc/report', 'My Committee Report Card', '', 'doc']] : []), pv('cc', 'Culture Committee Hub', '', 'people'), ...(S.me.officer ? [pv('swag', 'Marketing Swag', '', 'shirt')] : [])]);
     main.innerHTML = band(`<div class="xprof"><span class="avatar">${av}</span><div><b>${esc(S.me.first_name + ' ' + S.me.last_name)}</b><small>${esc(S.me.market)}${S.me.branch ? ', ' + esc(S.me.branch) : ''}</small></div></div>
         <a class="btn sm xghost" href="#/profile">Edit profile</a>`)
-      + (tiles ? `<div class="xduo">${tiles}</div>` : '') + inst + body
+      + (tiles ? `<div class="xduo">${tiles}</div>` : '') + '<div id="mSurveys"></div>' + inst + body
       + `<section class="xsec"><div class="xgrp">Account</div><div class="xlist"><a href="#/password">${ic('key')}<span class="xtx"><b>Change password</b></span>${chev()}</a>
         <button class="xred" id="mOut">${ic('out')}<span class="xtx"><b>Sign out</b></span></button></div></section>
       <p class="xnote">"Preview" items open the full preview: sample data, nothing is saved.</p>`;
+    // Open employee surveys (anonymous ones never record who answered).
+    fetch('/api/surveys/open', { credentials: 'same-origin' }).then(r => r.ok ? r.json() : []).then(list => {
+      const el = document.getElementById('mSurveys'); if (!el || !list.length) return;
+      el.innerHTML = `<section class="xsec"><div class="xgrp">Surveys</div><div class="xlist">${list.map(x => `<a href="/hub/s/${Number(x.id)}">${ic('check')}<span class="xtx"><b>${esc(x.title)}</b><small>${x.anonymous === false ? 'Survey' : 'Anonymous survey'}${x.closes_on ? ', open through ' + esc(fmtDate(x.closes_on)) : ''}</small></span>${chev()}</a>`).join('')}</div></section>`;
+    }).catch(() => {});
     $('#mOut').addEventListener('click', signOut);
   }
   // Dashboard and TV mode (public/dash.js). Administrators, Compliance, Market admins and executives.

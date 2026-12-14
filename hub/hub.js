@@ -25,7 +25,7 @@
     box: '<path d="M3 7l9-4 9 4-9 4zM3 7v10l9 4 9-4V7M12 11v10"/>', cal: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>', doc: '<path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 13h7M9 17h7"/>',
     img: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 17l-6-6-9 9"/>', chart: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>', check: '<path d="M4 12l5 5L20 6"/>',
     gear: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
-    list: '<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>', more: '<circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/>'
+    list: '<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>', survey: '<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V3h6v1M9 10l1.5 1.5L13 9M9 16l1.5 1.5L13 15M15 11h1M15 17h1"/>', more: '<circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/>'
   };
   const icon = k => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${IC[k] || ''}</svg>`;
 
@@ -131,14 +131,15 @@
     ['#/products', 'Product Library', 'box', () => can('products.view')], ['#/calendar', 'Marketing Calendar', 'cal', () => can('calendar.view')],
     ['#/plans', 'Plans and Reports', 'doc', () => can('plans.view') || can('calendar.export') || can('brainstorm.export') || can('dashboards.export')],
     ['#/assets', 'Asset Library', 'img', () => can('assets.view')], ['#/dash', 'Performance', 'chart', () => can('dashboards.view')],
+    ['#/surveys', 'Surveys', 'survey', () => canAny('surveys.view', 'results.view')],
     ['#/review', 'Compliance review', 'check', () => [...S.perms].some(p => p.endsWith('.approve'))], ['#/settings', 'Team settings', 'gear', () => canAny('settings.view', 'settings.manage')]
   ];
   function shell() {
     const hash = location.hash || '#/';
     const cur = h => h === '#/' ? hash === '#/' || hash === '' : hash.startsWith(h);
     const items = NAV.filter(n => n[3]());
-    $('#side').innerHTML = items.slice(0, 8).map(n => `<a href="${n[0]}" ${cur(n[0]) ? 'aria-current="page"' : ''}>${icon(n[2])}${n[1]}${n[0] === '#/review' && S.queue ? `<span class="n">${S.queue}</span>` : ''}</a>`).join('')
-      + (items.length > 8 ? `<div class="sec">Oversight</div>` + items.slice(8).map(n => `<a href="${n[0]}" ${cur(n[0]) ? 'aria-current="page"' : ''}>${icon(n[2])}${n[1]}${n[0] === '#/review' && S.queue ? `<span class="n">${S.queue}</span>` : ''}</a>`).join('') : '')
+    $('#side').innerHTML = items.slice(0, 9).map(n => `<a href="${n[0]}" ${cur(n[0]) ? 'aria-current="page"' : ''}>${icon(n[2])}${n[1]}${n[0] === '#/review' && S.queue ? `<span class="n">${S.queue}</span>` : ''}</a>`).join('')
+      + (items.length > 9 ? `<div class="sec">Oversight</div>` + items.slice(9).map(n => `<a href="${n[0]}" ${cur(n[0]) ? 'aria-current="page"' : ''}>${icon(n[2])}${n[1]}${n[0] === '#/review' && S.queue ? `<span class="n">${S.queue}</span>` : ''}</a>`).join('') : '')
       + `<div class="sec">Sample data</div><p class="small muted" style="padding:0 12px">Every chart uses sample numbers until real totals are imported. No customer data is stored here.</p>`;
     const approver = [...S.perms].some(p => p.endsWith('.approve'));
     const tabs = [['#/', 'Home', 'home'], ...(can('brainstorm.view') ? [['#/board', 'Board', 'board']] : approver ? [['#/review', 'Review', 'check']] : []), ...(can('calendar.view') ? [['#/calendar', 'Calendar', 'cal']] : []),
@@ -159,13 +160,15 @@
   async function route() {
     shell();
     const h = (location.hash || '#/').split('?')[0];
-    for (const [re, fn] of ROUTES) {
+    for (const [re, fn] of [...ROUTES, ...HUB.routes]) {
       const m = h.match(re);
       if (m) { main.innerHTML = '<p class="muted">Loading…</p>'; window.scrollTo(0, 0); try { await fn(...m.slice(1)); } catch (e) { main.innerHTML = `<div class="panel"><h2>Can't open this</h2><p class="err">${esc(e.message)}</p><a class="btn ghost" href="#/">Go to Home</a></div>`; } return; }
     }
     main.innerHTML = '<div class="panel"><h2>Not found</h2><a href="#/">Go to Home</a></div>';
   }
   window.addEventListener('hashchange', route);
+  // Other Team Hub screens (surveys.js) plug in here and reuse the same helpers.
+  const HUB = window.HUB = { routes: [], api, get, esc, modal, ask, toast, fail, can, canAny, icon, $, $$, main, S, day, when, pill, shell, route };
 
   async function boot() {
     try {

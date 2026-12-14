@@ -9,7 +9,8 @@ const TYPES = {
   month: { table: 'hub_months', key: 'month', area: 'calendar', title: r => `Calendar month ${r.month}`, label: 'Calendar month' },
   channel: { table: 'hub_channels', key: 'id', area: 'calendar', title: r => `${r.month} ${r.channel} message`, label: 'Statement / channel message' },
   asset: { table: 'hub_assets', key: 'id', area: 'assets', title: r => r.title, label: 'Asset' },
-  doc: { table: 'hub_docs', key: 'id', area: 'plans', title: r => r.title, label: 'Plan document' }
+  doc: { table: 'hub_docs', key: 'id', area: 'plans', title: r => r.title, label: 'Plan document' },
+  survey: { table: 'sv_surveys', key: 'id', area: 'surveys', title: r => r.title + (r.lang === 'es' ? ' (Spanish translation)' : ''), label: 'Survey' }
 };
 const APPROVED = ['approved'];
 
