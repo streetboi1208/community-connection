@@ -6,6 +6,7 @@ const { q, one, many, tx, audit } = require('../db');
 const A = require('../auth');
 const { Bad, int } = require('../util');
 const Scope = require('../scope');
+const Managers = require('../managers');
 
 const r = express.Router();
 const read = A.requirePerm('settings.edit', 'people.edit');
@@ -18,8 +19,10 @@ r.get('/', read, async (req, res) => {
       (SELECT count(*)::int FROM employees e WHERE e.department_id=d.id AND e.active) AS people,
       (SELECT count(*)::int FROM employees e WHERE e.department_id=d.id AND e.active AND e.officer) AS officers
     FROM departments d ORDER BY d.name`);
-  const people = await many(`SELECT e.id, e.first_name || ' ' || e.last_name AS name, d.name AS dept FROM employees e
-    LEFT JOIN departments d ON d.id=e.department_id WHERE e.active ORDER BY e.last_name, e.first_name`);
+  const people = await many(`SELECT e.id, e.first_name || ' ' || e.last_name AS name, d.name AS dept, e.title, b.name AS branch, m.name AS market FROM employees e
+    JOIN markets m ON m.id=e.market_id LEFT JOIN branches b ON b.id=e.branch_id LEFT JOIN departments d ON d.id=e.department_id WHERE e.active ORDER BY e.last_name, e.first_name`);
+  // The list employees pick their manager from (src/managers.js).
+  const managers = await Managers.list();
   const stats = await one(`SELECT count(*) FILTER (WHERE active)::int AS active,
       count(*) FILTER (WHERE active AND manager_id IS NOT NULL)::int AS linked,
       count(*) FILTER (WHERE active AND department_id IS NULL)::int AS no_dept,
@@ -27,7 +30,7 @@ r.get('/', read, async (req, res) => {
     FROM employees`);
   const unlinked = await many(`SELECT manager_name AS name, count(*)::int AS n FROM employees
     WHERE active AND manager_id IS NULL AND manager_name IS NOT NULL AND manager_name <> '' GROUP BY manager_name ORDER BY n DESC, manager_name LIMIT 50`);
-  res.json({ depts, people, stats, unlinked, canManage: A.can(req.user, 'settings.edit') });
+  res.json({ depts, people, managers, stats, unlinked, canManage: A.can(req.user, 'settings.edit') });
 });
 
 // Put a department under another one (or at the top). No loops.

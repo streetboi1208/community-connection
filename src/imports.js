@@ -52,6 +52,7 @@ const ALIASES = {
   active: ['active', 'status', 'employment_status', 'is_active'],
   manager: ['manager', 'manager_name', 'supervisor', 'reports_to'],
   manager_emp_no: ['manager_emp_no', 'manager_id', 'manager_employee_number', 'manager_number', 'supervisor_emp_no', 'supervisor_id', 'reports_to_id'],
+  is_manager: ['is_manager', 'people_manager', 'manager_flag', 'supervisor_flag', 'is_supervisor', 'has_direct_reports'],
   parent_department: ['parent_department', 'division', 'department_group', 'parent_dept'],
   culture_committee: ['culture_committee', 'committee', 'culture_committee_member', 'culture'],
   previous_id: ['previous_id', 'old_id', 'galaxy_id', 'old_emp_no', 'previous_emp_no'],
@@ -122,7 +123,7 @@ function normHours(v) {
   if ((m = /^(\d+(?:\.\d+)?)\s*(h|hr|hrs|hours)?$/.exec(s))) return Number(m[1]);
   return undefined;
 }
-const yes = v => ['y', 'yes', 'true', '1', 'x', 'officer', 'member'].includes(String(v || '').trim().toLowerCase());
+const yes = v => ['y', 'yes', 'true', '1', 'x', 'officer', 'member', 'manager', 'supervisor'].includes(String(v || '').trim().toLowerCase());
 const no = v => ['n', 'no', 'false', '0', 'inactive', 'terminated', 'termed', 'separated', 'retired', 'former', 'leave'].includes(String(v || '').trim().toLowerCase());
 // Work email rule: one well-formed address at exactly @cnbtx.com (no subdomains, no look-alikes).
 const isEmployeeEmail = e => /^[a-z0-9][a-z0-9._%+'-]{0,63}@cnbtx\.com$/.test(String(e || '').trim().toLowerCase());
@@ -158,7 +159,7 @@ const NOT_OFFICER = ['', 'none', 'n/a', 'na', 'no', 'non-officer', 'non officer'
 
 // ================= Roster =================
 const ROSTER_COLS = ['emp_no', 'first_name', 'last_name', 'name', 'work_email', 'market', 'branch', 'department', 'title', 'officer', 'officer_title', 'hire_date',
-  'active', 'manager', 'manager_emp_no', 'parent_department', 'culture_committee', 'previous_id'];
+  'active', 'manager', 'manager_emp_no', 'is_manager', 'parent_department', 'culture_committee', 'previous_id'];
 
 async function previewRoster(c, body) {
   const rows = readTable(body);
@@ -204,6 +205,7 @@ async function previewRoster(c, body) {
       branch: branchName(g('branch')), department: g('department') || null, title: g('title') || null, manager: g('manager') || null,
       manager_emp_no: at.manager_emp_no !== undefined ? (g('manager_emp_no').replace(/\.0$/, '') || null) : undefined,
       parent_department: at.parent_department !== undefined ? (g('parent_department') || null) : undefined,
+      is_manager: at.is_manager !== undefined ? yes(g('is_manager')) : undefined,
       officer: at.officer !== undefined ? yes(g('officer')) : at.officer_title !== undefined ? !!officerTitle : null,
       officer_title: at.officer_title !== undefined ? officerTitle : undefined,
       culture_committee: at.culture_committee !== undefined ? yes(g('culture_committee')) : null,
@@ -311,6 +313,8 @@ async function commitRoster(c, p, { deactivateMissing, actorId, fileName }) {
          RETURNING id`, vals)).rows[0].id;
     }
     await setOfficerTitle(id);
+    // HR's "is a manager" column (optional): puts them on the manager list even before their team is linked.
+    if (x.is_manager !== undefined) await c.query('UPDATE employees SET is_manager=$2 WHERE id=$1', [id, x.is_manager]);
     counts[x.action === 'add' ? 'added' : x.action === 'link' ? 'linked' : 'updated']++;
     keep.push(id);
   }
@@ -623,9 +627,9 @@ async function undoBatch(c, id, actorId) {
 const TEMPLATES = {
   roster: {
     file: 'employee-roster-template.csv',
-    head: ['emp_no', 'first_name', 'last_name', 'work_email', 'market', 'branch', 'department', 'title', 'officer', 'hire_date', 'active', 'manager', 'manager_emp_no', 'parent_department', 'culture_committee', 'previous_id'],
-    rows: [['10234', 'Jane', 'Example', 'jane.example@cnbtx.com', 'Permian Basin', 'Midland HQ', 'Lending', 'AVP', 'yes', '2019-04-15', 'yes', 'Pat Manager', '10001', 'Lending Division', 'no', ''],
-      ['10567', 'Sam', 'Sample', '', 'Lubbock', 'Lubbock HQ', 'Branch Ops', 'Personal Banker', 'no', '6/1/2023', 'yes', 'Jane Example', '10234', 'Retail Banking', 'yes', 'G-V052']]
+    head: ['emp_no', 'first_name', 'last_name', 'work_email', 'market', 'branch', 'department', 'title', 'officer', 'hire_date', 'active', 'manager', 'manager_emp_no', 'is_manager', 'parent_department', 'culture_committee', 'previous_id'],
+    rows: [['10234', 'Jane', 'Example', 'jane.example@cnbtx.com', 'Permian Basin', 'Midland HQ', 'Lending', 'AVP', 'yes', '2019-04-15', 'yes', 'Pat Manager', '10001', 'yes', 'Lending Division', 'no', ''],
+      ['10567', 'Sam', 'Sample', '', 'Lubbock', 'Lubbock HQ', 'Branch Ops', 'Personal Banker', 'no', '6/1/2023', 'yes', 'Jane Example', '10234', 'no', 'Retail Banking', 'yes', 'G-V052']]
   },
   history: {
     file: 'volunteer-history-template.csv',

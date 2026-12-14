@@ -281,6 +281,7 @@ test('profile check-in: confirm, request a change, and admin review rules', asyn
 
   // An empty request is refused; a real one is stored and does NOT change the profile yet.
   assert.equal((await e.post('/api/me/change-request', {})).status, 400);
+  // A typed manager name (older app copy) is never saved as the manager; it rides along as a note for the reviewer.
   const r1 = await e.post('/api/me/change-request', { department_id: dep, manager_name: 'Pat Doe', note: 'New team' });
   assert.equal(r1.status, 200);
   const me = (await e.get('/api/me')).data;
@@ -299,7 +300,8 @@ test('profile check-in: confirm, request a change, and admin review rules', asyn
   assert.equal((await lu.post(`/api/admin/profile-requests/${r1.data.id}/decide`, { decision: 'approved' })).status, 200);
   const after = await one('SELECT department_id, manager_name FROM employees WHERE id=$1', [ids.lbkEmp]);
   assert.equal(after.department_id, dep);
-  assert.equal(after.manager_name, 'Pat Doe');
+  assert.equal(after.manager_name, null);
+  assert.match((await one('SELECT note FROM profile_requests WHERE id=$1', [r1.data.id])).note, /Manager not in the list: Pat Doe\. New team/);
 
   // A branch in another market needs an Administrator.
   const r2 = await e.post('/api/me/change-request', { branch_id: pb });
@@ -322,6 +324,68 @@ test('profile check-in: confirm, request a change, and admin review rules', asyn
   assert.equal((await (await new Client().login('eli.emp')).get('/api/me')).data.checkin.due, false);
   assert.equal((await admin.req('PUT', '/api/admin/settings', { impact_rate: 30, profile_check_months: 3 })).status, 400);
   await admin.req('PUT', '/api/admin/settings', { impact_rate: 30, profile_check_months: 12 });
+});
+
+test('managers are picked from the manager list, then approved; admins set and override', async () => {
+  await q(`UPDATE employees SET manager_id=NULL, manager_name=NULL, is_manager=false`);
+  await q(`DELETE FROM profile_requests`);
+  const e = await new Client().login('leo.lbk');
+  const admin = await new Client().login('ana.admin');
+  const lu = await new Client().login('lu.mkta');
+  // Nobody is a manager yet.
+  assert.deepEqual((await e.get('/api/managers')).data.rows, []);
+  assert.equal((await new Client().get('/api/managers')).status, 401);
+
+  // Someone becomes a manager when a person reports to them (HR lines) or when an admin turns on "Manager".
+  await q('UPDATE employees SET manager_id=$1 WHERE id=$2', [ids.emp, ids.emp2]);
+  assert.equal((await admin.req('PATCH', `/api/admin/people/${ids.mkta}`, { is_manager: true })).status, 200);
+  let rows = (await e.get('/api/managers')).data.rows;
+  assert.deepEqual(rows.map(x => x.id).sort(), [ids.emp, ids.mkta].sort());
+  assert.deepEqual(Object.keys(rows[0]).sort(), ['branch', 'department', 'id', 'market', 'name', 'title'], 'name, title, branch, department, market only');
+  // Former employees drop off the list; you never see yourself.
+  await q('UPDATE employees SET active=false WHERE id=$1', [ids.emp]);
+  assert.deepEqual((await e.get('/api/managers')).data.rows.map(x => x.id), [ids.mkta]);
+  await q('UPDATE employees SET active=true WHERE id=$1', [ids.emp]);
+  assert.ok(!(await lu.get('/api/managers')).data.rows.some(x => x.id === ids.mkta));
+
+  // Only someone on the list can be picked; not yourself.
+  assert.equal((await e.post('/api/me/change-request', { manager_id: ids.comp })).status, 400);
+  assert.equal((await e.post('/api/me/change-request', { manager_id: ids.lbkEmp })).status, 400);
+  // "My manager isn't listed" needs their name in the note.
+  assert.equal((await e.post('/api/me/change-request', { manager_not_listed: 'on' })).status, 400);
+  const nl = await e.post('/api/me/change-request', { manager_not_listed: 'on', note: 'Chris Lee, Milwaukee' });
+  assert.equal(nl.status, 200);
+  await q('DELETE FROM profile_requests WHERE id=$1', [nl.data.id]);
+
+  // Pick from the list: nothing changes until it's approved.
+  const r = await e.post('/api/me/change-request', { manager_id: ids.mkta });
+  assert.equal(r.status, 200);
+  assert.equal((await e.get('/api/me')).data.checkin.pending.manager_name, 'Lu Mkta'.replace('Lu Mkta', (await one(`SELECT first_name || ' ' || last_name AS n FROM employees WHERE id=$1`, [ids.mkta])).n));
+  assert.equal((await one('SELECT manager_id FROM employees WHERE id=$1', [ids.lbkEmp])).manager_id, null);
+  const row = (await admin.get('/api/admin/profile-requests')).data.rows.find(x => x.id === r.data.id);
+  assert.equal(row.new_manager_id, ids.mkta);
+  assert.ok(row.new_manager);
+  // If the manager left the list before review, approval is refused.
+  await admin.req('PATCH', `/api/admin/people/${ids.mkta}`, { is_manager: false });
+  assert.equal((await admin.post(`/api/admin/profile-requests/${r.data.id}/decide`, { decision: 'approved' })).status, 409);
+  await admin.req('PATCH', `/api/admin/people/${ids.mkta}`, { is_manager: true });
+  assert.equal((await admin.post(`/api/admin/profile-requests/${r.data.id}/decide`, { decision: 'approved' })).status, 200);
+  const after = await one('SELECT manager_id, manager_name FROM employees WHERE id=$1', [ids.lbkEmp]);
+  assert.equal(after.manager_id, ids.mkta);
+  assert.ok(after.manager_name, 'name on file follows the link');
+  const me = (await e.get('/api/me')).data.user;
+  assert.equal(me.manager_id, ids.mkta);
+  assert.equal(me.manager, after.manager_name);
+
+  // Admin override: anyone can be set as a manager on the People page (that person then shows on the list), but no loops.
+  assert.equal((await admin.req('PATCH', `/api/admin/people/${ids.lbkEmp}`, { manager_id: ids.comp })).status, 200);
+  assert.ok((await e.get('/api/managers')).data.rows.some(x => x.id === ids.comp));
+  assert.equal((await admin.req('PATCH', `/api/admin/people/${ids.comp}`, { manager_id: ids.lbkEmp })).status, 400);
+  const org = (await admin.get('/api/admin/org')).data;
+  assert.ok(org.managers.some(x => x.id === ids.comp));
+  const person = (await admin.get(`/api/admin/people/${ids.comp}`)).data.person;
+  assert.equal(person.direct_reports, 1);
+  await q(`UPDATE employees SET manager_id=NULL, manager_name=NULL, is_manager=false`);
 });
 
 test('full preview needs a signed-in user', async () => {

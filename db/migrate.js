@@ -348,6 +348,10 @@ async function migrate() {
   await pool.query(`ALTER TABLE departments ADD COLUMN IF NOT EXISTS parent_id int REFERENCES departments(id) ON DELETE SET NULL`);
   await pool.query(`ALTER TABLE employees ADD COLUMN IF NOT EXISTS manager_id int REFERENCES employees(id) ON DELETE SET NULL`);
   await pool.query(`CREATE INDEX IF NOT EXISTS employees_manager_idx ON employees(manager_id)`);
+  // Manager picker (Dec 13 2026, src/managers.js): an admin/HR flag for managers whose team isn't linked yet,
+  // and the manager an employee picked from the list on a profile change request.
+  await pool.query(`ALTER TABLE employees ADD COLUMN IF NOT EXISTS is_manager boolean NOT NULL DEFAULT false`);
+  await pool.query(`ALTER TABLE profile_requests ADD COLUMN IF NOT EXISTS manager_id int REFERENCES employees(id) ON DELETE SET NULL`);
   // Chat helper (Eddie, Dec 12 2026): every question is logged for admin review. See src/assistant.js.
   await pool.query(`CREATE TABLE IF NOT EXISTS assistant_log (
     id serial PRIMARY KEY,

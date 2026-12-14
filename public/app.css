@@ -562,3 +562,14 @@ tbody tr.click:hover{background:var(--surface-2)}
 .prog span{display:block;height:100%;background:var(--red);transition:width .2s}
 .avimg{width:100%;height:100%;object-fit:cover;border-radius:50%;display:block}
 #avBtn:has(.avimg){padding:0;overflow:hidden}
+
+/* manager picker (pick from the manager list, never type a name) */
+.mpick .mpsel{display:flex;flex-wrap:wrap;gap:8px;align-items:center;border:1px solid var(--line);border-radius:var(--r);padding:8px 10px;background:var(--surface)}
+.mpick .mpsel[hidden],.mpick [data-find][hidden]{display:none}
+.mpick .mpsel .grow{display:flex;flex-direction:column;min-width:0;flex:1 1 180px}
+.mpick .mpsel .btn{width:auto;flex:0 0 auto;margin:0}
+.mpick .mplist{display:flex;flex-direction:column;gap:2px;margin-top:6px;max-height:300px;overflow:auto}
+.mpick .mprow{flex-shrink:0;width:100%;margin:0;display:flex;flex-direction:column;align-items:flex-start;text-align:left;border:1px solid var(--line);border-radius:8px;background:var(--surface);padding:7px 10px;cursor:pointer;min-height:44px}
+.mpick .mprow:hover,.mpick .mprow:focus-visible{border-color:var(--navy);background:var(--surface-2)}
+.mpick .mprow b{color:var(--navy)}
+.mpick .toggle{margin-top:6px}
