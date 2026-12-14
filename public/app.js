@@ -489,6 +489,7 @@
         <div class="xhz"></div>
         <div class="xtwin"><div title="Community hours × $${h.impactRate} per hour"><b>${Math.round(h.marketHours).toLocaleString('en-US')}</b><small>${esc(h.market)} in ${h.year}</small><small class="xval">${compact(h.marketImpact)} value</small></div>
           <div title="Community hours × $${h.impactRate} per hour"><b>${Math.round(h.cnbHours).toLocaleString('en-US')}</b><small>All of CNB in ${h.year}</small><small class="xval">${compact(h.cnbImpact)} value</small></div></div>`)
+      + quickRow()
       + `<div class="xacts"><a class="btn red" href="#/volunteer">${I.heart}Find a way to help</a><a class="btn xout" href="#/log">${I.plus}Log hours</a></div>
       ${h.boards ? `<a class="mrow xboardrow" href="#/log/board">${ic('org')}<span class="grow"><b>Log board hours</b><small>Board meetings and service for your ${h.boards > 1 ? h.boards + ' boards' : 'board'}. No photo needed.</small></span>${I.right}</a>` : ''}
       ${h.markets ? marketBreakdown(h) : ''}
@@ -504,10 +505,7 @@
           <span class="xtags"><span class="xchip n">${I.check}You're signed up</span></span></div></a></section>` : ''}
       ${h.committeeMeeting ? `<section class="xsec"><div class="xsh"><h2>Next Committee Meeting</h2><a href="#/committee">All meetings</a></div>${meetingTicket(h.committeeMeeting, h.committeeMeeting.time_confirmed, '#/committee')}</section>` : ''}
       <div id="modHome"></div>
-      ${g ? `<section class="xsec"><div class="xsh"><h2>Just for Fun</h2><a href="#/play">All games</a></div>${dailyLine(g)}</section>` : ''}
-      <section class="xsec"><div class="xsh"><h2>Explore</h2><a href="#/more">See everything</a></div>
-        <div class="xgrid4">${EXPLORE.map(([v, l, icn]) => `<a href="${v === 'gallery' ? '#/gallery' : live(v) || '/preview?view=' + v}">${I[icn]}<span>${l}</span></a>`).join('')}</div>
-        ${exploreNote()}</section>`;
+      ${g ? `<section class="xsec"><div class="xsh"><h2>Just for Fun</h2><a href="#/play">All games</a></div>${dailyLine(g)}</section>` : ''}`;
     wirePushCard();
     modHome();
   }
@@ -570,6 +568,10 @@
     const doneN = g.daily.filter(d => d.today != null).length;
     const next = g.daily.find(d => d.today == null);
     return `<a class="mrow xdaily" href="${next ? '#/play/' + next.key : '#/play'}">${gameArt(next ? next.key : g.daily[0].key)}<span class="grow"><b>Need a break? Today's puzzles</b><small>${doneN === g.daily.length ? 'All done for today. New puzzles tomorrow.' : `${doneN} of ${g.daily.length} done${next ? `. Up next: ${esc(next.title)}` : ''}`}</small></span>${I.right}</a>`;
+  }
+  // The four shortcuts sit right under the hero, so nobody scrolls or opens More to reach them (Eddie, Dec 13).
+  function quickRow() {
+    return `<nav class="xquick" aria-label="Shortcuts">${EXPLORE.map(([v, l, icn]) => `<a href="${v === 'gallery' ? '#/gallery' : live(v) || '/preview?view=' + v}">${I[icn]}<span>${l}</span></a>`).join('')}</nav>${exploreNote()}`;
   }
   function exploreNote() {
     const pv = EXPLORE.filter(([v]) => v !== 'gallery' && !live(v)).map(x => x[1]);
