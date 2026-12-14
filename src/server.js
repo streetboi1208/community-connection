@@ -100,6 +100,16 @@ function createApp() {
   // Public survey page (customer survey links and QR codes).
   app.get(/^\/s\/[a-z0-9]{6,20}$/, (req, res) => { res.set('X-Robots-Tag', 'noindex, nofollow'); res.sendFile(path.join(__dirname, '..', 'public', 'survey.html')); });
 
+  // Find Me face matching runs in the browser (src/modules/findme.js): the face-api.js library and its three models,
+  // served from our own server so no outside site is involved.
+  const FA = path.join(__dirname, '..', 'node_modules', '@vladmandic', 'face-api');
+  const FA_FILES = /^\/(face-api\.esm\.js|(ssd_mobilenetv1|face_landmark_68|face_recognition)_model(-weights_manifest\.json|\.bin))$/;
+  app.get(/^\/vendor\/face-api\/[^/]+$/, (req, res, next) => {
+    const f = req.path.replace('/vendor/face-api', '');
+    if (!FA_FILES.test(f)) return next();
+    res.set('Cache-Control', 'public, max-age=604800');
+    res.sendFile(path.join(FA, f.startsWith('/face-api') ? 'dist' : 'model', f.slice(1)));
+  });
   app.use(express.static(path.join(__dirname, '..', 'public'), { extensions: ['html'], maxAge: process.env.NODE_ENV === 'production' ? '1h' : 0 }));
   app.get(/^\/(?!api\/).*/, (req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'index.html')));
 

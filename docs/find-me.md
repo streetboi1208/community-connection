@@ -1,0 +1,77 @@
+# Find Me: face recognition for the photo gallery
+
+Built Dec 14, 2026 (proof of concept). Code: `src/modules/findme.js`, `public/mods/findme.js`, `test/findme.test.js`.
+
+## What it does
+
+- **Find Me** (`#/findme`, button on the Photo Gallery): an employee agrees to plain-language terms, takes one selfie, and gets **Photos of You**: gallery photos that look like them. They can answer "That's me" (which can add that face as another sample, up to 5) or "Not me" (which hides the photo).
+- **Face Groups** (`#/admin/faces`, Marketing and Administrators): pick albums (for example, the Christmas party). The browser finds every face, the app groups look-alike faces, and an admin names each group. The named person sees those photos in Find Me, and new photos of them join their group automatically.
+- **Admin page** (`#/admin/findme`, Administrators): switches, consent basis, match strictness, counts, consent records, "Delete everything", and an activity log.
+
+## Switches (ships ON at Eddie's request, Dec 14 2026)
+
+| Switch | Default | Off means |
+|---|---|---|
+| Find Me is on | On | Nobody sees Find Me or Face Groups. Face data kept 30 days, then deleted. |
+| Open to every employee | On | Testing mode: only Administrators and Marketing. |
+| Face groups | On | No grouping. Faces nobody has named are deleted on the next 5-minute run. |
+
+Face groups can't be switched on unless the **consent basis** (form or policy name and date) is filled in. It is pre-filled from Eddie's 12/13 confirmation with "form or policy name to be filled in".
+
+## How data flows
+
+```
+Employee's phone or admin's computer                     Our server (Render)                     Outside companies
+------------------------------------                     -------------------                     -----------------
+selfie / gallery photo -> face-api.js finds faces
+-> 128 numbers per face (face template)
+selfie: never uploaded, never saved
+Find Me check: compares in memory, sends only    ----->  photo address + match distance          none
+  "photo X matched, distance 0.41"
+Face groups: sends 128 numbers + face box        ----->  stored encrypted (PII_KEY), grouped     none
+  for each face found
+```
+
+- The model is face-api.js 1.7.15 (MIT license, open source), served from our own server at `/vendor/face-api/`. No CDN, no API, no vendor.
+- Templates (`findme_samples`, `findme_faces`, `findme_groups`) are encrypted with the same key as contact details (`PII_KEY`).
+- Admins see counts, consent records and the log. They never see anyone's template or Photos of You list.
+
+## Deleting (retention)
+
+- **Employee turns Find Me off**: template, matches, checked list, and any named face group are deleted at once. They go on a "don't recognize me" list, so nobody can name a face group as them until they turn it back on.
+- **12 months** after consent (in-app or company basis) unless renewed.
+- **Leaves CNB** (account deactivated): deleted within 5 minutes.
+- **Faces nobody names** (other people, guests, children): deleted after 30 days, or right away with "Not an employee: don't keep".
+- **Master switch off**: deleted after 30 days. **Delete everything** button: deleted now.
+- Consent records (dates only, no face data) and the activity log are kept.
+
+## Options compared (recommendation: in-browser, built here)
+
+| | In the browser (built) | Self-hosted on our server | AWS Rekognition |
+|---|---|---|---|
+| Where faces are processed | Employee's or admin's own device | Our Render server | Amazon |
+| Who receives face data | Only our app (templates, encrypted) | Only our app | Amazon (images + face vectors in a collection) |
+| Running cost | $0 | Likely needs a bigger Render plan (ML on 512 MB is tight) | About $1 per 1,000 images checked, plus a small monthly fee per stored face (based on trained knowledge; confirm on the [pricing page](https://aws.amazon.com/rekognition/pricing/)) |
+| Accuracy | Good on clear, front-facing faces; weaker on small, turned or dark faces | Same models, or larger ones | Generally the strongest of the three (trained knowledge) |
+| Speed | Phone checks roughly 0.5 to 3 seconds per photo; a full gallery takes a while the first time | One pass for everyone | Fast |
+| Vendor review | None (open source library) | None | ISO vendor review, AWS [AI services opt-out](https://docs.aws.amazon.com/organizations/latest/userguide/orgs_manage_policies_ai-opt-out.html), AWS [biometric notice and consent terms](https://aws.amazon.com/legal/biometric-notice-and-consent-terms) |
+
+Recommendation: keep the in-browser version for the pilot (confidence 70%). Move to Rekognition only if accuracy on real CNB event photos isn't good enough, after ISO and Compliance review the vendor terms.
+
+## Proof run (Dec 14, 2026, local test copy, not the live site)
+
+Nine demo photos (the face-api.js sample party photos, plus mirrored and cropped copies) in a "Christmas Party (demo photos)" album:
+
+- Face Groups found 31 faces in 28 seconds in a headless browser with software graphics, and correctly grouped each repeated person's 2 or 3 faces.
+- A selfie cropped from one photo found that person in all 3 photos she appears in, with no wrong matches.
+- This proves the pipeline works end to end. It does **not** measure accuracy on real CNB photos: copies of the same photo are easy. Eddie's first real run is the real test.
+
+## Before relying on it (for Compliance, ISO and HR)
+
+1. **Consent basis.** Replace the pre-filled text with the exact form or policy name and date, and confirm it covers face recognition (a biometric identifier under Tex. Bus. & Com. Code §503.001), not only a photo release.
+2. **Faces of people who didn't consent.** Face groups store templates of everyone in the photos (guests, children, employees who didn't sign) for up to 30 days until named or dismissed. Legal should confirm this is covered, or the 30 days should be shortened.
+3. **Minors and guests.** Never name a child or guest. Use "Not an employee: don't keep" right away for family-event albums.
+4. **Voluntariness.** Saying no changes nothing; managers aren't told. Keep it that way in any rollout message.
+5. **Accuracy and bias.** Face models are less accurate on some skin tones, ages and lighting. Watch the "Not me" count on the admin page and lower strictness if it climbs.
+6. **Privacy Guide and terms.** Add Find Me to the Privacy Guide and app terms (what is collected, why, how long, how to turn it off).
+7. **Records.** Keep the consent records; export them if Compliance asks.

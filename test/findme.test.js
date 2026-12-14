@@ -1,0 +1,256 @@
+'use strict';
+// Find Me (face matching): ships on with an off switch, testing mode, consent before anything, selfie template stored
+// encrypted, only the owner reads it, results only for real gallery photos, "not me" / "that's me", withdrawal deletes
+// everything, retention worker, face groups need the consent basis, naming, opt-outs, unnamed faces deleted after 30 days.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+if (!process.env.TEST_DATABASE_URL) { test('find me tests', { skip: 'TEST_DATABASE_URL not set' }, () => {}); return; }
+process.env.DATABASE_URL = process.env.TEST_DATABASE_URL;
+const { pool, one, many, q } = require('../src/db');
+const { migrate } = require('../db/migrate');
+const { createApp } = require('../src/server');
+const FM = require('../src/modules/findme');
+const { makeClient, addPerson } = require('./_client');
+
+let base, server, photos;
+const Client = makeClient(() => base, { one, q });
+const C = {}, ID = {};
+
+// Fake 128-number face readings: a person is a direction; small noise = the same person in another photo.
+const unit = v => { const n = Math.hypot(...v); return v.map(x => x / n); };
+const person = seed => unit(Array.from({ length: 128 }, (_, i) => Math.sin(seed * 12.9898 + i * 78.233) * 43758.5453 % 1));
+const near = (v, k = 0.02, seed = 1) => unit(v.map((x, i) => x + Math.sin(seed * 3.1 + i) * k));
+const ADA = person(1), MIA = person(2), EVE = person(3), GUEST = person(4);
+const setFM = v => q(`INSERT INTO settings (key, value) VALUES ('findme', $1) ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value`, [JSON.stringify({ ...FM.OFF, ...v })]);
+
+test.before(async () => {
+  await migrate();
+  await q('TRUNCATE sessions, audit_log, employees RESTART IDENTITY CASCADE');
+  await q(`DELETE FROM settings WHERE key='findme'`);
+  await migrate();   // a new install gets the default settings
+  const db = { one };
+  ID.ada = await addPerson(db, 'F-0', 'ada.admin', { roles: ['admin'] });
+  ID.mia = await addPerson(db, 'F-1', 'mia.mkt', { roles: ['mkt'] });
+  ID.eve = await addPerson(db, 'F-2', 'eve.emp');
+  ID.sam = await addPerson(db, 'F-3', 'sam.emp');
+  server = createApp().listen(0); await new Promise(r => server.once('listening', r));
+  base = `http://127.0.0.1:${server.address().port}`;
+  for (const u of ['ada.admin', 'mia.mkt', 'eve.emp', 'sam.emp']) C[u.split('.')[0]] = await new Client().login(u);
+  photos = (await FM.galleryPhotos()).map(p => p.key);
+});
+test.after(async () => { server.close(); await pool.end(); });
+
+test('a new install starts ON for everyone with face groups, and the consent basis pre-filled from Eddie', async () => {
+  const s = (await one(`SELECT value FROM settings WHERE key='findme'`)).value;
+  assert.equal(s.enabled, true); assert.equal(s.live, true); assert.equal(s.grouping, true);
+  assert.match(s.consent_basis.document, /Existing CNB employee consent/);
+  assert.equal(s.consent_basis.dated, '2026-12-13');
+  const r = await C.eve.get('/api/findme');
+  assert.equal(r.data.available, true);
+  assert.equal(r.data.consent, null, 'on, but nobody is enrolled until they agree');
+});
+
+test('switched off: nobody sees it; testing mode: only Administrators and Marketing', async () => {
+  await setFM({ enabled: false });
+  for (const c of [C.ada, C.mia, C.eve]) assert.equal((await c.get('/api/findme')).data.available, false);
+  assert.equal((await C.eve.post('/api/findme/consent', { agree: true, termsVersion: FM.TERMS_VERSION })).status, 403);
+  await setFM({ enabled: true, live: false });
+  assert.equal((await C.ada.get('/api/findme')).data.available, true);
+  assert.equal((await C.mia.get('/api/findme')).data.available, true);
+  assert.equal((await C.eve.get('/api/findme')).data.available, false);
+  assert.ok(!(await C.eve.get('/api/mods')).data.perms.includes('findme.use'));
+  assert.ok((await C.mia.get('/api/mods')).data.perms.includes('findme.use'));
+  await setFM({ enabled: true, live: true });
+  assert.equal((await C.eve.get('/api/findme')).data.available, true);
+});
+
+test('nothing is stored before consent; the box must be checked; consent is recorded with an expiry', async () => {
+  assert.equal((await C.eve.post('/api/findme/selfie', { descriptor: EVE })).status, 403);
+  assert.equal((await C.eve.post('/api/findme/consent', { agree: false, termsVersion: FM.TERMS_VERSION })).status, 400);
+  const r = await C.eve.post('/api/findme/consent', { agree: true, termsVersion: FM.TERMS_VERSION });
+  assert.equal(r.status, 200);
+  const c = await one('SELECT * FROM findme_consents WHERE employee_id=$1', [ID.eve]);
+  assert.equal(c.basis, 'in_app');
+  const days = (Date.parse(c.expires_at) - Date.parse(c.consented_at)) / 864e5;
+  assert.ok(days > 364 && days < 366);
+  assert.ok(await one(`SELECT 1 FROM audit_log WHERE action='findme.consented'`));
+});
+
+test('selfie: only 128 sane numbers; stored encrypted-at-rest format; only the owner reads it back', async () => {
+  assert.equal((await C.eve.post('/api/findme/selfie', { descriptor: [1, 2, 3] })).status, 400);
+  assert.equal((await C.eve.post('/api/findme/selfie', { descriptor: EVE.map(() => 'x') })).status, 400);
+  assert.equal((await C.eve.post('/api/findme/selfie', { descriptor: EVE })).status, 200);
+  const row = await one('SELECT * FROM findme_samples WHERE employee_id=$1', [ID.eve]);
+  assert.equal(row.source, 'selfie');
+  assert.ok(!row.descriptor_enc.startsWith('[') || !process.env.PII_KEY, 'encrypted when PII_KEY is set');
+  const me = await C.eve.get('/api/findme/me');
+  assert.equal(me.data.samples.length, 1);
+  assert.ok(Math.abs(me.data.samples[0].d[5] - EVE[5]) < 1e-5);
+  // Sam hasn't agreed: can't read anything, and there's no way to ask for someone else's.
+  assert.equal((await C.sam.get('/api/findme/me')).status, 403);
+});
+
+test('checking photos: only real gallery photos count, matches above the strictness are dropped', async () => {
+  const todo = await C.eve.get('/api/findme/todo');
+  assert.equal(todo.data.left, photos.length);
+  const batch = todo.data.photos.map(p => p.key);
+  const r = await C.eve.post('/api/findme/results', { checked: [...batch, '/etc/passwd'], matches: [{ key: batch[0], distance: 0.31 }, { key: batch[1], distance: 0.58 }, { key: '/somewhere/else.jpg', distance: 0.1 }] });
+  assert.equal(r.status, 200);
+  assert.equal(r.data.checked, batch.length);
+  assert.equal(r.data.matched, 1);
+  assert.equal((await C.eve.get('/api/findme/todo')).data.left, photos.length - batch.length);
+  const mine = await C.eve.get('/api/findme/photos');
+  assert.deepEqual(mine.data.photos.map(p => p.key), [batch[0]]);
+  assert.equal((await C.sam.get('/api/findme/photos')).status, 403);
+});
+
+test('"not me" hides a photo; "that\'s me" confirms and adds a sample up to the limit', async () => {
+  const keys = (await C.eve.get('/api/findme/todo')).data.photos.map(p => p.key);
+  await C.eve.post('/api/findme/results', { checked: keys.slice(0, 6), matches: keys.slice(0, 6).map(k => ({ key: k, distance: 0.4 })) });
+  assert.equal((await C.eve.post('/api/findme/photos/answer', { key: keys[0], answer: 'not_me' })).status, 200);
+  assert.ok(!(await C.eve.get('/api/findme/photos')).data.photos.some(p => p.key === keys[0]));
+  let added = 0;
+  for (const k of keys.slice(1, 6)) added += (await C.eve.post('/api/findme/photos/answer', { key: k, answer: 'me', descriptor: near(EVE) })).data.added ? 1 : 0;
+  assert.equal(added, FM.MAX_SAMPLES - 1, 'selfie + 4 more');
+  assert.equal((await one('SELECT count(*)::int AS n FROM findme_samples WHERE employee_id=$1', [ID.eve])).n, FM.MAX_SAMPLES);
+  assert.equal((await C.eve.post('/api/findme/photos/answer', { key: '/not/in/list.jpg', answer: 'me' })).status, 400);
+});
+
+test('turning it off deletes the template, matches and checked list at once and keeps a dated record', async () => {
+  const r = await C.eve.del('/api/findme');
+  assert.equal(r.status, 200);
+  assert.equal(r.data.samples, FM.MAX_SAMPLES);
+  for (const t of ['findme_samples', 'findme_matches', 'findme_checked']) assert.equal((await one(`SELECT count(*)::int AS n FROM ${t} WHERE employee_id=$1`, [ID.eve])).n, 0, t);
+  const c = await one('SELECT * FROM findme_consents WHERE employee_id=$1', [ID.eve]);
+  assert.ok(c.withdrawn_at); assert.equal(c.ended_reason, 'withdrawn');
+  assert.ok(await one('SELECT 1 FROM findme_optouts WHERE employee_id=$1', [ID.eve]));
+  assert.equal((await C.eve.get('/api/findme')).data.consent, null);
+});
+
+test('retention: expired consent, people who leave, and switched off past 30 days are all deleted', async () => {
+  for (const c of [C.ada, C.mia, C.sam]) { await c.post('/api/findme/consent', { agree: true, termsVersion: FM.TERMS_VERSION }); }
+  await C.ada.post('/api/findme/selfie', { descriptor: ADA });
+  await C.mia.post('/api/findme/selfie', { descriptor: MIA });
+  await C.sam.post('/api/findme/selfie', { descriptor: near(EVE, 0.3, 9) });
+  await q(`UPDATE findme_consents SET expires_at=now() - interval '1 minute' WHERE employee_id=$1 AND withdrawn_at IS NULL`, [ID.ada]);
+  await q('UPDATE employees SET active=false WHERE id=$1', [ID.sam]);
+  await FM.purge();
+  assert.equal((await one('SELECT count(*)::int AS n FROM findme_samples WHERE employee_id=$1', [ID.ada])).n, 0, 'expired');
+  assert.equal((await one('SELECT count(*)::int AS n FROM findme_samples WHERE employee_id=$1', [ID.sam])).n, 0, 'left CNB');
+  assert.equal((await one('SELECT count(*)::int AS n FROM findme_samples WHERE employee_id=$1', [ID.mia])).n, 1, 'still active');
+  await q('UPDATE employees SET active=true WHERE id=$1', [ID.sam]);
+  // Switched off: kept 30 days, then deleted.
+  await setFM({ enabled: false, off_since: new Date(Date.now() - 5 * 864e5).toISOString() });
+  await FM.purge();
+  assert.equal((await one('SELECT count(*)::int AS n FROM findme_samples WHERE employee_id=$1', [ID.mia])).n, 1, 'a short pause keeps data');
+  await setFM({ enabled: false, off_since: new Date(Date.now() - 31 * 864e5).toISOString() });
+  await FM.purge();
+  assert.equal((await one('SELECT count(*)::int AS n FROM findme_samples')).n, 0);
+  assert.ok(await one(`SELECT 1 FROM audit_log WHERE action='findme.deleted' AND detail->>'reason'='feature_off'`));
+});
+
+test('settings: Administrators only; face groups need the consent basis', async () => {
+  assert.equal((await C.mia.put('/api/admin/findme', { enabled: true })).status, 403);
+  assert.equal((await C.mia.get('/api/admin/findme')).status, 403);
+  const bad = await C.ada.put('/api/admin/findme', { enabled: true, live: true, grouping: true, consent_basis: { document: '' } });
+  assert.equal(bad.status, 400);
+  assert.match(bad.data.error, /consent form or policy/);
+  assert.equal((await C.ada.put('/api/admin/findme', { enabled: true, grouping: true, consent_basis: { document: 'Photo and biometric release', dated: 'soon' } })).status, 400);
+  assert.equal((await C.ada.put('/api/admin/findme', { threshold: 0.9 })).status, 400);
+  const ok = await C.ada.put('/api/admin/findme', { enabled: true, live: true, grouping: true, threshold: 0.5, consent_basis: { document: 'Employee photo and biometric release', dated: '2026-01-05' } });
+  assert.equal(ok.status, 200, JSON.stringify(ok.data));
+  assert.equal(ok.data.settings.consent_basis.recorded_by, 'ada Tester');
+  assert.ok((await C.mia.get('/api/mods')).data.perms.includes('findme.group'));
+  assert.ok(!(await C.eve.get('/api/mods')).data.perms.includes('findme.group'));
+  const adm = await C.ada.get('/api/admin/findme');
+  assert.equal(adm.status, 200);
+  assert.ok(adm.data.people.length >= 1);
+  assert.ok(!JSON.stringify(adm.data).includes('descriptor'), 'admins never see templates');
+});
+
+test('face groups: look-alike faces group together, naming adds matches and a company consent record', async () => {
+  assert.equal((await C.eve.post('/api/admin/findme/runs', { albums: ['b-x'] })).status, 403);
+  const al = (await C.mia.get('/api/admin/findme/albums')).data.albums;
+  const album = al[0];
+  const run = (await C.mia.post('/api/admin/findme/runs', { albums: [album.id] })).data.run;
+  const ps = (await C.mia.get(`/api/admin/findme/albums/${album.id}/photos`)).data.photos.map(p => p.key);
+  assert.ok(ps.length >= 3);
+  const box = { x: 0.1, y: 0.1, w: 0.1, h: 0.1 };
+  const faces = [
+    { photo: ps[0], box, descriptor: near(MIA, 0.02, 1) }, { photo: ps[1], box, descriptor: near(MIA, 0.02, 2) }, { photo: ps[2], box, descriptor: near(MIA, 0.02, 3) },
+    { photo: ps[0], box: { ...box, x: 0.5 }, descriptor: near(GUEST, 0.02, 1) },
+    { photo: ps[1], box: { ...box, x: 0.5 }, descriptor: near(GUEST, 0.02, 2) },
+    { photo: '/preview/photos/not-this-album/001.jpg', box, descriptor: MIA }
+  ];
+  const r = await C.mia.post(`/api/admin/findme/runs/${run}/faces`, { photos: ps.slice(0, 3).concat('/preview/photos/not-this-album/001.jpg'), faces });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.equal(r.data.faces, 5, 'the face from another album is ignored');
+  const gs = (await C.mia.get('/api/admin/findme/groups')).data.groups;
+  assert.equal(gs.length, 2);
+  const miaG = gs.find(g => g.faces === 3), guestG = gs.find(g => g.faces === 2);
+  assert.ok(miaG && guestG);
+  assert.ok(!JSON.stringify(gs).includes('descriptor'));
+  // Running the same photos again replaces their unnamed faces instead of doubling them.
+  await C.mia.post(`/api/admin/findme/runs/${run}/faces`, { photos: ps.slice(0, 3), faces: faces.slice(0, 5) });
+  assert.equal((await one('SELECT count(*)::int AS n FROM findme_faces')).n, 5);
+  const regs = (await C.mia.get('/api/admin/findme/groups')).data.groups;
+  const miaG2 = regs.find(g => g.faces === 3);
+  // Eve turned Find Me off earlier, so she can't be named.
+  const no = await C.mia.put('/api/admin/findme/groups/' + miaG2.id, { employee_id: ID.eve });
+  assert.equal(no.status, 400); assert.match(no.data.error, /turned off/);
+  const named = await C.mia.put('/api/admin/findme/groups/' + miaG2.id, { employee_id: ID.mia });
+  assert.equal(named.status, 200, JSON.stringify(named.data));
+  const c = await one(`SELECT * FROM findme_consents WHERE employee_id=$1 AND withdrawn_at IS NULL`, [ID.mia]);
+  assert.ok(c);
+  const mine = await C.mia.get('/api/findme/photos');
+  assert.equal(mine.data.photos.length, 3);
+  // A new photo of Mia in a later run joins her named group and shows up for her straight away.
+  const run2 = (await C.mia.post('/api/admin/findme/runs', { albums: [album.id] })).data.run;
+  if (ps[3]) {
+    await C.mia.post(`/api/admin/findme/runs/${run2}/faces`, { photos: [ps[3]], faces: [{ photo: ps[3], box, descriptor: near(MIA, 0.02, 7) }] });
+    assert.equal((await C.mia.get('/api/findme/photos')).data.photos.length, 4);
+  }
+  // "Not an employee / don't keep" deletes the guest group and its faces.
+  const gg = (await C.mia.get('/api/admin/findme/groups')).data.groups.find(g => !g.employee_id);
+  assert.equal((await C.mia.del('/api/admin/findme/groups/' + gg.id)).status, 200);
+  assert.equal((await one('SELECT count(*)::int AS n FROM findme_groups WHERE employee_id IS NULL')).n, 0);
+});
+
+test('unnamed faces are deleted after 30 days; withdrawing deletes named groups too', async () => {
+  const al = (await C.mia.get('/api/admin/findme/albums')).data.albums;
+  const ps = (await C.mia.get(`/api/admin/findme/albums/${al[1].id}/photos`)).data.photos.map(p => p.key);
+  const run = (await C.mia.post('/api/admin/findme/runs', { albums: [al[1].id] })).data.run;
+  await C.mia.post(`/api/admin/findme/runs/${run}/faces`, { photos: [ps[0]], faces: [{ photo: ps[0], box: { x: 0, y: 0, w: 0.2, h: 0.2 }, descriptor: GUEST }] });
+  assert.equal((await one('SELECT count(*)::int AS n FROM findme_groups WHERE employee_id IS NULL')).n, 1);
+  await FM.purge();
+  assert.equal((await one('SELECT count(*)::int AS n FROM findme_groups WHERE employee_id IS NULL')).n, 1, 'young groups stay');
+  await q(`UPDATE findme_groups SET created_at=now() - interval '31 days' WHERE employee_id IS NULL`);
+  await FM.purge();
+  assert.equal((await one('SELECT count(*)::int AS n FROM findme_groups WHERE employee_id IS NULL')).n, 0);
+  // Mia turns it off: her named group and every face in it go.
+  await C.mia.del('/api/findme');
+  assert.equal((await one('SELECT count(*)::int AS n FROM findme_groups WHERE employee_id=$1', [ID.mia])).n, 0);
+  assert.equal((await one('SELECT count(*)::int AS n FROM findme_faces')).n, 0);
+});
+
+test('delete everything: Administrators only, typed confirmation', async () => {
+  await C.ada.post('/api/findme/consent', { agree: true, termsVersion: FM.TERMS_VERSION });
+  await C.ada.post('/api/findme/selfie', { descriptor: ADA });
+  assert.equal((await C.mia.post('/api/admin/findme/delete-all', { confirm: 'DELETE' })).status, 403);
+  assert.equal((await C.ada.post('/api/admin/findme/delete-all', {})).status, 400);
+  const r = await C.ada.post('/api/admin/findme/delete-all', { confirm: 'DELETE' });
+  assert.equal(r.status, 200);
+  assert.equal((await one('SELECT count(*)::int AS n FROM findme_samples')).n, 0);
+  assert.ok(await one(`SELECT 1 FROM audit_log WHERE action='findme.deleted_all'`));
+});
+
+test('the face finder files are served from our own server, nothing else from that folder', async () => {
+  const ok = await fetch(base + '/vendor/face-api/face_recognition_model-weights_manifest.json');
+  assert.equal(ok.status, 200);
+  const js = await fetch(base + '/vendor/face-api/face-api.esm.js');
+  assert.equal(js.status, 200);
+  const no = await fetch(base + '/vendor/face-api/package.json');
+  assert.notEqual(no.headers.get('content-type') || '', 'application/json; charset=UTF-8');
+  const no2 = await fetch(base + '/vendor/face-api/age_gender_model.bin');
+  assert.ok(!/octet-stream/.test(no2.headers.get('content-type') || ''), 'unused models are not served');
+});
