@@ -48,7 +48,10 @@ async function config() {
 async function monthSpend() {
   const r = await one(`SELECT COALESCE(sum(cost_usd),0)::float AS usd, count(*)::int AS n FROM assistant_log
     WHERE created_at >= (date_trunc('month', now() AT TIME ZONE 'America/Chicago') AT TIME ZONE 'America/Chicago')`);
-  return { usd: r.usd, questions: r.n };
+  // Practice Conversations (src/modules/roleplay.js) use the same key and share this monthly cap.
+  let rp = 0;
+  try { rp = await require('./modules/roleplay').monthSpend(); } catch (e) { rp = 0; }
+  return { usd: r.usd + rp, questions: r.n, ledgerUsd: r.usd, practiceUsd: rp };
 }
 
 // What the employee app needs to know: null = hidden (no key, or switched off).

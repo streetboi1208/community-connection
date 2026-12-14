@@ -66,6 +66,7 @@
     const missed = r.lessons.filter(t => !t.done && t.state === 'Closed');
     const R = r.raffle;
     main.innerHTML = `<h1>Training</h1><p class="muted" style="margin:-8px 0 0">Short lessons on our products, tools and how we work. Most take about 5 minutes.</p>
+      <div id="rpSlot"></div>
       <div class="kpis"><div class="kpi"><span>To do</span><b style="${todo.length ? 'color:var(--red)' : ''}">${todo.length}</b><small>${todo[0] ? 'next due ' + md(todo[0].due) : 'all caught up'}</small></div><div class="kpi"><span>Completed</span><b>${done.length}</b><small>lessons</small></div><div class="kpi"><span>Points from training</span><b>${pts(r.points)}</b><small>added to your balance</small></div></div>
       ${R ? `<a class="panel trraf" href="${C().S.perms.includes('raffles.manage') ? '#/admin/raffle' : '#/raffle'}" style="text-align:left;text-decoration:none"><span class="eyebrow" style="color:#ffd27a">Training raffle · ${md(R.start_date)} – ${md(R.end_date)}</span><b>${esc(R.title)}: ${esc(R.prize)}</b><small>Pass a lesson for 1 entry. Get a perfect 100 on the first try for 2. You have <b>${R.mine}</b> entr${R.mine === 1 ? 'y' : 'ies'}.</small></a>` : ''}
       ${todo.length ? `<h2>To Do</h2><div class="list" style="gap:10px">${todo.map((t, i) => trCard(t, i === 0, R)).join('')}</div>` : `<div class="note ok">${r.lessons.length ? "You're all caught up on training." : 'No lessons yet. New lessons show up here, and you get a notification when one goes live.'}</div>`}
@@ -73,6 +74,7 @@
       ${missed.length ? `<h2>Closed</h2><div class="list" style="gap:10px">${missed.map(t => trCard(t, false, R)).join('')}</div>` : ''}
       <small class="muted">Points and raffle entries count while a lesson is open. You can review any lesson anytime.</small>`;
     wirePdf(main);
+    (window.CC_MODS || []).forEach(m => m.trainingSlot && m.trainingSlot(main)); // Practice Conversations card (mods/roleplay.js)
   }
 
   // ================= a lesson =================
