@@ -95,7 +95,8 @@ async function migrate(pool) {
     at timestamptz NOT NULL DEFAULT now())`);
   // Raffles with the "1 entry per training completed" rule read this (src/modules/raffles.js).
   await pool.query(`CREATE OR REPLACE VIEW training_raffle_entries AS
-    SELECT employee_id, at, entries FROM training_completions WHERE entries > 0`);
+    SELECT employee_id, at, entries FROM training_completions WHERE entries > 0
+    UNION ALL SELECT employee_id, at, entries FROM roleplay_completions WHERE entries > 0`);
 }
 
 // ---------- points ----------
