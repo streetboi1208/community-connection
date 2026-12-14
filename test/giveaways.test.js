@@ -39,24 +39,47 @@ test('admins and Marketing run it; 50+ approved hours qualify', async () => {
   assert.equal(r.status, 200); ids.g = r.data.id;
   const d = (await C.ada.get('/api/giveaways/' + ids.g)).data;
   assert.deepEqual(d.people.map(p => p.id).sort(), [ids['al.v'], ids['bo.v'], ids['cy.v']].sort(), '49.75 h and pending hours do not count');
-  assert.equal(d.sizes.length, 7); assert.equal(d.totals.stock, 0);
+  assert.equal(d.sizes.length, 14, "women's and men's cuts"); assert.equal(d.totals.stock, 33, "starts with Eddie's Dec 13 count");
+  assert.equal(d.sizes.find(s => s.size === "Women's XS").qty, 5); assert.equal(d.sizes.find(s => s.size === "Men's L").qty, 7);
 });
 
 test('never over-assign a size; stock cannot drop below a bucket; handed out', async () => {
   const base = `/api/giveaways/${ids.g}`;
-  assert.equal((await C.ada.put(base + '/stock', { stock: { M: 1, L: 2 } })).status, 200);
-  assert.equal((await C.ada.put(`${base}/people/${ids['al.v']}`, { size: 'M' })).status, 200);
-  const out = await C.ada.put(`${base}/people/${ids['bo.v']}`, { size: 'M' });
-  assert.equal(out.status, 400); assert.match(out.data.error, /M is out/);
-  assert.equal((await C.ada.put(`${base}/people/${ids['di.v']}`, { size: 'L' })).status, 400, 'does not qualify');
-  assert.equal((await C.ada.put(base + '/stock', { stock: { M: 0 } })).status, 400);
+  const MM = "Men's M", ML = "Men's L";
+  assert.equal((await C.ada.put(base + '/stock', { stock: { [MM]: 1 } })).status, 200);
+  assert.equal((await C.ada.put(`${base}/people/${ids['al.v']}`, { size: MM })).status, 200);
+  const out = await C.ada.put(`${base}/people/${ids['bo.v']}`, { size: MM });
+  assert.equal(out.status, 400); assert.match(out.data.error, /Men's M is out/);
+  assert.equal((await C.ada.put(`${base}/people/${ids['di.v']}`, { size: ML })).status, 400, 'does not qualify');
+  assert.equal((await C.ada.put(base + '/stock', { stock: { [MM]: 0 } })).status, 400);
   assert.equal((await C.ada.put(`${base}/people/${ids['cy.v']}`, { given: true })).status, 400, 'size first');
   assert.equal((await C.ada.put(`${base}/people/${ids['al.v']}`, { given: true })).status, 200);
-  assert.equal((await C.ada.put(`${base}/people/${ids['al.v']}`, { size: 'L' })).status, 400, 'handed out stays put');
+  assert.equal((await C.ada.put(`${base}/people/${ids['al.v']}`, { size: ML })).status, 400, 'handed out stays put');
   const d = (await C.ada.get(base)).data;
-  const M = d.sizes.find(s => s.size === 'M');
-  assert.deepEqual({ assigned: M.assigned, given: M.given, left: M.left }, { assigned: 1, given: 1, left: 0 });
-  assert.equal(d.totals.left, 2); assert.equal(d.totals.given, 1);
+  const M = d.sizes.find(s => s.size === MM);
+  assert.deepEqual({ assigned: M.assigned, given: M.given, left: M.left, onHand: M.onHand }, { assigned: 1, given: 1, left: 0, onHand: 0 });
+  assert.equal(d.totals.stock, 32); assert.equal(d.totals.left, 31); assert.equal(d.totals.onHand, 31); assert.equal(d.totals.given, 1);
+});
+
+test('Culture Committee members already have a shirt; admins can mark anyone; shortfall', async () => {
+  const base = `/api/giveaways/${ids.g}`;
+  await q('UPDATE employees SET culture_committee=true WHERE id=$1', [ids['cy.v']]);
+  let d = (await C.ada.get(base)).data;
+  const cy = d.people.find(p => p.id === ids['cy.v']);
+  assert.equal(cy.cc, true); assert.equal(cy.has_shirt, true); assert.equal(cy.size, null);
+  assert.deepEqual({ need: d.totals.need, has: d.totals.hasShirt, short: d.totals.short }, { need: 2, has: 1, short: 0 });
+  assert.equal((await C.ada.put(`${base}/people/${ids['bo.v']}`, { has_shirt: true })).status, 200);
+  d = (await C.ada.get(base)).data;
+  assert.equal(d.people.find(p => p.id === ids['bo.v']).has_shirt, true); assert.equal(d.totals.need, 1);
+  assert.equal((await C.ada.put(`${base}/people/${ids['bo.v']}`, { size: '' })).status, 200, 'back to not sorted');
+  assert.equal((await C.ada.get(base)).data.people.find(p => p.id === ids['bo.v']).has_shirt, false);
+  // A committee member who needs a new one can still get a size.
+  assert.equal((await C.ada.put(`${base}/people/${ids['cy.v']}`, { size: "Women's S" })).status, 200);
+  assert.equal((await C.ada.get(base)).data.people.find(p => p.id === ids['cy.v']).has_shirt, false);
+  assert.equal((await C.ada.put(`${base}/people/${ids['cy.v']}`, { size: '' })).status, 200);
+  assert.equal((await C.ada.get(base)).data.people.find(p => p.id === ids['cy.v']).has_shirt, true, 'committee default again');
+  await q('UPDATE employees SET culture_committee=false WHERE id=$1', [ids['cy.v']]);
+  assert.match(String((await C.ada.get(base + '/export.csv')).data), /Culture Committee/);
 });
 
 test('auto-sort uses profile sizes while stock lasts', async () => {
