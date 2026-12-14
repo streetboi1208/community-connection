@@ -18,6 +18,7 @@
 .fm-step h2{font-family:var(--display);font-weight:500;margin:0 0 6px;font-size:1.25rem}
 .fm-terms{background:var(--surface-2);border-radius:12px;padding:14px 16px;line-height:1.5}
 .fm-terms ul{margin:6px 0 0;padding-left:20px}.fm-terms li{margin:4px 0}
+.fm-wrap [hidden]{display:none!important}
 .fm-note{background:var(--surface-2);border-radius:10px;padding:10px 12px;margin:0 0 10px;line-height:1.45}
 .fm-test{background:var(--warn-bg);color:var(--warn);border-radius:10px;padding:10px 14px;margin:12px 0;font-weight:600;font-size:.92rem}
 .fm-selfie{display:flex;gap:16px;align-items:center;flex-wrap:wrap}
