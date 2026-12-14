@@ -271,24 +271,39 @@ r.get('/people', A.requirePerm('people.view', 'accounts.reset'), async (req, res
   const role = /^[a-z]{1,12}$/.test(String(req.query.role || '')) ? String(req.query.role) : '';
   const status = ['inactive', 'all'].includes(req.query.status) ? req.query.status : 'active';
   const signin = ['yes', 'no'].includes(req.query.signin) ? req.query.signin : '';
+  const dept = Number(req.query.dept) || null;
+  const hrsF = ['yes', 'no'].includes(req.query.hrs) ? req.query.hrs : '';
+  // Click-to-sort columns. Only these whitelisted orders reach the SQL.
+  const SORTS = {
+    name: 'e.last_name {d}, e.first_name {d}',
+    market: 'mk.name {d}, b.name {d} NULLS LAST, e.last_name, e.first_name',
+    dept: 'd.name {d} NULLS LAST, e.last_name, e.first_name',
+    signin: 'e.username {d} NULLS LAST, e.last_name, e.first_name',
+    hours: 'ytd_min {d}, e.last_name, e.first_name'
+  };
+  const sortKey = SORTS[req.query.sort] ? req.query.sort : 'name';
+  const dir = req.query.dir === 'desc' ? 'DESC' : 'ASC';
+  const orderBy = SORTS[sortKey].replace(/\{d\}/g, dir);
   const per = 50, page = Math.max(1, Math.min(1000, Number(req.query.page) || 1));
   const where = `WHERE ($1::int IS NULL OR e.market_id=$1)
         AND ($2 = '' OR lower(e.first_name||' '||e.last_name) LIKE '%'||$2||'%' OR lower(COALESCE(e.username,'')) LIKE '%'||$2||'%' OR e.emp_no = $2)
         AND ($3::int IS NULL OR e.branch_id=$3)
         AND ($4 = '' OR ($4 = 'none' AND cardinality(e.roles) = 0) OR $4 = ANY(e.roles))
         AND ($5 = 'all' OR ($5 = 'active') = e.active)
-        AND ($6 = '' OR ($6 = 'yes') = (e.username IS NOT NULL))`;
-  const args = [mk, s, br, role, status, signin];
+        AND ($6 = '' OR ($6 = 'yes') = (e.username IS NOT NULL))
+        AND ($7::int IS NULL OR e.department_id=$7)
+        AND ($8 = '' OR ($8 = 'yes') = EXISTS (SELECT 1 FROM hours h WHERE h.employee_id=e.id AND h.status='approved' AND h.date >= date_trunc('year', $9::date)))`;
+  const args = [mk, s, br, role, status, signin, dept, A.can(req.user, 'people.view') ? hrsF : '', today()];
   const { n } = await one(`SELECT count(*)::int AS n FROM employees e ${where}`, args);
   const rows = await many(
     `SELECT e.id, e.emp_no, e.first_name, e.last_name, e.username, e.roles, e.active, e.officer, e.title,
             mk.name AS market, b.name AS branch, d.name AS department,
-            (SELECT COALESCE(sum(minutes),0)::int FROM hours WHERE employee_id=e.id AND status='approved' AND date >= date_trunc('year', $7::date)) AS ytd_min
+            (SELECT COALESCE(sum(minutes),0)::int FROM hours WHERE employee_id=e.id AND status='approved' AND date >= date_trunc('year', $9::date)) AS ytd_min
        FROM employees e JOIN markets mk ON mk.id=e.market_id LEFT JOIN branches b ON b.id=e.branch_id LEFT JOIN departments d ON d.id=e.department_id
       ${where}
-      ORDER BY e.active DESC, e.last_name, e.first_name LIMIT ${per} OFFSET ${(page - 1) * per}`, [...args, today()]);
+      ORDER BY e.active DESC, ${sortKey === 'hours' && !A.can(req.user, 'people.view') ? SORTS.name.replace(/\{d\}/g, 'ASC') : orderBy}, e.id LIMIT ${per} OFFSET ${(page - 1) * per}`, args);
   if (!A.can(req.user, 'people.view')) rows.forEach(r => { r.ytd_min = null; }); // help desk doesn't need hours
-  res.json({ rows, total: n, page, per, marketLocked: m != null });
+  res.json({ rows, total: n, page, per, sort: sortKey, dir: dir.toLowerCase(), marketLocked: m != null });
 });
 
 r.get('/people/:id', A.requirePerm('people.view', 'accounts.reset'), async (req, res) => {

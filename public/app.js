@@ -1703,8 +1703,8 @@
     const { opps } = await get('/admin/opps' + (past ? '?past=1' : ''));
     main.innerHTML = `<div class="btnrow" style="justify-content:space-between"><h1>Opportunities</h1>${can('opps.create') ? '<a class="btn red" href="#/admin/opp/new">New</a>' : ''}</div>
       <div class="toolbar"><button class="chip" aria-pressed="${!past}" data-p="0">Upcoming</button><button class="chip" aria-pressed="${past}" data-p="1">Include past</button></div>
-      <div class="tablewrap"><table class="stbl tight"><thead><tr><th>Date</th><th>Title</th><th>Type</th><th>Market</th><th class="num">Signed up</th><th>Status</th><th></th></tr></thead><tbody>
-      ${opps.map(o => `<tr><td>${fmtDate(o.first_date, { month: 'short', day: 'numeric' })}</td><td><b>${esc(o.title)}</b><br><small class="muted">${esc(o.nonprofit || '')}</small></td><td>${OT[o.otype]}</td><td>${esc(o.market)}</td><td class="num">${o.filled} / ${o.cap}</td><td>${esc(o.status)}</td>
+      <div class="tablewrap"><table class="stbl tight" data-tools><thead><tr><th>Date</th><th>Title</th><th>Type</th><th>Market</th><th class="num">Signed up</th><th>Status</th><th></th></tr></thead><tbody>
+      ${opps.map(o => `<tr><td data-sort="${esc(o.first_date || '')}">${fmtDate(o.first_date, { month: 'short', day: 'numeric', year: o.first_date && o.first_date.slice(0, 4) !== S.meta.today.slice(0, 4) ? 'numeric' : undefined })}</td><td><b>${esc(o.title)}</b><br><small class="muted">${esc(o.nonprofit || '')}</small></td><td>${OT[o.otype]}</td><td>${esc(o.market)}</td><td class="num">${o.filled} / ${o.cap}</td><td>${esc(o.status)}</td>
         <td><div class="btnrow">${can('opps.create') ? `<a class="btn sm ghost" href="#/admin/opp/${o.id}">Edit</a>` : ''}${can('rosters.view') || can('kiosk.run') ? `<a class="btn sm ghost" href="#/admin/roster/${o.id}">Sign-ups</a>` : ''}${can('kiosk.run') && o.status === 'published' ? `<button class="btn sm red" data-kiosk="${o.id}">Kiosk</button>` : ''}</div></td></tr>`).join('') || '<tr><td colspan="7" class="muted">Nothing yet.</td></tr>'}
       </tbody></table></div>`;
     main.querySelectorAll('[data-p]').forEach(b => b.addEventListener('click', () => { sessionStorage.setItem('cc_past', b.dataset.p); vAdminOpps(); }));
@@ -1891,7 +1891,7 @@
 
   async function vPeople() {
     // Search + filters + paging, remembered for this browser tab.
-    const F = Object.assign({ q: '', market: '', branch: '', role: '', status: 'active', signin: '', page: 1 }, JSON.parse(sessionStorage.getItem('cc_pf') || '{}'));
+    const F = Object.assign({ q: '', market: '', branch: '', dept: '', role: '', status: 'active', signin: '', hrs: '', sort: 'name', dir: 'asc', page: 1 }, JSON.parse(sessionStorage.getItem('cc_pf') || '{}'));
     const save = () => sessionStorage.setItem('cc_pf', JSON.stringify(F));
     const qs = Object.entries(F).filter(([, v]) => v !== '' && v != null).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&');
     const d = await get('/admin/people?' + qs);
@@ -1900,7 +1900,10 @@
     const full = can('people.view');
     const brs = S.meta.branches.filter(b => !F.market || b.market_id === Number(F.market));
     const opt = (v, l, cur) => `<option value="${esc(v)}" ${String(cur) === String(v) ? 'selected' : ''}>${esc(l)}</option>`;
-    const filtersOn = ['market', 'branch', 'role', 'signin'].some(k => F[k]) || F.status !== 'active' || F.q;
+    const filtersOn = ['market', 'branch', 'dept', 'role', 'signin', 'hrs'].some(k => F[k]) || F.status !== 'active' || F.q;
+    // Click a column heading to sort (the server sorts, so it works across every page). Click again to flip.
+    const sortTh = (key, label, cls = '') => { const on = (d.sort || F.sort) === key; const dir = d.dir || F.dir;
+      return `<th class="${cls} sortable${on ? ' sorted' : ''}" data-sortk="${key}" tabindex="0" aria-sort="${on ? (dir === 'desc' ? 'descending' : 'ascending') : 'none'}" title="Sort by ${esc(label.toLowerCase())}">${esc(label)}<span class="sarrow" aria-hidden="true">${on ? (dir === 'desc' ? '▼' : '▲') : '↕'}</span></th>`; };
     main.innerHTML = `<a class="back" href="#/admin">${I.left}Admin Desk</a>
       <div class="btnrow" style="justify-content:space-between"><h1>${full ? 'People' : 'Password Resets'}</h1>${can('data.import') ? '<a class="btn ghost" href="#/admin/import">Import roster</a>' : ''}</div>
       ${full ? '<p class="muted" style="margin:0 0 8px">Open a person to edit their profile, reset their password or view the app as them.</p>' : ''}
@@ -1908,19 +1911,27 @@
         <input class="input search" name="q" value="${esc(F.q)}" placeholder="Search name, username or employee #" aria-label="Search">
         ${d.marketLocked ? '' : `<select class="input" name="market" aria-label="Market">${opt('', 'All markets', F.market)}${S.meta.markets.map(m => opt(m.id, m.name, F.market)).join('')}</select>`}
         <select class="input" name="branch" aria-label="Branch">${opt('', 'All branches', F.branch)}${brs.map(b => opt(b.id, b.name, F.branch)).join('')}</select>
+        ${full ? `<select class="input" name="dept" aria-label="Department">${opt('', 'All departments', F.dept)}${(S.meta.departments || []).map(x => opt(x.id, x.name, F.dept)).join('')}</select>` : ''}
         ${full ? `<select class="input" name="role" aria-label="Role">${opt('', 'Any role', F.role)}${opt('none', 'No admin role', F.role)}${Object.entries(ROLE).map(([k, l]) => opt(k, l, F.role)).join('')}</select>` : ''}
         <select class="input" name="status" aria-label="Status">${opt('active', 'Active', F.status)}${opt('inactive', 'Inactive', F.status)}${opt('all', 'Active and inactive', F.status)}</select>
         <select class="input" name="signin" aria-label="Sign-in">${opt('', 'Any sign-in', F.signin)}${opt('yes', 'Has a sign-in', F.signin)}${opt('no', 'No sign-in yet', F.signin)}</select>
+        ${full ? `<select class="input" name="hrs" aria-label="Hours this year">${opt('', 'Any hours', F.hrs)}${opt('yes', 'Has hours this year', F.hrs)}${opt('no', 'No hours this year', F.hrs)}</select>` : ''}
         <button class="btn ghost">Search</button>${filtersOn ? '<button class="btn ghost" type="button" id="pclr">Clear</button>' : ''}
       </form>
-      <div class="tablewrap"><table class="stbl tight"><thead><tr><th>Name</th><th>Market / branch</th><th>Sign-in</th><th>Roles</th><th class="num">Hours this year</th></tr></thead><tbody>
-      ${rows.length ? rows.map(p => `<tr class="click" data-id="${p.id}"><td><a href="#/admin/person/${p.id}">${esc(p.first_name + ' ' + p.last_name)}</a>${p.active ? '' : ' <span class="pill">Inactive</span>'}<br><small class="muted">${esc(p.emp_no)}</small></td><td>${esc(p.market)}<br><small class="muted">${esc(p.branch || '')}</small></td><td>${p.username ? esc(p.username) : '<span class="muted">None yet</span>'}</td><td>${p.roles.map(r => ROLE[r]).join(', ')}</td><td class="num">${p.ytd_min == null ? '—' : hrs(p.ytd_min)}</td></tr>`).join('') : '<tr><td colspan="5" class="muted">No one matches. Try clearing a filter.</td></tr>'}
+      <div class="tablewrap"><table class="stbl tight" data-nosmart><thead><tr>${sortTh('name', 'Name')}${sortTh('market', 'Market / branch')}${full ? sortTh('dept', 'Department') : ''}${sortTh('signin', 'Sign-in')}<th>Roles</th>${full ? sortTh('hours', 'Hours this year', 'num') : ''}</tr></thead><tbody>
+      ${rows.length ? rows.map(p => `<tr class="click" data-id="${p.id}"><td><a href="#/admin/person/${p.id}">${esc(p.first_name + ' ' + p.last_name)}</a>${p.active ? '' : ' <span class="pill">Inactive</span>'}<br><small class="muted">${esc(p.emp_no)}</small></td><td>${esc(p.market)}<br><small class="muted">${esc(p.branch || '')}</small></td>${full ? `<td>${esc(p.department || '')}</td>` : ''}<td>${p.username ? esc(p.username) : '<span class="muted">None yet</span>'}</td><td>${p.roles.map(r => ROLE[r]).join(', ')}</td>${full ? `<td class="num">${p.ytd_min == null ? '—' : hrs(p.ytd_min)}</td>` : ''}</tr>`).join('') : `<tr><td colspan="${full ? 6 : 4}" class="muted">No one matches. Try clearing a filter.</td></tr>`}
       </tbody></table></div>
       <div class="btnrow pager" style="justify-content:space-between;align-items:center"><small class="muted">${total ? `${((page - 1) * per + 1).toLocaleString('en-US')} to ${Math.min(page * per, total).toLocaleString('en-US')} of ${total.toLocaleString('en-US')} people` : '0 people'}</small>
         ${pages > 1 ? `<span class="btnrow"><button class="btn sm ghost" type="button" data-pg="${page - 1}" ${page <= 1 ? 'disabled' : ''}>Previous</button><span class="muted">Page ${page} of ${pages}</span><button class="btn sm ghost" type="button" data-pg="${page + 1}" ${page >= pages ? 'disabled' : ''}>Next</button></span>` : ''}</div>`;
     const f = $('#pq');
-    const apply = () => { ['q', 'market', 'branch', 'role', 'status', 'signin'].forEach(k => { if (f[k]) F[k] = f[k].value; }); F.page = 1; save(); vPeople(); };
+    const apply = () => { ['q', 'market', 'branch', 'dept', 'role', 'status', 'signin', 'hrs'].forEach(k => { if (f[k]) F[k] = f[k].value; }); F.page = 1; save(); vPeople().then(() => { const q = $('#pq') && $('#pq').q; if (q && S.pqFocus) { q.focus(); q.setSelectionRange(q.value.length, q.value.length); } S.pqFocus = false; }); };
     f.addEventListener('submit', e => { e.preventDefault(); apply(); });
+    // Results update as you type (a short pause first so each keystroke isn't a trip to the server).
+    let tq; f.q.addEventListener('input', () => { clearTimeout(tq); tq = setTimeout(() => { S.pqFocus = true; apply(); }, 350); });
+    main.querySelectorAll('th[data-sortk]').forEach(th => {
+      const flip = () => { const k = th.dataset.sortk; F.dir = F.sort === k ? (F.dir === 'asc' ? 'desc' : 'asc') : (k === 'hours' ? 'desc' : 'asc'); F.sort = k; F.page = 1; save(); vPeople(); };
+      th.addEventListener('click', flip); th.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); flip(); } });
+    });
     f.querySelectorAll('select').forEach(x => x.addEventListener('change', () => { if (x.name === 'market') f.branch.value = ''; apply(); }));
     if ($('#pclr')) $('#pclr').addEventListener('click', () => { sessionStorage.removeItem('cc_pf'); vPeople(); });
     main.querySelectorAll('[data-pg]').forEach(b => b.addEventListener('click', () => { F.page = Number(b.dataset.pg); save(); vPeople(); }));

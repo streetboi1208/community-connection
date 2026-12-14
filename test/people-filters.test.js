@@ -70,3 +70,30 @@ test('help desk still gets the list, without hours', async () => {
   assert.ok(r.data.rows.length > 0);
   assert.ok(r.data.rows.every(x => x.ytd_min === null));
 });
+
+test('sorts by name, market and hours on the server (across pages), and ignores unknown sorts', async () => {
+  const a = await new Client().login('ada.admin');
+  const pat = await one(`SELECT id FROM employees WHERE emp_no='PB-7'`);
+  await q(`INSERT INTO hours (employee_id, date, minutes, status, source) VALUES ($1, CURRENT_DATE, 600, 'approved', 'self')`, [pat.id]);
+  const byHours = await a.get('/api/admin/people?sort=hours&dir=desc');
+  assert.equal(byHours.data.sort, 'hours');
+  assert.equal(byHours.data.rows[0].emp_no, 'PB-7', 'most hours first');
+  const za = await a.get('/api/admin/people?sort=name&dir=desc&q=row');
+  assert.equal(za.data.rows[0].last_name, 'Row59');
+  const az = await a.get('/api/admin/people?sort=name&q=row');
+  assert.equal(az.data.rows[0].last_name, 'Row00');
+  const mk = await a.get('/api/admin/people?sort=market&dir=asc&status=active');
+  assert.equal(mk.data.rows[0].market, 'Lubbock');
+  const bad = await a.get("/api/admin/people?sort=e.id;drop&dir=sideways");
+  assert.equal(bad.status, 200);
+  assert.equal(bad.data.sort, 'name');
+  assert.equal(bad.data.dir, 'asc');
+  // New filters: hours this year and department.
+  assert.equal((await a.get('/api/admin/people?hrs=yes')).data.total, 1);
+  assert.equal((await a.get('/api/admin/people?hrs=no')).data.total, 67);
+  const dep = await one(`SELECT id FROM departments ORDER BY id LIMIT 1`);
+  if (dep) {
+    await q(`UPDATE employees SET department_id=$1 WHERE emp_no IN ('LB-0','LB-1')`, [dep.id]);
+    assert.equal((await a.get(`/api/admin/people?dept=${dep.id}`)).data.total, 2);
+  }
+});
