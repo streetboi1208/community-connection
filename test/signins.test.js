@@ -152,3 +152,31 @@ test('Usernames from work email for everyone: preview, then apply; people alread
   assert.equal((await one('SELECT username FROM employees WHERE id=$1', [ids.ff])).username, null); // gmail: not touched
   assert.equal((await C.it.post('/api/admin/signins/usernames', {})).status, 403);
 });
+
+test('One-time switch of existing usernames to the email name; old usernames still sign in', async () => {
+  const { hashPassword } = require('../src/auth');
+  const m = await one("SELECT id FROM markets WHERE name='Permian Basin'");
+  const mk = async (no, u, email) => (await one(`INSERT INTO employees (emp_no, first_name, last_name, market_id, username, work_email, pass_hash, must_change, terms_version, terms_accepted_at)
+    VALUES ($1,'Z','Z',$2,$3,$4,$5,false,99,now()) RETURNING id`, [no, m.id, u, email, hashPassword('Zed-Pass-12345')])).id;
+  const a = await mk('Z-1', 'zoe.zed', 'zzed@cnbtx.com');
+  const b = await mk('Z-2', 'zzed', 'other@cnbtx.com');           // already holds a's email name
+  const d = await mk('D-zz', 'demo.zz', 'dzz@cnbtx.com');          // demo: never touched
+  const g = await mk('Z-3', 'gus.g', 'gus@gmail.com');             // no CNB email: never touched
+  await q("DELETE FROM settings WHERE key='usernames_from_email_v1'");
+  await migrate();
+  const u = async id => (await one('SELECT username, old_username FROM employees WHERE id=$1', [id]));
+  assert.deepEqual(await u(b), { username: 'other', old_username: 'zzed' });
+  assert.equal((await u(a)).username, 'zzed2'); // email name was someone's (old) username: numbered, no ambiguity
+  assert.equal((await u(a)).old_username, 'zoe.zed');
+  assert.equal((await u(d)).username, 'demo.zz');
+  assert.equal((await u(g)).username, 'gus.g');
+  // Old and new usernames both sign in; runs only once.
+  assert.equal((await raw('zoe.zed', 'Zed-Pass-12345')).status, 200);
+  assert.equal((await raw('zzed2', 'Zed-Pass-12345')).status, 200);
+  assert.equal((await raw('other', 'Zed-Pass-12345')).status, 200);
+  await q("UPDATE employees SET username='zoe.zed2' WHERE id=$1", [a]);
+  await migrate();
+  assert.equal((await u(a)).username, 'zoe.zed2');
+  const v = await C.ada.get('/api/admin/signins');
+  assert.ok(v.data.renamed.some(x => x.from === 'zzed' && x.to === 'other' && x.in_use));
+});

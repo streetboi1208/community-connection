@@ -22,6 +22,38 @@ const DEFAULT_DAYS = 14;
 async function migrate(pool) {
   // When set, this account's password is the shared starter password, good until this time.
   await pool.query('ALTER TABLE employees ADD COLUMN IF NOT EXISTS starter_until timestamptz');
+  // The username someone had before it was switched to their email name. It still signs them in, so nobody is
+  // locked out by the switch (src/auth.js login).
+  await pool.query('ALTER TABLE employees ADD COLUMN IF NOT EXISTS old_username text');
+  await pool.query('CREATE INDEX IF NOT EXISTS employees_old_username ON employees(lower(old_username)) WHERE old_username IS NOT NULL');
+  await switchAllOnce(pool);
+}
+
+// One time (Eddie, Dec 13 2026): every existing username becomes the work email name (eddie.montoya -> emontoya).
+// Demo sign-ins and people without a CNB work email are left alone. If the email name is already someone else's,
+// a number is added. Runs once per database; later renames go through the Sign-ins page or the person page.
+const ONCE_KEY = 'usernames_from_email_v1';
+async function switchAllOnce(pool) {
+  const done = await pool.query('SELECT 1 FROM settings WHERE key=$1', [ONCE_KEY]);
+  if (done.rowCount) return;
+  const rows = (await pool.query(`SELECT id, username, work_email FROM employees WHERE emp_no NOT LIKE 'D-%' AND username IS NOT NULL ORDER BY id`)).rows;
+  const taken = async (name, id) => (await pool.query('SELECT 1 FROM employees WHERE (lower(username)=$1 OR lower(old_username)=$1) AND id<>$2', [name, id])).rowCount > 0;
+  const changed = [];
+  for (const e of rows) {
+    const want = U.fromWorkEmail(e.work_email);
+    if (!want || e.username === want) continue;
+    let to = want;
+    for (let i = 2; await taken(to, e.id); i++) to = `${want.slice(0, 37)}${i}`;
+    await pool.query('UPDATE employees SET old_username=$2, username=$3, updated_at=now() WHERE id=$1', [e.id, e.username, to]);
+    changed.push({ id: e.id, from: e.username, to });
+  }
+  await pool.query('INSERT INTO settings (key, value) VALUES ($1,$2) ON CONFLICT (key) DO NOTHING',
+    [ONCE_KEY, JSON.stringify({ at: new Date().toISOString(), changed: changed.length })]);
+  if (changed.length) {
+    await pool.query("INSERT INTO audit_log (actor_id, action, target, detail) VALUES (NULL, 'usernames.from_email', 'employees', $1)",
+      [JSON.stringify({ changed: changed.length, automatic: true })]);
+    console.log(`Usernames: switched ${changed.length} to the work email name (old usernames still sign in).`);
+  }
 }
 const isAdmin = u => (u?.roles || []).includes('admin') && !u.viewAs;
 async function perms(user) {
@@ -76,9 +108,14 @@ r.get('/admin/signins', needView, async (req, res) => {
     WHERE a.action='login.starter' AND a.at > now() - interval '60 days' AND ($1::int IS NULL OR e.market_id=$1)
     ORDER BY a.actor_id, a.at`, [m]);
   used.sort((x, y) => new Date(y.at) - new Date(x.at));
+  // Switched usernames: the old one still works, but people who already use the app should hear the new one.
+  const renamed = await many(`SELECT e.id, e.first_name || ' ' || e.last_name AS name, e.old_username AS "from", e.username AS "to",
+      (e.pass_hash IS NOT NULL AND NOT e.must_change) AS in_use
+    FROM employees e WHERE e.active AND e.old_username IS NOT NULL AND e.emp_no NOT LIKE 'D-%' AND ($1::int IS NULL OR e.market_id=$1)
+    ORDER BY in_use DESC, e.last_name, e.first_name`, [m]);
   res.json({
     starter: s ? { set: true, days: s.days, setAt: s.set_at, setBy: s.set_by } : { set: false, days: DEFAULT_DAYS },
-    counts: c, waiting, noEmail, used: used.slice(0, 200), canManage: isAdmin(req.user)
+    counts: c, waiting, noEmail, renamed, used: used.slice(0, 200), canManage: isAdmin(req.user)
   });
 });
 
@@ -152,7 +189,7 @@ r.post('/admin/signins/usernames', needAdmin, async (req, res) => {
     if (e.username && inUse && !all) { skippedInUse.push({ id: e.id, name: `${e.first_name} ${e.last_name}`, from: e.username, to: want }); continue; }
     const to = dry ? ((await U.taken(want, e.id)) ? `${want}2` : want) : await U.unique(want, e.id);
     changes.push({ id: e.id, name: `${e.first_name} ${e.last_name}`, from: e.username, to, inUse, numbered: to !== want });
-    if (!dry) await q('UPDATE employees SET username=$2, updated_at=now() WHERE id=$1', [e.id, to]);
+    if (!dry) await q('UPDATE employees SET old_username=COALESCE($3, old_username), username=$2, updated_at=now() WHERE id=$1', [e.id, to, e.username]);
   }
   if (!dry && changes.length) await audit(req.user.id, 'usernames.from_email', 'employees', { changed: changes.length, include_signed_in: all });
   res.json({ ok: true, dry, changes, skippedInUse, noEmail });
@@ -170,7 +207,7 @@ r.post('/admin/people/:id/username', async (req, res) => {
   if (!U.RULE.test(name)) throw new Bad(U.RULE_TEXT);
   if (name === e.username) return res.json({ ok: true, username: name });
   if (await U.taken(name, id)) throw new Bad(`The username ${name} is already taken.`, 409);
-  await q('UPDATE employees SET username=$2, updated_at=now() WHERE id=$1', [id, name]);
+  await q('UPDATE employees SET old_username=COALESCE($3, old_username), username=$2, updated_at=now() WHERE id=$1', [id, name, e.username]);
   await audit(req.user.id, 'username.changed', `employee:${id}`, { from: e.username, to: name });
   res.json({ ok: true, username: name });
 });

@@ -130,7 +130,9 @@ async function login(req, res) {
   const password = String(req.body?.password || '');
   const generic = { error: 'That username and password combination is not right.' };
   if (!username || !password) return res.status(400).json(generic);
-  const u = await one('SELECT id, pass_hash, failed_logins, locked_until, active, must_change, roles, totp_enabled_at, starter_until FROM employees WHERE lower(username)=$1', [username]);
+  const u = await one('SELECT id, pass_hash, failed_logins, locked_until, active, must_change, roles, totp_enabled_at, starter_until FROM employees WHERE lower(username)=$1', [username])
+    // A username switched to the email name (eddie.montoya -> emontoya) still works, so nobody is locked out.
+    || await one('SELECT id, pass_hash, failed_logins, locked_until, active, must_change, roles, totp_enabled_at, starter_until FROM employees WHERE lower(old_username)=$1 AND NOT EXISTS (SELECT 1 FROM employees x WHERE lower(x.username)=$1) ORDER BY id LIMIT 1', [username]);
   if (!u || !u.active) {
     checkPassword(password, 'scrypt$AAAA$AAAA');
     await audit(null, 'login.failed', `username:${username.slice(0, 60)}`, { ip: req.ip, unknown: true });

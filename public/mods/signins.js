@@ -37,6 +37,10 @@
       <div class="panel"><h2>Haven't Signed in Yet (${d.waiting.length})</h2>
         ${C().tbl(['Name', 'Username', 'Market', 'Password', 'Good until'], d.waiting.map(w => `<tr><td><a href="#/admin/person/${w.id}">${esc(w.name)}</a></td><td>${esc(w.username || '')}</td><td>${esc(w.market)}</td><td>${w.kind === 'starter' ? 'Starter' : 'Personal temporary'}</td><td>${w.kind === 'starter' ? (w.expired ? '<span class="pill">Expired</span>' : day(w.until)) : 'Until they sign in'}</td></tr>`))}</div>
 
+      ${d.renamed.length ? `<div class="panel"><h2>Usernames Switched to the Email Name (${d.renamed.length})</h2>
+        <p class="muted" style="margin:0">Their old username still signs them in, so nobody is locked out. ${d.renamed.filter(x => x.in_use).length ? `Let the ${d.renamed.filter(x => x.in_use).length} marked "Already uses the app" know their new username.` : ''}</p>
+        ${C().tbl(['Name', 'Old username (still works)', 'New username', ''], d.renamed.map(x => `<tr><td><a href="#/admin/person/${x.id}">${esc(x.name)}</a></td><td>${esc(x.from)}</td><td><b>${esc(x.to)}</b></td><td>${x.in_use ? '<span class="pill warn">Already uses the app</span>' : ''}</td></tr>`))}</div>` : ''}
+
       <div class="panel"><h2>Signed in With the Starter Password</h2>
         <p class="muted" style="margin:0">If someone says they never signed in but they're on this list, reset their password on their page and tell an Administrator. The network address helps IT look into it.</p>
         ${C().tbl(['Name', 'Username', 'First signed in', 'Network address'], d.used.map(u => `<tr><td><a href="#/admin/person/${u.id}">${esc(u.name)}</a></td><td>${esc(u.username || '')}</td><td>${when(u.at)}</td><td>${esc(u.ip || '')}</td></tr>`))}</div>
