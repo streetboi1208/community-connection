@@ -9,7 +9,7 @@ also work, so hosting can change later.
 1. Render dashboard > **community-connection-pilot** (the web service) > **Disks** > **Add disk**.
 2. Mount path: `/var/data`. Size: **10 GB** to start. Render lists disks at $0.25 per GB per month, so 10 GB is about $2.50 a month ([pricing](https://render.com/pricing)).
 3. Click **Add disk**. Render redeploys the app.
-4. **Environment** > add `VIDEO_DIR` = `/var/data/videos` > Save. Render redeploys again.
+4. Optional: **Environment** > add `VIDEO_DIR` = `/var/data/videos`. Since Dec 14 2026 the app finds a disk mounted at `/var/data` on its own and uses `/var/data/videos`, so a missed variable doesn't turn uploads off.
 5. In the app, open **Admin Desk > Video Library**. The yellow "Uploads are off" note is replaced by "Video disk: … free".
 
 Know before you add it ([Render disk docs](https://render.com/docs/disks)):
@@ -42,3 +42,13 @@ Optional: `VIDEO_MAX_MB` (default 1500) caps a single upload.
 
 Uploaded videos play from the app's own address, so they work wherever the app works. Vimeo/YouTube links need IT to
 allow `player.vimeo.com` and `*.vimeocdn.com` (Vimeo), or YouTube, on the bank network. On cell data they always play.
+
+## Adding several videos at once
+
+Admin Desk > Video Library > **Add Several Videos** (`#/admin/videos/bulk`). Pick a folder (or several files), choose the
+collection and market, check the titles (taken from the file names, minus tags like "(1080p)"), then **Upload All as Drafts**.
+- Each video becomes its own draft. Nothing is published; each still needs captions and someone else's approval.
+- A `.vtt` or `.srt` file with the same name as a video (anywhere in the picked folder) is attached as its captions.
+- Videos inside a subfolder whose name starts with "Not used" are uploaded too, titled "(Older Cut)" unless the name says so.
+- Folders whose names start with `_` are skipped.
+- Running it again on the same folder skips videos already uploaded and finishes any that stopped part way.

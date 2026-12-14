@@ -10,6 +10,10 @@ services:
     buildCommand: npm ci --omit=dev
     startCommand: node db/seed.js && node src/server.js
     healthCheckPath: /healthz
+    # Video Library files (Beyond the Bank, CNB Videos) live on a persistent disk that Eddie added in the dashboard on
+    # Dec 14 2026: mount path /var/data, 10 GB, about $2.50/mo. It is NOT declared here on purpose: a "disk:" block whose
+    # name doesn't match the dashboard disk could make a Blueprint sync replace it and lose the videos. Manage it in
+    # Render > the service > Disks. A disk means a short downtime per deploy and one instance; it can grow, never shrink.
     envVars:
       - key: NODE_ENV
         value: production
@@ -17,6 +21,8 @@ services:
         value: "1"
       - key: APP_TZ
         value: America/Chicago
+      - key: VIDEO_DIR
+        value: /var/data/videos   # optional: the app also finds the disk at /var/data on its own
       - key: DATABASE_URL
         fromDatabase:
           name: community-connection-db
