@@ -2291,7 +2291,17 @@
         <td><input class="input" data-title="${k}" value="${esc(x.title)}" maxlength="120"></td><td><small>${esc(x.source)}</small></td><td class="num">${x.files.length}</td>
         <td><select class="input" data-mkt="${k}">${mopts(/lubbock|ttu/i.test(x.name) ? 'Lubbock' : /dallas|dfw|fort worth/i.test(x.name) ? 'Dallas' : 'Permian Basin')}</select></td>
         <td><small>${x.inGallery ? 'Already in the Photo Gallery' : x.final.length ? `Final folder (${x.other.length} others ignored)` : 'No Final folder: not uploaded unless you tick it'}</small></td></tr>`))}
-      <div class="btnrow"><button class="btn red" id="pgo">Upload <span id="pcount">${total()}</span> photos</button></div><div id="pprog" aria-live="polite"></div>`;
+      <div class="btnrow"><button class="btn red" id="pgo">Upload <span id="pcount">${total()}</span> photos</button>${list.some(x => !x.final.length) ? `<button class="btn" id="pmiss" type="button">Download folders missing a Final (${list.filter(x => !x.final.length).length})</button>` : ''}</div><div id="pprog" aria-live="polite"></div>`;
+    // A checklist of event folders with no Final folder, so they can be exported and picked again later.
+    const miss = $('#pmiss');
+    if (miss) miss.addEventListener('click', () => {
+      const cell = v => `"${String(v).replace(/"/g, '""')}"`;
+      const rows = list.filter(x => !x.final.length).map(x => [x.month, x.name, x.other.length, [x.root, x.month, x.name].filter(Boolean).join('/')].map(cell).join(','));
+      const csv = ['Month,Event folder,Photos (no Final),Folder path', ...rows].join('\r\n');
+      const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
+      a.download = `missing-final-folders-${S.meta.today}.csv`; document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    });
     $('#pplan').querySelectorAll('[data-use]').forEach(c => c.addEventListener('change', () => { list[c.dataset.use].use = c.checked; $('#pcount').textContent = total(); }));
     const go2 = $('#pgo'); if (!go2) return;
     go2.addEventListener('click', async () => {
