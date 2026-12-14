@@ -89,6 +89,12 @@ test('the sample is a draft that needs department validation; employees cannot s
   assert.ok(s.blockers.includes('Department validation') && s.blockers.includes('Compliance review'));
   assert.equal(s.dept_id, cardDept, 'owner picked from a department named like "card"');
   assert.deepEqual((await C.eve.get('/api/roleplay')).data.scenarios, []);
+  // Admins and Compliance see the draft on the employee page as a preview; trying it is practice only.
+  const pv = (await C.ada.get('/api/roleplay')).data.scenarios;
+  assert.equal(pv.length, 1); assert.equal(pv[0].draft, true); assert.equal(pv[0].needsDept, true);
+  assert.equal((await C.cora.get('/api/roleplay')).data.scenarios[0].draft, true);
+  const tryIt = (await C.ada.post(`/api/roleplay/${sid}/start`, { path: 'dept' })).data;
+  assert.equal(tryIt.practice, true); assert.match(tryIt.screen, /Temporarily blocked/);
   assert.equal((await C.eve.post(`/api/roleplay/${sid}/start`)).status, 404);
   assert.equal((await C.eve.get('/api/admin/roleplay')).status, 403);
   // Publish is blocked; the placeholder step has to be replaced before validation; only Compliance can review.
