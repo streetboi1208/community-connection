@@ -571,10 +571,10 @@
   }
   // The four shortcuts sit right under the hero, so nobody scrolls or opens More to reach them (Eddie, Dec 13).
   function quickRow() {
-    return `<nav class="xquick" aria-label="Shortcuts">${EXPLORE.map(([v, l, icn]) => `<a href="${v === 'gallery' ? '#/gallery' : live(v) || '/preview?view=' + v}">${I[icn]}<span>${l}</span></a>`).join('')}</nav>${exploreNote()}`;
+    return `<nav class="xquick" aria-label="Shortcuts">${EXPLORE.filter(([v]) => v === 'gallery' || live(v) || hasAdmin()).map(([v, l, icn]) => `<a href="${v === 'gallery' ? '#/gallery' : live(v) || '/preview?view=' + v}">${I[icn]}<span>${l}</span></a>`).join('')}</nav>${exploreNote()}`;
   }
   function exploreNote() {
-    const pv = EXPLORE.filter(([v]) => v !== 'gallery' && !live(v)).map(x => x[1]);
+    const pv = hasAdmin() ? EXPLORE.filter(([v]) => v !== 'gallery' && !live(v)).map(x => x[1]) : [];
     if (!pv.length) return '';
     const list = pv.length === 1 ? pv[0] : pv.slice(0, -1).join(', ') + ' and ' + pv[pv.length - 1];
     return `<p class="xnote">${list} ${pv.length === 1 ? 'opens' : 'open'} the preview: sample data, nothing is saved.</p>`;
@@ -1113,8 +1113,10 @@
   // Every module in one place, grouped. Items not yet live open the full preview (sample data).
   function vMore() {
     const row = ([href, label, , icn, tag]) => `<a href="${href}">${ic(icn)}<span class="xtx"><b>${esc(label)}</b></span>${tag ? `<span class="xtag">${tag}</span>` : ''}${chev()}</a>`;
-    const group = (title, rows) => rows.length ? `<section class="xsec"><div class="xgrp">${title}</div><div class="xlist">${rows.map(row).join('')}</div></section>` : '';
-    const pv = (v, l, sub, icn, admin) => (live(v) ? [live(v), l, sub, icn] : [`/preview?view=${v}${admin ? '&admin=1' : ''}`, l, sub, icn, 'Preview']);
+    let anyPv = false;
+    const group = (title, rows) => { rows = rows.filter(Boolean); if (rows.some(r => r[4] === 'Preview')) anyPv = true; return rows.length ? `<section class="xsec"><div class="xgrp">${title}</div><div class="xlist">${rows.map(row).join('')}</div></section>` : ''; };
+    // Not built yet: people with a role see the sample-data preview; everyone else doesn't see the item at all.
+    const pv = (v, l, sub, icn, admin) => (live(v) ? [live(v), l, sub, icn] : hasAdmin() ? [`/preview?view=${v}${admin ? '&admin=1' : ''}`, l, sub, icn, 'Preview'] : null);
     const av = S.me.has_photo ? `<img class="avimg" alt="" src="/api/people/${S.me.id}/photo">` : esc((S.me.first_name[0] + S.me.last_name[0]).toUpperCase());
     const tiles = [
       hasAdmin() ? `<a class="nv" href="#/admin">${I.grid}Admin Desk${waitingTotal() ? ` <span class="xbdg" style="position:static;margin-left:auto">${waitingTotal()}</span>` : ''}</a>` : '',
@@ -1132,7 +1134,7 @@
       + (tiles ? `<div class="xduo">${tiles}</div>` : '') + '<div id="mSurveys"></div>' + inst + body
       + `<section class="xsec"><div class="xgrp">Account</div><div class="xlist"><a href="#/password">${ic('key')}<span class="xtx"><b>Change password</b></span>${chev()}</a>
         <button class="xred" id="mOut">${ic('out')}<span class="xtx"><b>Sign out</b></span></button></div></section>
-      <p class="xnote">"Preview" items open the full preview: sample data, nothing is saved.</p>`;
+      ${anyPv ? '<p class="xnote">"Preview" items open the full preview: sample data, nothing is saved.</p>' : ''}`;
     // Open employee surveys (anonymous ones never record who answered).
     fetch('/api/surveys/open', { credentials: 'same-origin' }).then(r => r.ok ? r.json() : []).then(list => {
       const el = document.getElementById('mSurveys'); if (!el || !list.length) return;
