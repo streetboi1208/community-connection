@@ -547,7 +547,16 @@ r.get('/activity', async (req, res) => {
             (SELECT count(*)::int FROM waitlist w2 WHERE w2.shift_id=w.shift_id AND w2.created_at <= w.created_at) AS place
        FROM waitlist w JOIN shifts s ON s.id=w.shift_id JOIN opportunities o ON o.id=s.opp_id
       WHERE w.employee_id=$1 AND s.date >= $2::date ORDER BY s.date, s.start_time`, [req.user.id, today()]);
-  res.json({ upcoming, hours, waiting });
+  // Year toggle and comparisons: approved volunteer hours by day, all years (board service stays separate),
+  // and points earned per year. The hours list above stops at 200 rows, so totals never come from it.
+  const byDay = Object.fromEntries((await many(
+    `SELECT to_char(date,'YYYY-MM-DD') AS d, sum(minutes)::int AS m FROM hours
+      WHERE employee_id=$1 AND status='approved' GROUP BY 1 ORDER BY 1`, [req.user.id])).map(x => [x.d, x.m]));
+  const pointsByYear = {};
+  for (const l of await Pts.ledger({ employeeIds: [req.user.id] })) {
+    const y = l.date.slice(0, 4); pointsByYear[y] = Math.round(((pointsByYear[y] || 0) + l.points) * 100) / 100;
+  }
+  res.json({ upcoming, hours, waiting, byDay, pointsByYear, today: today() });
 });
 
 // My points: every tracked hour and event this year, with what it earned.
