@@ -827,7 +827,7 @@
           <label class="sr" for="t6St">Status</label><select class="input" id="t6St"><option value="">Any status</option>${[['active', 'In use'], ['unsettled', 'Not settled yet'], ['retired', 'Retired']].map(([v, l]) => `<option value="${v}" ${S_601.status === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
           <form id="t6Qf" role="search" style="flex:1;min-width:180px"><label class="sr" for="t6Q">Search</label><input class="input" id="t6Q" type="search" placeholder="Search The 601" value="${esc(S_601.q)}"></form></div>
         ${groups.map(g => `<h2 class="t6-sec">${esc(g.name)}${/^Products/.test(g.name) ? ' <span class="pill">Product library</span>' : ''}</h2>
-          <div class="xlist cl-list">${g.rows.map(t => `<a href="#/admin/601/${t.id}"><span class="xtx"><b>${esc(t.title)}</b>${t.body ? `<small class="t6-body">${esc(t.body)}</small>` : ''}<small>${t.kind === 'source' ? 'Source' : 'Last checked ' + d601(t.last_checked) + ' · Recheck by ' + d601(t.recheck_on)}</small><span class="cl-pills">${pills601(t)}${t.ledger_tip_status === 'pending' ? '<span class="pill warn">Ledger tip to review</span>' : t.ledger_tip_status === 'approved' ? '<span class="pill ok">Ledger tip</span>' : ''}</span></span>${chev()}</a>`).join('')}</div>`).join('')
+          <div class="xlist cl-list">${g.rows.map(t => `<a href="#/admin/601/${t.id}"><span class="xtx"><b>${esc(t.title)}</b>${t.body ? `<small class="t6-body">${esc(t.body)}</small>` : ''}<small>${t.kind === 'source' ? 'Source' : 'Updated ' + d601(String(t.updated_at).slice(0, 10)) + ' · Last checked ' + d601(t.last_checked) + (t.checked_by_name ? ' by ' + esc(t.checked_by_name) : '') + ' · Recheck by ' + d601(t.recheck_on)}</small><span class="cl-pills">${pills601(t)}${t.ledger_tip_status === 'pending' ? '<span class="pill warn">Ledger tip to review</span>' : t.ledger_tip_status === 'approved' ? '<span class="pill ok">Ledger tip</span>' : ''}</span></span>${chev()}</a>`).join('')}</div>`).join('')
         || '<div class="cl-empty"><span class="xtx"><b>Nothing matches these filters.</b></span></div>'}`;
     $('#t6Games').addEventListener('click', () => { Object.assign(S_CF, { kind: '', status: '', topic: '', attention: false, featured: false, q: '', from601: true }); go('#/admin/content'); });
     $('#t6Due').addEventListener('click', () => { S_601.due = !S_601.due; v601(); });
@@ -865,7 +865,7 @@
         <div class="field"><label for="title">Title</label><input class="input" id="title" value="${esc(t.title)}" maxlength="200" required ${ro}></div>
         <div class="field span2"><label for="body">Details</label><textarea class="input" id="body" rows="${t.kind === 'branch' ? 8 : 4}" maxlength="4000" ${ro}>${esc(t.body)}</textarea><small>Facts only, as checked. No customer information and no interest rates.</small></div>
         <div class="field"><label for="status">Status</label><select class="input" id="status" ${ro}>${[['active', 'In use'], ['unsettled', 'Not settled yet: do not use'], ['retired', 'Retired (kept for the record)']].map(([v, l]) => `<option value="${v}" ${t.status === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
-        <div class="field"><label for="last_checked">Last checked</label><input class="input" id="last_checked" type="date" value="${String(t.last_checked).slice(0, 10)}" ${ro}>${t.checked_by_name ? `<small>By ${esc(t.checked_by_name)}.</small>` : ''}</div>
+        <div class="field"><label for="last_checked">Last checked (reviewed)</label><input class="input" id="last_checked" type="date" value="${String(t.last_checked).slice(0, 10)}" ${ro}>${t.checked_by_name ? `<small>By ${esc(t.checked_by_name)}.</small>` : ''}${!isNew && t.updated_at ? `<small>Last updated ${fmtDate(String(t.updated_at).slice(0, 10), { month: 'short', day: 'numeric', year: 'numeric' })}${t.updated_by_name ? ' by ' + esc(t.updated_by_name) : ''}.</small>` : ''}</div>
         <label class="toggle span2"><input type="checkbox" id="changes_often" ${t.changes_often ? 'checked' : ''} ${ro}><span class="sw"></span><small><b>Changes often</b> (people, hours, fees, balances). Needs a recheck every 90 days instead of yearly.</small></label>
         <label class="toggle span2"><input type="checkbox" id="internal" ${t.internal ? 'checked' : ''} ${ro}><span class="sw"></span><small>Includes wording from the internal Products guide. Never on a public page.</small></label>
         <div class="field span2"><label for="note">Admin note (optional)</label><input class="input" id="note" value="${esc(t.note || '')}" maxlength="500" ${ro}></div>
@@ -2628,13 +2628,17 @@
       <p class="chatfine" id="micNote" hidden></p>
       <p class="chatfine">${name} can make mistakes, so double-check anything important. Questions are saved so admins can improve answers. Never enter customer, account or personal contact details.${S.chat.length ? ' <button class="linkbtn" id="chatClear" type="button">Start over</button>' : ''}</p>`;
     const box = $('#chat');
+    // "Source" link: hover (or tap on a phone) shows the item, when it was last updated and who last reviewed it.
+    const sd = d => d ? fmtDate(d, { month: 'short', day: 'numeric', year: 'numeric' }) : 'not recorded';
+    // (one line: chat bubbles keep line breaks, so no newlines inside this markup)
+    const srcChip = x => `<details class="srcd"><summary>Source</summary><span class="srcpop" role="note">`
+      + `<b>${esc(x.id.startsWith('G') ? 'App guide' : 'The 601')}: ${esc(x.section)} › ${esc(x.title)}</b>`
+      + `<span>Last updated ${sd(x.updated)}</span>`
+      + (x.id.startsWith('G') ? '' : `<span>Last reviewed ${sd(x.reviewed)}${x.reviewedBy ? ' by ' + esc(x.reviewedBy) : ''}</span>`) + '</span></details>';
     const paint = () => {
       box.innerHTML = (S.chat.length ? '' : `<div class="msg bot"><span class="who">${name}</span>Hi ${esc(S.me.first_name)}! ${S.asst.open ? 'What can I help you with?' : `I've reached this month's limit and will be back on the 1st. Until then, the Culture Committee can help.`}</div>`)
         + S.chat.map((m, i) => m.role === 'user' ? `<div class="msg me">${esc(m.content)}</div>`
-          : `<div class="msg bot ${m.outcome === 'not_found' ? 'unknown' : ''}"><span class="who">${name} · AI</span>${esc(m.content)}
-            ${m.note ? `<span class="note">${esc(m.note)}</span>` : ''}
-            ${m.sources && m.sources.length ? `<span class="src">From: ${m.sources.map(x => esc(x.id.startsWith('G') ? 'App guide, ' + x.section : 'The 601, ' + x.section)).filter((v, j, a) => a.indexOf(v) === j).join('; ')}</span>` : ''}
-            ${m.id ? `<span class="fb"><button type="button" data-fb="${i}" data-v="1" aria-pressed="${m.helpful === true}">${I.thumb}Helpful</button><button type="button" class="down" data-fb="${i}" data-v="0" aria-pressed="${m.helpful === false}">${I.thumb}Not helpful</button></span>` : ''}</div>`).join('');
+          : `<div class="msg bot ${m.outcome === 'not_found' ? 'unknown' : ''}"><span class="who">${name} · AI</span>${esc(m.content)}${m.note ? `<span class="note">${esc(m.note)}</span>` : ''}${m.sources && m.sources.length ? `<span class="src">${m.sources.map(srcChip).join('')}</span>` : ''}${m.id ? `<span class="fb"><button type="button" data-fb="${i}" data-v="1" aria-pressed="${m.helpful === true}">${I.thumb}Helpful</button><button type="button" class="down" data-fb="${i}" data-v="0" aria-pressed="${m.helpful === false}">${I.thumb}Not helpful</button></span>` : ''}</div>`).join('');
       $('#sugg').innerHTML = !S.chat.length && S.asst.open ? `<div class="chatsugg">${SUGGEST.map(x => `<button type="button" data-s="${esc(x)}">${esc(x)}</button>`).join('')}</div>` : '';
     };
     paint();

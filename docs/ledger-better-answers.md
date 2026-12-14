@@ -21,6 +21,14 @@ Go to Your tools → AI assistant. Two filters show where to start:
 
 Flag a question to follow up on it later.
 
+## Checking where an answer came from
+Ledger's answers don't list their sources in the text. Under each answer is a **Source** link. Hover over it on a computer, or tap it on a phone, to see:
+- the item it came from
+- when that item was last updated
+- when it was last reviewed, and who reviewed it
+
+App guide answers show only the last-updated date.
+
 ## What Ledger does on its own
 - It thanks people for volunteering only when the question is about volunteering, hours or points.
 - It thanks people for taking care of customers when the question is about serving customers.
