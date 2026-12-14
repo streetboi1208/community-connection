@@ -2213,7 +2213,7 @@
     const [{ rows }, { sources }] = await Promise.all([get('/admin/import/albums'), get('/admin/import/gallery-sources')]);
     const mopts = sel => S.meta.markets.map(m => `<option value="${m.id}" ${m.name === sel ? 'selected' : ''}>${esc(m.name)}</option>`).join('');
     el.innerHTML = `<div class="panel" style="max-width:980px"><h2>Bulk Upload by Event</h2>
-        <p class="muted" style="margin:0">Pick your <b>CNB 2026</b> folder (or any folder of event folders). Each event folder becomes an album, using only the photos in its <b>Final</b> folder when it has one. Photos are resized to 1,400 px and camera and GPS details are removed before upload. Albums start as drafts; only you and Marketing see them until you publish.</p>
+        <p class="muted" style="margin:0">Pick your <b>CNB 2026</b> folder (or any folder of event folders). Each event folder becomes an album, using only the photos in its <b>Final</b> folder. Event folders without a Final folder start unticked. Photos are resized to 1,400 px and camera and GPS details are removed before upload. Albums start as drafts; only you and Marketing see them until you publish.</p>
         <div class="field"><label for="pdir">Folder of event folders</label><input class="input" type="file" id="pdir" webkitdirectory multiple></div>
         <div id="pplan"></div></div>
       <div class="panel" style="max-width:980px"><h2>Add Photos to One Event</h2>
@@ -2253,6 +2253,9 @@
   }
 
   // Group a picked folder into events: <root>/<MM>/<Event>/(Final/)photo.jpg or <root>/<Event>/photo.jpg
+  // "Final", "FINAL", "FInal " (trailing space) all count as the Final folder.
+  const FINAL_RX = /^\s*final\s*$/i;
+  const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
   function planFolder(all, builtIn, mopts, drawAlbums) {
     const ev = new Map();
     for (const f of all) {
@@ -2261,10 +2264,11 @@
       const root = seg.length > 1 ? seg[0] : ''; const dirs = seg.slice(1, -1);
       let month = '', name;
       if (dirs.length && /^\d{1,2}$/.test(dirs[0])) { month = dirs[0].padStart(2, '0'); name = dirs[1] || ''; } else name = dirs[0] || root || 'Photos';
-      if (!name || /^final$/i.test(name)) name = root || 'Photos';
+      name = name.trim();
+      if (!name || FINAL_RX.test(name)) name = root || 'Photos';
       const key = `${month}/${name}`;
       if (!ev.has(key)) ev.set(key, { key, month, name, root, final: [], other: [] });
-      (dirs.some(d => /^final$/i.test(d)) ? ev.get(key).final : ev.get(key).other).push(f);
+      (dirs.some(d => FINAL_RX.test(d)) ? ev.get(key).final : ev.get(key).other).push(f);
     }
     const list = [...ev.values()].sort((a, b) => a.key.localeCompare(b.key));
     const yr = (list[0] && /20\d\d/.exec(list[0].root)) ? /20\d\d/.exec(list[0].root)[0] : S.meta.today.slice(0, 4);
@@ -2272,17 +2276,21 @@
     list.forEach(x => {
       x.files = x.final.length ? x.final : x.other;
       x.inGallery = built.has(`${x.month}/${x.name}`.toLowerCase());
-      // Eddie's rule (Nov 17): no Final folder and 20 or more photos means review first.
-      x.use = !x.inGallery && (x.final.length > 0 || x.other.length < 20);
+      // Eddie's rule (Dec 14): only photos in a Final folder are uploaded. Events without one start unchecked
+      // (they are on the audit list for review); an admin can still tick one on purpose.
+      x.use = !x.inGallery && x.final.length > 0;
       x.source = [x.root, x.month, x.name].filter(Boolean).join('/');
       x.title = x.name.replace(/[_-]+/g, ' ').replace(/\s+/g, ' ').trim();
     });
+    // The same event name in several months (Off the Clock, Summer Mummers) gets the month added so albums are told apart.
+    const seen = {}; list.forEach(x => { const t = x.title.toLowerCase(); seen[t] = (seen[t] || 0) + 1; });
+    list.forEach(x => { if (seen[x.title.toLowerCase()] > 1 && x.month && MONTHS[+x.month - 1]) x.title += `, ${MONTHS[+x.month - 1]}`; });
     const total = () => list.filter(x => x.use).reduce((s, x) => s + x.files.length, 0);
     $('#pplan').innerHTML = !list.length ? '<p class="err">No photos found in that folder.</p>' : `<h3>${list.length} Event Folders Found</h3>
       ${tbl(['Use', 'Album name', 'Folder', 'Photos', 'Market', 'Note'], list.map((x, k) => `<tr><td><input type="checkbox" data-use="${k}" ${x.use ? 'checked' : ''} aria-label="Upload ${esc(x.name)}"></td>
         <td><input class="input" data-title="${k}" value="${esc(x.title)}" maxlength="120"></td><td><small>${esc(x.source)}</small></td><td class="num">${x.files.length}</td>
         <td><select class="input" data-mkt="${k}">${mopts(/lubbock|ttu/i.test(x.name) ? 'Lubbock' : /dallas|dfw|fort worth/i.test(x.name) ? 'Dallas' : 'Permian Basin')}</select></td>
-        <td><small>${x.inGallery ? 'Already in the Photo Gallery' : x.final.length ? `Final folder (${x.other.length} others ignored)` : x.other.length >= 20 ? 'No Final folder: review first' : 'No Final folder (under 20 photos)'}</small></td></tr>`))}
+        <td><small>${x.inGallery ? 'Already in the Photo Gallery' : x.final.length ? `Final folder (${x.other.length} others ignored)` : 'No Final folder: not uploaded unless you tick it'}</small></td></tr>`))}
       <div class="btnrow"><button class="btn red" id="pgo">Upload <span id="pcount">${total()}</span> photos</button></div><div id="pprog" aria-live="polite"></div>`;
     $('#pplan').querySelectorAll('[data-use]').forEach(c => c.addEventListener('change', () => { list[c.dataset.use].use = c.checked; $('#pcount').textContent = total(); }));
     const go2 = $('#pgo'); if (!go2) return;
