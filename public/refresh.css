@@ -275,6 +275,15 @@ th,.stbl th{text-transform:none;letter-spacing:0;font-family:var(--body,inherit)
 .chat .msg.bot .who{display:block;font-size:.78rem;font-weight:700;color:var(--xmut);margin-bottom:4px}
 .chat .msg.bot.unknown{border-color:#e9c46a;background:#fffaf0}
 .chat .msg .src{display:block;margin-top:8px;font-size:.8rem;color:var(--xmut)}
+.chat .msg .src{display:flex;flex-wrap:wrap;gap:6px;white-space:normal}
+.srcd{position:relative;display:inline-block}
+.srcd summary{list-style:none;cursor:pointer;color:var(--navy,#1f2a6b);font-weight:600;text-decoration:underline;text-underline-offset:2px;padding:2px 0}
+.srcd summary::-webkit-details-marker{display:none}
+.srcd .srcpop{display:none;white-space:normal;position:absolute;left:0;bottom:calc(100% + 6px);z-index:5;min-width:220px;max-width:min(320px,80vw);padding:10px 12px;border-radius:10px;background:#fff;color:#222;box-shadow:0 6px 24px rgba(0,0,0,.18);border:1px solid #ddd;font-size:.8rem;line-height:1.35}
+.srcd .srcpop b,.srcd .srcpop span{display:block}
+.srcd .srcpop b{margin-bottom:4px}
+.srcd[open] .srcpop{display:block}
+@media (hover:hover){.srcd:hover .srcpop,.srcd:focus-within .srcpop{display:block}}
 .chat .msg .note{display:block;margin-top:8px;font-size:.8rem;color:var(--xmut);font-style:italic}
 .chat .msg .fb{display:flex;gap:6px;margin-top:8px}
 .chat .msg .fb button{border:1px solid var(--xline);background:#fff;border-radius:999px;padding:3px 9px;cursor:pointer;color:var(--xmut);display:inline-flex;align-items:center;gap:4px;font:inherit;font-size:.78rem}

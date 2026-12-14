@@ -93,21 +93,26 @@ function appGuide() {
   return guideCache;
 }
 function guideItems() {
-  const out = []; let section = null; let n = 0;
+  const out = []; let section = null; let n = 0; let updated = null;
   for (const line of appGuide().split(/\r?\n/)) {
     let m;
+    if ((m = line.match(/^Last updated: (\d{4}-\d{2}-\d{2})/))) { updated = m[1]; continue; }
     if ((m = line.match(/^## (.+)$/))) { section = m[1].trim(); continue; }
     if (section && (m = line.match(/^- \*\*(.+?):\*\*\s*(.+)$/))) out.push({ id: `G${++n}`, section, title: m[1].trim(), body: m[2].trim(), product: false });
   }
+  for (const x of out) x.meta = { updated, reviewed: null, reviewedBy: null };
   return out;
 }
 
 // Usable 601 items, in library order. The same rule the games use, plus a second check for rates.
 async function the601Items() {
-  const rows = await many(`SELECT t.id, t.section, t.title, t.body, CASE WHEN t.ledger_tip_status='approved' THEN t.ledger_tip END AS tip
-    FROM the601_items t WHERE ${T.ITEM_OK('t')} ORDER BY t.sort, t.id`);
+  const rows = await many(`SELECT t.id, t.section, t.title, t.body, CASE WHEN t.ledger_tip_status='approved' THEN t.ledger_tip END AS tip,
+      to_char(GREATEST(t.updated_at, t.created_at, CASE WHEN t.ledger_tip_status='approved' THEN t.ledger_tip_ok_at END) AT TIME ZONE 'America/Chicago', 'YYYY-MM-DD') AS updated,
+      to_char(t.last_checked, 'YYYY-MM-DD') AS reviewed, cb.first_name || ' ' || cb.last_name AS reviewed_by
+    FROM the601_items t LEFT JOIN employees cb ON cb.id=t.checked_by WHERE ${T.ITEM_OK('t')} ORDER BY t.sort, t.id`);
   return rows.filter(r => !RATE.test(r.title + ' ' + r.body))
     .map(r => ({ id: `601-${r.id}`, section: r.section, title: r.title, product: T.isProducts(r.section),
+      meta: { updated: r.updated, reviewed: r.reviewed, reviewedBy: r.reviewed_by || null },
       // Approved Ledger tip: extra detail to include and the kind of thanks that fits (reviewed by Compliance).
       body: r.tip && !RATE.test(r.tip) ? `${r.body}\nLEDGER TIP (approved; include this when you use this item): ${r.tip}` : r.body }));
 }
@@ -348,7 +353,7 @@ async function ask(user, rawQuestion, history) {
   else if (out.outcome === 'declined' && answer !== RATE_MSG) answer = Q.declined(user.id);
   else if (out.outcome === 'private') answer = Q.privateLine(user.id);
   const note = out.outcome === 'answered' && cited.some(x => x.product) ? NOT_ADVICE : null;
-  return done(out.outcome, answer, { ...meta, sources: cited.map(x => x.id), cited: cited.map(x => ({ id: x.id, title: x.title, section: x.section })), note });
+  return done(out.outcome, answer, { ...meta, sources: cited.map(x => x.id), cited: cited.map(x => ({ id: x.id, title: x.title, section: x.section, ...x.meta })), note });
 }
 
 // Admin "Test connection": one tiny request. Says what's wrong in plain words; never shows the key.

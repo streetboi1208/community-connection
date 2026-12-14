@@ -11,10 +11,10 @@ const { createApp } = require('../src/server');
 const { makeClient, addPerson } = require('./_client');
 
 let base, server; const Client = makeClient(() => base, { one, q }); const C = {}; let cs;
-const calls = [];
+const calls = []; let reply = null;
 H._setClient(() => ({ messages: { create: async req => {
   calls.push(req);
-  return { stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify({ answer: 'ok', outcome: 'answered', sources: [] }) }], usage: { input_tokens: 10, output_tokens: 5 } };
+  return { stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify(reply ? reply() : { answer: 'ok', outcome: 'answered', sources: [] }) }], usage: { input_tokens: 10, output_tokens: 5 } };
 } } }));
 
 test.before(async () => {
@@ -56,6 +56,18 @@ test('Compliance approves; then Ledger gets the tip with the item', async () => 
   const t = await system();
   assert.match(t, new RegExp(`\\[601-${cs.id}\\] Customer service: \\(432\\) 262-1601\\.; LEDGER TIP \\(approved; include this when you use this item\\): Thank them for taking care of our customers`));
   assert.ok(await one(`SELECT 1 FROM audit_log WHERE action='the601.tip_approved'`));
+});
+
+test('each source carries when it was last updated and who last reviewed it (for the Source link)', async () => {
+  await q(`UPDATE the601_items SET checked_by=(SELECT id FROM employees WHERE username='cy.comp'), last_checked=CURRENT_DATE WHERE id=$1`, [cs.id]);
+  reply = () => ({ answer: '(432) 262-1601', outcome: 'answered', sources: [`601-${cs.id}`, 'G1'] });
+  const r = (await C.eli.post('/api/assistant/ask', { question: 'customer service number?' })).data;
+  reply = null;
+  const s601 = r.sources.find(x => x.id === `601-${cs.id}`);
+  assert.match(s601.updated, /^\d{4}-\d{2}-\d{2}$/);
+  assert.match(s601.reviewed, /^\d{4}-\d{2}-\d{2}$/);
+  assert.equal(s601.reviewedBy, 'cy Tester');
+  assert.equal(r.sources.find(x => x.id === 'G1').updated, '2026-12-12', 'app guide date from its "Last updated" line');
 });
 
 test('editing a tip sends it back for review; writers can\'t approve their own; no rates', async () => {
