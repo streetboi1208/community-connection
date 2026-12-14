@@ -18,6 +18,7 @@
 .fm-step h2{font-family:var(--display);font-weight:500;margin:0 0 6px;font-size:1.25rem}
 .fm-terms{background:var(--surface-2);border-radius:12px;padding:14px 16px;line-height:1.5}
 .fm-terms ul{margin:6px 0 0;padding-left:20px}.fm-terms li{margin:4px 0}
+.fm-note{background:var(--surface-2);border-radius:10px;padding:10px 12px;margin:0 0 10px;line-height:1.45}
 .fm-test{background:var(--warn-bg);color:var(--warn);border-radius:10px;padding:10px 14px;margin:12px 0;font-weight:600;font-size:.92rem}
 .fm-selfie{display:flex;gap:16px;align-items:center;flex-wrap:wrap}
 .fm-selfie canvas{width:150px;height:150px;border-radius:50%;background:var(--surface-2);border:3px solid var(--navy)}
@@ -112,19 +113,20 @@
     const d = await get('/findme');
     if (!d.available) { main.innerHTML = '<div class="panel"><h1>Not Available</h1><p class="muted">Find Me isn\'t switched on right now.</p><a class="btn ghost" href="#/gallery">Photo gallery</a></div>'; return; }
     const head = band('<h1>Find Me</h1><p>Find photos of you in the gallery.</p>') + `<div class="fm-wrap">${d.live ? '' : '<div class="fm-test">Testing mode: only Administrators and Marketing can see Find Me right now.</div>'}`;
-    if (!d.consent) return paintTerms(head, d);
-    if (!d.samples && !d.named) return paintSelfie(head, d);
+    if (!d.consent && !d.paper) return paintTerms(head, d);
+    if (!d.consent || (!d.samples && !d.named)) return paintSelfie(head, d);
     return paintPhotos(head, d);
   }
 
+  const esc = s => C().esc(s);
   const TERMS = d => `<div class="fm-terms"><b>What Find Me does, in plain words</b><ul>
-    <li><b>It's your choice.</b> Saying no changes nothing else in the app, and nobody is told. You can turn it off any time.</li>
+    ${d.paper ? `<li>This is covered by ${esc(d.paper.document)}, which you agreed to as a CNB employee.</li>` : ''}
     <li>You take one selfie. Your phone turns your face into a list of 128 numbers (a "face template"). <b>The selfie itself never leaves your phone</b> and is never saved.</li>
     <li>The 128 numbers are a biometric identifier under Texas law. They're stored encrypted in the app, used only to find you in CNB's photo gallery, and <b>never sold, shared or sent to any outside company</b>.</li>
     <li>Your phone checks gallery photos and tells the app which ones look like you. Other people's faces are compared on your phone and thrown away, never saved.</li>
     <li>Only you see your Photos of You. Admins see that you turned Find Me on (the consent record), never your photos or your face template.</li>
     <li>It can be wrong. You'll be asked "That's me" or "Not me", and you can hide any photo.</li>
-    <li><b>Deleting:</b> turning Find Me off deletes your face template and matches right away. They're also deleted when you leave CNB, 12 months after you agree unless you renew, or if CNB stops using Find Me.</li>
+    <li><b>Deleting:</b> your face template and matches are deleted when you leave CNB, after 12 months without using Find Me, or if CNB stops using Find Me. HR can also have them deleted.</li>
     <li>Questions: ask HR or Eddie Montoya. Terms version ${d.termsVersion}.</li></ul></div>`;
 
   function paintTerms(head, d) {
@@ -139,15 +141,17 @@
   }
 
   function paintSelfie(head, d, again) {
-    const { main, api, toast } = C();
+    const { main, api, toast, esc } = C();
     main.innerHTML = head + `<div class="fm-step"><h2>${again ? 'Take a New Selfie' : 'Take a Selfie'}</h2>
+      ${d.paper && !d.consent ? `<p class="fm-note">Covered by ${esc(d.paper.document)}. Your selfie stays on your phone; only an encrypted face reading is saved, and only you see your matches. <button class="linkbtn" id="fmMore" type="button">Details</button></p><div id="fmMoreBox"></div>` : ''}
       <p class="muted" style="margin-top:0">Face the camera in good light, no sunglasses. Just you in the picture. The photo stays on your phone.</p>
       <div class="fm-selfie"><canvas id="fmPrev" width="160" height="160" aria-label="Your face"></canvas>
         <div><label class="btn red" for="fmFile" style="cursor:pointer">Take selfie</label><input id="fmFile" type="file" accept="image/*" capture="user" hidden>
         <p id="fmMsg" class="muted" style="margin:8px 0 0"></p>
         <div class="btnrow" style="margin-top:8px"><button class="btn" id="fmUse" type="button" hidden>Use this</button>${again ? '<a class="btn ghost" href="#/findme">Cancel</a>' : ''}</div></div></div></div>
-      <div class="fm-step"><button class="linkbtn" id="fmOff" type="button">Turn off Find Me and delete my data</button></div></div>`;
+      </div>`;
     const msg = t => { document.getElementById('fmMsg').textContent = t; };
+    const more = document.getElementById('fmMore'); if (more) more.addEventListener('click', () => { document.getElementById('fmMoreBox').innerHTML = TERMS(d); more.remove(); });
     let face = null;
     document.getElementById('fmFile').addEventListener('change', async e => {
       const f = e.target.files[0]; if (!f) return;
@@ -171,23 +175,12 @@
       if (!face) return;
       try { await api('POST', '/findme/selfie', { descriptor: face.d }); toast('Saved. Now looking for you in the gallery.'); vFind(); } catch (err) { toast(err.message); }
     });
-    wireOff();
-  }
-
-  function wireOff() {
-    const { api, toast, ask, go } = C();
-    const b = document.getElementById('fmOff'); if (!b) return;
-    b.addEventListener('click', async () => {
-      if (!(await ask('Turn off Find Me? Your face template and your Photos of You list are deleted right away, and admins can no longer name you in face groups. You can turn it on again later.', { yes: 'Turn off and delete' }))) return;
-      try { stopScan(); await api('DELETE', '/findme'); toast('Find Me is off. Your face data was deleted.'); go('#/gallery'); } catch (err) { toast(err.message); }
-    });
   }
 
   async function paintPhotos(head, d) {
     const { main, get, api, esc, toast } = C();
     const { photos } = await get('/findme/photos');
     const left = Math.max(0, d.total - d.checked);
-    const soon = d.consent.expires && (Date.parse(d.consent.expires) - Date.now()) < 60 * 864e5;
     main.innerHTML = head + `
       ${d.samples ? `<div class="fm-step" id="fmScan"><h2>Checking the Gallery</h2>
         <div class="fm-prog"><i id="fmBar" style="width:${d.total ? Math.round(d.checked / d.total * 100) : 100}%"></i></div>
@@ -200,18 +193,12 @@
           <small>${esc(photoDate(p.date))}</small>
           ${p.confirmed ? '<div class="tag">✓ You</div>' : `<div class="acts"><button class="yes" data-me="${i}" type="button">That's me</button><button data-not="${i}" type="button">Not me</button></div>`}</div>`).join('')}</div></div>
       <div class="fm-step"><h2>Your Find Me Settings</h2>
-        <p style="margin:0 0 6px">${d.consent.basis === 'company' ? `On, based on the consent CNB has on file${d.consent.basisDoc ? ` (${esc(d.consent.basisDoc)})` : ''}.` : `You agreed on ${esc(fmtDate(d.consent.at))}.`} Your face data is deleted on ${esc(fmtDate(d.consent.expires))} unless you renew.</p>
+        <p style="margin:0 0 6px">${d.consent.basis === 'in_app' ? `You agreed on ${esc(fmtDate(d.consent.at))}.` : `On since ${esc(fmtDate(d.consent.at))}${d.consent.basisDoc ? `, under ${esc(d.consent.basisDoc)}` : ''}.`} Using Find Me keeps your face data; after 12 months without use it's deleted.</p>
         <p class="muted" style="margin:0 0 10px">${d.samples} face sample${d.samples === 1 ? '' : 's'} saved (up to ${d.maxSamples}).</p>
-        <div class="btnrow">${soon || d.consent.basis === 'company' ? '<button class="btn ghost sm" id="fmRenew" type="button">Keep it on for 12 more months</button>' : ''}${d.samples ? '<button class="btn ghost sm" id="fmNew" type="button">Take a new selfie</button>' : ''}<button class="btn ghost sm" id="fmTerms" type="button">Read the terms</button></div>
-        <div id="fmTermsBox"></div>
-        <p style="margin:14px 0 0"><button class="linkbtn" id="fmOff" type="button">Turn off Find Me and delete my data</button></p></div></div>`;
-    wireOff();
+        <div class="btnrow">${d.samples ? '<button class="btn ghost sm" id="fmNew" type="button">Take a new selfie</button>' : ''}<button class="btn ghost sm" id="fmTerms" type="button">Read the terms</button></div>
+        <div id="fmTermsBox"></div></div></div>`;
     const by = id => document.getElementById(id);
     if (by('fmTerms')) by('fmTerms').addEventListener('click', () => { by('fmTermsBox').innerHTML = TERMS(d); });
-    if (by('fmRenew')) by('fmRenew').addEventListener('click', async () => {
-      if (d.consent.basis === 'company') { try { await api('POST', '/findme/consent', { agree: true, termsVersion: d.termsVersion }); } catch (err) { return toast(err.message); } }
-      try { await api('POST', '/findme/renew'); toast('Kept on for 12 more months.'); vFind(); } catch (err) { toast(err.message); }
-    });
     document.querySelectorAll('#fmNew').forEach(b => b.addEventListener('click', () => paintSelfie(head, d, true)));
     by('fmGrid').addEventListener('click', async e => {
       const o = e.target.closest('[data-open]'), me = e.target.closest('[data-me]'), no = e.target.closest('[data-not]');
@@ -374,7 +361,7 @@
   }
 
   // ---------- Administrators: #/admin/findme ----------
-  const ACT = { 'findme.consented': 'Agreed (in app)', 'findme.renewed': 'Renewed', 'findme.enrolled': 'Took a selfie', 'findme.checked': 'Checked photos', 'findme.confirmed': 'That\'s me',
+  const ACT = { 'findme.consented': 'Started Find Me', 'findme.renewed': 'Renewed', 'findme.enrolled': 'Took a selfie', 'findme.checked': 'Checked photos', 'findme.confirmed': 'That\'s me',
     'findme.not_me': 'Not me', 'findme.deleted': 'Face data deleted', 'findme.deleted_all': 'Deleted everyone\'s face data', 'findme.settings': 'Settings changed',
     'findme.group_run': 'Found faces in albums', 'findme.group_named': 'Named a face group', 'findme.group_deleted': 'Deleted a face group', 'findme.face_removed': 'Removed a face from a group',
     'findme.unnamed_deleted': 'Unnamed faces deleted (30 days)' };
@@ -382,7 +369,7 @@
     const { get, main, esc, api, toast, ask, I } = C();
     const d = await get('/admin/findme');
     const s = d.settings, st = d.stats, cb = s.consent_basis || {};
-    const why = { withdrawn: 'turned it off', expired: '12 months passed', left: 'left CNB', not_a_tester: 'not a tester', feature_off: 'feature off 30 days', no_consent: 'no consent', admin_deleted_all: 'admin deleted all' };
+    const why = { withdrawn: 'turned it off', admin_removed: 'deleted by an admin', expired: '12 months unused', left: 'left CNB', not_a_tester: 'not a tester', feature_off: 'feature off 30 days', no_consent: 'no consent', admin_deleted_all: 'admin deleted all' };
     const detail = x => { const dd = x.detail || {}; if (x.action === 'findme.settings') return `on: ${dd.enabled ? 'yes' : 'no'}, everyone: ${dd.live ? 'yes' : 'no'}, groups: ${dd.grouping ? 'yes' : 'no'}, strictness ${dd.threshold}`;
       if (x.action === 'findme.deleted') return `${esc(why[dd.reason] || dd.reason || '')}${dd.samples != null ? ` · ${dd.samples} samples, ${dd.matches} matches${dd.groups ? `, ${dd.groups} groups` : ''}` : ''}`;
       if (x.action === 'findme.checked') return `${dd.photos} photos, ${dd.matched} matched`;
@@ -395,8 +382,8 @@
         <label class="fm-sw"><input type="checkbox" name="enabled" ${s.enabled ? 'checked' : ''}><span><b>Find Me is on</b><br><small class="muted">Off hides everything. Face data is kept 30 days after switching off (in case it's a pause), then deleted.</small></span></label>
         <label class="fm-sw"><input type="checkbox" name="live" ${s.live ? 'checked' : ''}><span><b>Open to every employee</b><br><small class="muted">Unchecked = testing mode: only Administrators and Marketing see Find Me.</small></span></label>
         <label class="fm-sw"><input type="checkbox" name="grouping" ${s.grouping ? 'checked' : ''}><span><b>Face groups</b> (Marketing and Administrators)<br><small class="muted">Find every face in chosen albums and name the groups. Needs the consent basis below. Turning this off deletes faces nobody has named.</small></span></label>
-        <h2 style="margin-top:14px">Consent Basis for Face Groups</h2>
-        <p class="muted" style="margin-top:0">Face groups name people who didn't take the selfie step themselves, so record which signed form or policy covers face recognition.</p>
+        <h2 style="margin-top:14px">Consent on File</h2>
+        <p class="muted" style="margin-top:0">The policy or signed form that covers face recognition (now the Employee Personnel Policy). With it named here, employees see a one-line notice and go straight to the selfie, and face groups can be turned on. Leave it empty and employees check "I agree" in the app instead.</p>
         <div class="field"><label for="fmDoc">Form or policy</label><input class="input" id="fmDoc" name="document" maxlength="300" value="${esc(cb.document || '')}"></div>
         <div class="field"><label for="fmDated">Dated</label><input class="input" id="fmDated" name="dated" type="date" value="${esc(cb.dated || '')}"></div>
         <div class="field"><label for="fmNote">Note</label><textarea class="input" id="fmNote" name="note" rows="3" maxlength="500">${esc(cb.note || '')}</textarea></div>
@@ -409,15 +396,15 @@
       <div><div class="panel"><h2>Right Now</h2><div class="fm-stats">
         <div><b>${st.active}</b><small>people with Find Me on</small></div><div><b>${st.enrolled}</b><small>took a selfie</small></div>
         <div><b>${st.matches}</b><small>photo matches</small></div><div><b>${st.confirmed}</b><small>confirmed "That's me"</small></div>
-        <div><b>${st.not_me}</b><small>"Not me" answers</small></div><div><b>${st.withdrawn}</b><small>turned it off</small></div>
+        <div><b>${st.not_me}</b><small>"Not me" answers</small></div><div><b>${st.withdrawn}</b><small>ended (left, deleted, unused)</small></div>
         <div><b>${st.named_groups}</b><small>named face groups</small></div><div><b>${st.open_groups}</b><small>groups to name</small></div>
         <div><b>${st.faces}</b><small>faces stored</small></div><div><b>${st.optouts}</b><small>said don't recognize me</small></div></div>
         ${s.grouping && s.enabled ? '<a class="btn ghost sm" href="#/admin/faces">Open face groups</a>' : ''}</div>
         <div class="panel"><h2>Delete All Face Data</h2><p class="muted" style="margin-top:0">Deletes every face template, match and face group now (for example, when the test ends or Legal asks). Consent records stay.</p>
           <button class="btn ghost sm" id="fmWipe" type="button">Delete everything</button></div>
-        <div class="panel"><h2>How It's Built</h2><p class="muted" style="margin:0">Model: ${esc(d.model)} (open source, MIT license), runs in each person's browser. Selfies and photos are never uploaded for this. Templates are stored encrypted. Consent lasts ${Math.round(d.limits.expireDays / 30)} months.</p></div></div></div>
-      <div class="panel"><h2>Consent Records</h2><p class="muted" style="margin-top:0">Who turned Find Me on, when, and when it ended. No face data is shown here.</p>
-        <table class="fm-log"><thead><tr><th>Person</th><th>How</th><th>Since</th><th>Ends</th><th>Ended</th></tr></thead><tbody>${d.people.map(p => `<tr><td>${esc(p.name)}</td><td>${p.basis === 'company' ? 'Named in a face group' : 'Agreed in app'}</td><td>${esc(fmtDate(p.consented_at))}</td><td>${p.withdrawn_at ? '' : esc(fmtDate(p.expires_at))}</td><td>${p.withdrawn_at ? `${esc(fmtDate(p.withdrawn_at))} (${esc(why[p.ended_reason] || p.ended_reason || '')})` : ''}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">None yet.</td></tr>'}</tbody></table></div>
+        <div class="panel"><h2>How It's Built</h2><p class="muted" style="margin:0">Model: ${esc(d.model)} (open source, MIT license), runs in each person's browser. Selfies and photos are never uploaded for this. Templates are stored encrypted. Face data is deleted after ${Math.round(d.limits.expireDays / 30)} months without use, when someone leaves, or by an admin here.</p></div></div></div>
+      <div class="panel"><h2>Consent Records</h2><p class="muted" style="margin-top:0">Who has Find Me on, under what consent, and when it ended. No face data is shown here. Employees can't delete their own face data (personnel policy); delete it here if HR asks.</p>
+        <table class="fm-log"><thead><tr><th>Person</th><th>How</th><th>Since</th><th>Ends</th><th>Ended</th><th></th></tr></thead><tbody>${d.people.map(p => `<tr><td>${esc(p.name)}</td><td>${{ company: 'Named in a face group', paper: 'Paper form (took own selfie)', in_app: 'Agreed in app' }[p.basis] || esc(p.basis)}</td><td>${esc(fmtDate(p.consented_at))}</td><td>${p.withdrawn_at ? '' : esc(fmtDate(p.expires_at))}</td><td>${p.withdrawn_at ? `${esc(fmtDate(p.withdrawn_at))} (${esc(why[p.ended_reason] || p.ended_reason || '')})` : ''}</td><td>${p.withdrawn_at ? '' : `<button class="linkbtn" type="button" data-del="${p.employee_id}" data-name="${esc(p.name)}">Delete face data</button>`}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">None yet.</td></tr>'}</tbody></table></div>
       <div class="panel"><h2>Activity Log</h2><table class="fm-log"><tbody>${d.log.map(x => `<tr><td>${esc(new Date(x.created_at).toLocaleString('en-US', { dateStyle: 'short', timeStyle: 'short' }))}</td><td>${esc(x.who || 'Automatic')}</td><td>${esc(ACT[x.action] || x.action)}</td><td>${detail(x)}</td></tr>`).join('') || '<tr><td class="muted">Nothing yet.</td></tr>'}</tbody></table></div>`;
     const f = document.getElementById('fmSet');
     f.threshold.addEventListener('input', () => { document.getElementById('fmThV').textContent = Number(f.threshold.value).toFixed(2); });
@@ -427,6 +414,10 @@
       if (s.grouping && !b.grouping && st.open_groups && !(await ask(`Turn off face groups? The ${st.open_groups} group${st.open_groups === 1 ? '' : 's'} nobody has named will be deleted.`, { yes: 'Turn off' }))) return;
       try { await api('PUT', '/admin/findme', b); toast('Saved.'); vAdmin(); } catch (err) { toast(err.message); }
     });
+    main.querySelectorAll('[data-del]').forEach(b => b.addEventListener('click', async () => {
+      if (!(await ask(`Delete ${b.dataset.name}'s face template, matches and named face groups now?`, { yes: 'Delete' }))) return;
+      try { await api('POST', `/admin/findme/people/${b.dataset.del}/delete`); toast('Deleted.'); vAdmin(); } catch (err) { toast(err.message); }
+    }));
     document.getElementById('fmWipe').addEventListener('click', async () => {
       if (!(await ask('Delete every face template, match and face group now? This can\'t be undone.', { yes: 'Delete everything' }))) return;
       try { const r = await api('POST', '/admin/findme/delete-all', { confirm: 'DELETE' }); toast(`Deleted face data for ${r.people} people.`); vAdmin(); } catch (err) { toast(err.message); }
