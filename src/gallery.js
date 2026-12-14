@@ -14,6 +14,8 @@ function builtIn() {
   try { built = JSON.parse(fs.readFileSync(path.join(GDIR, 'albums.json'), 'utf8')); } catch (e) { built = []; }
   return built;
 }
+// The built-in folder list says DFW; the app calls that market Dallas.
+const mk = m => (!m ? 'Permian Basin' : m === 'DFW' ? 'Dallas' : m);
 const n3 = i => String(i).padStart(3, '0');
 const builtPhotos = a => Array.from({ length: a.count }, (_, i) => ({ th: `/preview/photos/${a.key}/${n3(i + 1)}t.jpg`, src: `/preview/photos/${a.key}/${n3(i + 1)}.jpg` }));
 
@@ -32,11 +34,11 @@ async function extraCounts() {
 
 // Cover photo (index into the album's photos) and description, set by Marketing or admins.
 async function metaMap() {
-  try { return Object.fromEntries((await many('SELECT album_key, cover, description FROM gallery_meta')).map(m => [m.album_key, m])); } catch (e) { return {}; }
+  try { return Object.fromEntries((await many('SELECT album_key, cover, description, title FROM gallery_meta')).map(m => [m.album_key, m])); } catch (e) { return {}; }
 }
 async function albums() {
   const [meta, xc] = await Promise.all([metaMap(), extraCounts()]);
-  const out = builtIn().map(a => { const id = 'b-' + a.key; return { id, title: a.ev, date: a.date, market: a.market || 'Permian Basin', count: a.count + (xc[id] || 0), cover: `/preview/photos/${a.key}/${n3(1)}t.jpg` }; });
+  const out = builtIn().map(a => { const id = 'b-' + a.key; return { id, title: a.ev, date: a.date, market: mk(a.market), count: a.count + (xc[id] || 0), cover: `/preview/photos/${a.key}/${n3(1)}t.jpg` }; });
   let db = [];
   try {
     db = await many(`SELECT a.id, a.title, to_char(a.event_date,'YYYY-MM-DD') AS date, COALESCE(m.name,'Permian Basin') AS market,
@@ -49,8 +51,9 @@ async function albums() {
     if (!count) continue;
     out.push({ id, title: a.title, date: a.date || '', market: a.market, count, cover: a.cover ? `/api/photos/${a.cover}?size=t` : null });
   }
-  // A chosen cover (or an album made only of shared photos): look up that photo.
+  // A chosen cover (or an album made only of shared photos): look up that photo. A renamed album uses its new name.
   for (const a of out) {
+    if (meta[a.id] && meta[a.id].title) a.title = meta[a.id].title;
     const i = meta[a.id] && meta[a.id].cover;
     if ((i && i < a.count) || !a.cover) { const full = await albumBase(a.id); const p = full && (full.photos[i] || full.photos[0]); if (p) a.cover = p.th; }
   }
@@ -61,16 +64,17 @@ async function album(id) {
   const a0 = await albumBase(id);
   if (!a0) return null;
   let meta = null;
-  try { meta = await one('SELECT cover, description FROM gallery_meta WHERE album_key=$1', [id]); } catch (e) { meta = null; }
-  return { ...a0, cover: meta && meta.cover != null && meta.cover < a0.count ? meta.cover : 0, description: (meta && meta.description) || '' };
+  try { meta = await one('SELECT cover, description, title FROM gallery_meta WHERE album_key=$1', [id]); } catch (e) { meta = null; }
+  return { ...a0, title: (meta && meta.title) || a0.title, cover: meta && meta.cover != null && meta.cover < a0.count ? meta.cover : 0, description: (meta && meta.description) || '' };
 }
-async function setMeta(id, { description, cover }, userId) {
+async function setMeta(id, { description, cover, title }, userId) {
   const a = await albumBase(id);
   if (!a) return null;
   const c = cover == null ? null : Math.max(0, Math.min(a.count - 1, Number(cover) || 0));
-  await one(`INSERT INTO gallery_meta (album_key, cover, description, updated_by) VALUES ($1,$2,$3,$4)
-    ON CONFLICT (album_key) DO UPDATE SET cover=COALESCE($2, gallery_meta.cover), description=COALESCE($5, gallery_meta.description), updated_by=$4, updated_at=now() RETURNING album_key`,
-  [id, c, description == null ? '' : description, userId, description == null ? null : description]);
+  await one(`INSERT INTO gallery_meta (album_key, cover, description, title, updated_by) VALUES ($1,$2,$3,NULLIF($6,''),$4)
+    ON CONFLICT (album_key) DO UPDATE SET cover=COALESCE($2, gallery_meta.cover), description=COALESCE($5, gallery_meta.description),
+      title=CASE WHEN $6::text IS NULL THEN gallery_meta.title ELSE NULLIF($6,'') END, updated_by=$4, updated_at=now() RETURNING album_key`,
+  [id, c, description == null ? '' : description, userId, description == null ? null : description, title == null ? null : title]);
   return album(id);
 }
 async function albumBase(id) {
@@ -80,7 +84,7 @@ async function albumBase(id) {
   if (m[1] === 'b') {
     const a = builtIn().find(x => x.key === m[2]);
     if (!a) return null;
-    base = { id, title: a.ev, date: a.date, market: a.market || 'Permian Basin', photos: builtPhotos(a) };
+    base = { id, title: a.ev, date: a.date, market: mk(a.market), photos: builtPhotos(a) };
   } else {
     if (!/^\d+$/.test(m[2])) return null;
     const a = await one(`SELECT a.id, a.title, to_char(a.event_date,'YYYY-MM-DD') AS date, COALESCE(mk.name,'Permian Basin') AS market

@@ -450,6 +450,7 @@ async function migrate() {
     description text NOT NULL DEFAULT '',
     updated_by int REFERENCES employees(id),
     updated_at timestamptz NOT NULL DEFAULT now())`);
+  await pool.query('ALTER TABLE gallery_meta ADD COLUMN IF NOT EXISTS title text');
   // Employee photo sharing (Eddie, Dec 13 2026): uploads wait for Marketing or an admin to approve them before
   // they appear in the gallery. One submission = one event, one or many photos.
   await pool.query(`CREATE TABLE IF NOT EXISTS gallery_submissions (
