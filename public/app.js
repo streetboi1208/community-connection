@@ -191,8 +191,61 @@
     const av = $('#avBtn');
     av.textContent = (S.me.first_name[0] + S.me.last_name[0]).toUpperCase();
     if (S.me.has_photo) av.innerHTML = `<img class="avimg" alt="" src="/api/people/${S.me.id}/photo">`;
-    av.setAttribute('aria-label', 'You: profile and more');
-    av.href = '#/more';
+    av.setAttribute('aria-label', 'Your account menu');
+    paintAvMenu();
+  }
+  // Tap your initials (top right) for a short menu: profile, activity, notifications, Admin Desk, Ledger, and Sign Out.
+  // Keyboard friendly: Enter/Space or Down Arrow opens it, arrows move, Esc or a tap outside closes it.
+  function paintAvMenu() {
+    const av = $('#avBtn');
+    let m = document.getElementById('avMenu');
+    if (!m) { m = document.createElement('div'); m.id = 'avMenu'; m.className = 'acctmenu'; m.setAttribute('role', 'menu'); m.hidden = true; $('#top').appendChild(m); }
+    av.setAttribute('aria-haspopup', 'menu'); av.setAttribute('aria-controls', 'avMenu');
+    if (m.hidden) av.setAttribute('aria-expanded', 'false');
+    const item = (h, label, icn, extra) => `<a role="menuitem" tabindex="-1" href="${h}">${I[icn] || ''}<span>${esc(label)}</span>${extra || ''}</a>`;
+    const w = waitingTotal();
+    m.innerHTML = `<div class="avhead"><b>${esc(S.me.first_name + ' ' + S.me.last_name)}</b><small>${esc(S.me.market || '')}${S.me.branch ? ', ' + esc(S.me.branch) : ''}</small></div>`
+      + item('#/profile', 'My Profile', 'user') + item('#/activity', 'My Activity', 'cal')
+      + item(live('inbox') || '#/more', 'Notifications', 'bell')
+      + (hasAdmin() ? item('#/admin', 'Admin Desk', 'grid', w ? `<span class="avbdg" aria-label="${w} waiting on you">${w}</span>` : '') : '')
+      + (S.asst ? item('#/ask', `Ask ${S.asst.name}`, 'chat') : '')
+      + item('#/more', 'Everything Else', 'more')
+      + '<div class="avsep" role="separator"></div>'
+      + `<button role="menuitem" tabindex="-1" type="button" class="avout" id="avOut">${I.out}<span>Sign Out</span></button>`;
+    m.querySelector('#avOut').addEventListener('click', () => { closeAvMenu(); signOut(); });
+    m.querySelectorAll('a').forEach(a => a.addEventListener('click', () => closeAvMenu()));
+    if (av.dataset.wired) return;
+    av.dataset.wired = '1';
+    const items = () => [...m.querySelectorAll('[role="menuitem"]')];
+    const open = focusFirst => {
+      const r = av.getBoundingClientRect();
+      m.style.top = Math.round(r.bottom + 8) + 'px';
+      m.style.right = Math.max(8, Math.round(window.innerWidth - r.right)) + 'px';
+      m.hidden = false; av.setAttribute('aria-expanded', 'true');
+      if (focusFirst) items()[0].focus();
+    };
+    av.addEventListener('click', e => { e.preventDefault(); m.hidden ? open(e.detail === 0) : closeAvMenu(); });
+    av.addEventListener('keydown', e => { if (e.key === 'ArrowDown') { e.preventDefault(); open(true); } });
+    m.addEventListener('keydown', e => {
+      const list = items(), i = list.indexOf(document.activeElement);
+      if (e.key === 'Escape') { e.preventDefault(); closeAvMenu(true); }
+      else if (e.key === 'ArrowDown') { e.preventDefault(); list[(i + 1) % list.length].focus(); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); list[(i - 1 + list.length) % list.length].focus(); }
+      else if (e.key === 'Home') { e.preventDefault(); list[0].focus(); }
+      else if (e.key === 'End') { e.preventDefault(); list[list.length - 1].focus(); }
+      else if (e.key === 'Tab') closeAvMenu();
+      else if (e.key === ' ' && document.activeElement && document.activeElement.tagName === 'A') { e.preventDefault(); document.activeElement.click(); }
+    });
+    document.addEventListener('pointerdown', e => { if (!m.hidden && !m.contains(e.target) && !av.contains(e.target)) closeAvMenu(); });
+    document.addEventListener('keydown', e => { if (e.key === 'Escape' && !m.hidden) closeAvMenu(true); });
+    window.addEventListener('resize', () => closeAvMenu());
+    window.addEventListener('hashchange', () => closeAvMenu());
+  }
+  function closeAvMenu(refocus) {
+    const m = document.getElementById('avMenu'), av = $('#avBtn');
+    if (!m || m.hidden) return;
+    m.hidden = true; av.setAttribute('aria-expanded', 'false');
+    if (refocus) av.focus();
   }
 
   // Feature modules: routes, live links that replace preview links, and admin tools.
@@ -1090,7 +1143,7 @@
     if (!S.dash) return go('#/');
     window.CCDash.view(main, { get, api, esc, toast, fmtDate, fmtT, n1, can, ask });
   }
-  async function signOut() { await api('POST', '/logout').catch(() => {}); S.me = null; S.meta = null; S.sum = null; S.checkinShown = false; S.asst = null; S.chat = null; go('#/login'); }
+  async function signOut() { closeAvMenu(); await api('POST', '/logout').catch(() => {}); S.me = null; S.meta = null; S.sum = null; S.checkinShown = false; S.asst = null; S.chat = null; go('#/login'); }
 
   function oppCard(o) {
     const left = o.cap - o.filled;
