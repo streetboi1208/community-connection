@@ -65,3 +65,34 @@ test('sent, delivered, and cancel and refund', async () => {
   assert.match(csv.data, /Team CNB quarter-zip/);
   assert.equal((await C.cc.put('/api/admin/store/settings', { points_from: today() })).status, 403, 'Administrators only');
 });
+
+test('point value: suggested points = cost ÷ dollars per point (default $5)', async () => {
+  const { suggestPoints } = require('../src/modules/store');
+  assert.equal(suggestPoints(25, 5), 5); assert.equal(suggestPoints(10, 5), 2); assert.equal(suggestPoints(12, 5), 2.5);
+  assert.equal(suggestPoints(1, 5), 0.25, 'never below a quarter point'); assert.equal(suggestPoints(0, 5), null);
+  const a = (await C.cc.get('/api/admin/store')).data;
+  assert.equal(a.dollarsPerPoint, 5);
+  assert.equal((await C.cc.put('/api/admin/store/settings', { dollars_per_point: 10 })).status, 403, 'Administrators only');
+});
+
+test('samples: flagged, only store managers see them, not redeemable, one-click remove', async () => {
+  const { SAMPLES } = require('../src/modules/store');
+  const add = await C.cc.post('/api/admin/store/samples');
+  assert.equal(add.data.added, SAMPLES.length);
+  assert.equal((await C.cc.post('/api/admin/store/samples')).data.added, 0, 'no duplicates');
+  const a = (await C.cc.get('/api/admin/store')).data;
+  assert.equal(a.samples, SAMPLES.length);
+  const tr = a.items.find(i => i.name === 'Texas Roadhouse $25 gift card');
+  assert.ok(tr.sample); assert.equal(tr.points, 5); assert.equal(tr.unit_cost, 25);
+  assert.equal(a.items.find(i => i.name === 'Starbucks $10 gift card').points, 2);
+  assert.ok(a.items.filter(i => i.sample).every(i => i.points >= 1 && i.points <= 10));
+  assert.ok((await C.cc.get('/api/store')).data.items.some(i => i.sample), 'store managers see samples on Rewards');
+  const emp = (await C.a.get('/api/store')).data;
+  assert.ok(!emp.items.some(i => i.sample), 'employees never see samples');
+  assert.equal((await C.a.post('/api/store/redeem', { item_id: tr.id })).status, 409, 'samples cannot be redeemed');
+  assert.equal((await C.a.del('/api/admin/store/samples')).status, 403);
+  const rm = await C.cc.del('/api/admin/store/samples');
+  assert.equal(rm.data.removed, SAMPLES.length);
+  const after = (await C.cc.get('/api/admin/store')).data;
+  assert.equal(after.samples, 0); assert.ok(after.items.some(i => i.id === qz), 'real rewards untouched');
+});

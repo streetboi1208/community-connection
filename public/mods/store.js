@@ -5,6 +5,8 @@
   const st = { confirm: null, size: {}, tab: 'inv', recv: null, of: 'open', send: null, per: 'month' };
   const money = n => '$' + Number(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const pts = n => C().n2(n);
+  const SAMPLE = '<span class="pill warn" title="Sample item to show the idea. Not redeemable.">Sample</span>';
+  const TAXNOTE = 'Gift cards are generally taxable to the employee, like cash. Confirm the tax treatment with Payroll before gift cards go live.';
   const art = it => (it.hasPhoto ? `<img src="/api/store/items/${it.id}/photo" alt="${C().esc(it.name)}" loading="lazy" style="width:100%;height:100%;object-fit:cover">`
     : `<span style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;height:100%;color:var(--navy);font-weight:700;text-align:center;padding:10px">${(C().I.gift || '').replace('<svg', '<svg style="width:40px;height:40px"')}<small>${C().esc(it.name)}</small></span>`);
 
@@ -21,12 +23,14 @@
         ${R ? `<div class="panel"><div class="eyebrow">Raffle · ${esc(R.range)}</div><h2>${esc(R.title)}: ${esc(R.prize)}</h2><p class="desc muted" style="font-size:.88rem">${esc(R.ruleHint)}. If you win, your other entries come out of the drawing.</p>${R.eligible ? `<div class="note ok">You have <b>${R.myEntries} entr${R.myEntries === 1 ? 'y' : 'ies'}</b>.${R.draw ? ` Drawing is live on ${fmtDate(R.draw, { month: 'short', day: 'numeric' })}.` : ''}</div>` : ''}</div>` : ''}
       </div>
       <section class="xsec"><div class="xsh"><h2>Store</h2></div>
+      ${d.items.some(it => it.sample) ? '<div class="note" style="margin-bottom:10px">Items tagged <b>Sample</b> show the idea and can\'t be redeemed. Only people who run the store see them. Remove them from Rewards Store in the Admin Desk.</div>' : ''}
       ${d.items.length ? `<div class="store" style="grid-template-columns:repeat(auto-fill,minmax(150px,1fr))">${d.items.map(it => {
         const short = Math.max(0, it.points - bal); const need = it.sizes.length && !st.size[it.id];
-        return `<div class="item"><div class="ph">${art(it)}</div><div class="in"><b>${esc(it.name)}</b><small class="muted">${esc(it.sub)}</small>
+        return `<div class="item"><div class="ph">${art(it)}</div><div class="in"><b>${esc(it.name)}</b>${it.sample ? `<span style="align-self:flex-start">${SAMPLE}</span>` : ''}<small class="muted">${esc(it.sub)}</small>
           ${it.sizes.length && it.stock && !short ? `<select class="input" data-size="${it.id}" aria-label="Size for ${esc(it.name)}" style="padding:6px"><option value="">Pick a size</option>${it.sizes.map(z => `<option ${st.size[it.id] === z ? 'selected' : ''}>${esc(z)}</option>`).join('')}</select>` : ''}
           <div style="display:flex;align-items:center;gap:8px;margin-top:auto"><span class="cost">${pts(it.points)} pts</span><span class="muted" style="font-size:.75rem;margin-left:auto">${it.stock ? it.stock + ' left' : 'Out of stock'}</span></div>
           ${st.confirm === it.id ? `<div style="display:flex;gap:6px"><button class="btn sm red" type="button" data-doredeem="${it.id}">Redeem ${pts(it.points)} pts</button><button class="btn sm ghost" type="button" data-keep>Cancel</button></div>`
+            : it.sample ? '<button class="btn sm" type="button" disabled>Sample only</button>'
             : `<button class="btn sm" type="button" data-redeem="${it.id}" ${!it.stock || short || need ? 'disabled' : ''}>${!it.stock ? 'Out of stock' : short ? 'Need ' + pts(short) + ' more' : need ? 'Pick a size' : 'Redeem'}</button>`}
         </div></div>`;
       }).join('')}</div>` : '<div class="empty">The store is being stocked. Check back soon.</div>'}
@@ -57,26 +61,31 @@
     const { get, esc, I, fmtDate } = C();
     D = await get('/admin/store');
     const today = D.today; const tab = st.tab;
-    const lowN = D.items.filter(it => it.active && level(it)[0] !== 'OK').length; const openN = D.orders.filter(o => o.status === 'Requested').length;
+    const real = D.items.filter(it => !it.sample);
+    const lowN = real.filter(it => it.active && level(it)[0] !== 'OK').length; const openN = D.orders.filter(o => o.status === 'Requested').length;
     const tabs = `<div class="notif">${[['inv', 'Inventory' + (lowN ? ' (' + lowN + ' low)' : '')], ['ord', 'Requests' + (openN ? ' (' + openN + ' new)' : '')], ['rep', 'Reports']].map(([k, l]) => `<button class="chip" type="button" data-stab="${k}" aria-pressed="${tab === k}">${l}</button>`).join('')}</div>`;
     const day = iso => fmtDate(iso, { month: 'short', day: 'numeric' });
     let body = '';
     if (tab === 'inv') {
-      const val = D.items.reduce((a, it) => a + Math.max(0, it.stock) * it.unit_cost, 0);
+      const val = real.reduce((a, it) => a + Math.max(0, it.stock) * it.unit_cost, 0);
       const f30 = new Date(today + 'T12:00:00'); f30.setDate(f30.getDate() - 29); const from30 = f30.toISOString().slice(0, 10);
       const rc = st.recv; const rit = rc && D.items.find(x => x.id === rc.id);
-      body = `<div class="kpis"><div class="kpi"><b>${D.items.reduce((a, it) => a + Math.max(0, it.stock), 0)}</b><span>Items on the shelf</span></div><div class="kpi"><b>${money(val)}</b><span>Value on hand, at cost</span></div><div class="kpi"><b>${lowN}</b><span>Low or out of stock</span></div><div class="kpi"><b>${money(D.orders.filter(o => o.date >= from30 && o.status !== 'Cancelled').reduce((a, o) => a + o.unit_cost, 0))}</b><span>Cost of rewards, last 30 days</span></div></div>
-      <div style="display:flex;gap:8px;flex-wrap:wrap"><a class="btn red" href="#/admin/store/item/new">${I.plus.replace('<svg', '<svg width="18" height="18"')}Add a reward</a></div>
+      body = `<div class="kpis"><div class="kpi"><b>${real.reduce((a, it) => a + Math.max(0, it.stock), 0)}</b><span>Items on the shelf</span></div><div class="kpi"><b>${money(val)}</b><span>Value on hand, at cost</span></div><div class="kpi"><b>${lowN}</b><span>Low or out of stock</span></div><div class="kpi"><b>${money(D.orders.filter(o => o.date >= from30 && o.status !== 'Cancelled').reduce((a, o) => a + o.unit_cost, 0))}</b><span>Cost of rewards, last 30 days</span></div></div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap"><a class="btn red" href="#/admin/store/item/new">${I.plus.replace('<svg', '<svg width="18" height="18"')}Add a reward</a>${D.samples ? `<button class="btn ghost" type="button" id="sSampRm">Remove all samples (${D.samples})</button>` : '<button class="btn ghost" type="button" id="sSampAdd">Show sample items</button>'}</div>
+      <div class="note ok">Point value: <b>1 point = ${money(D.dollarsPerPoint)}</b>. Price a reward at what the bank pays ÷ ${money(D.dollarsPerPoint)}, using the lowest cost (a $25 gift card = ${pts(25 / D.dollarsPerPoint)} points).</div>
+      <div class="note">${TAXNOTE}</div>
+      ${D.samples ? `<small class="muted">${D.samples} sample item${D.samples > 1 ? 's are' : ' is'} in the store to show the idea. Samples aren't counted in the totals above, can't be redeemed, and only people who run the store see them.</small>` : ''}
       ${rit ? `<div class="panel" style="gap:10px"><h2>${rc.mode === 'recv' ? 'Receive Stock' : 'Adjust Count'}: ${esc(rit.name)}</h2><div class="formgrid">
         <div class="field"><label for="sr-q">${rc.mode === 'recv' ? 'How many came in' : 'Actual count on the shelf'}</label><input class="input" type="number" min="0" id="sr-q" value="${rc.mode === 'recv' ? '' : rit.stock}"></div>
         ${rc.mode === 'recv' ? `<div class="field"><label for="sr-c">Cost per item ($)</label><input class="input" type="number" min="0" step="0.01" id="sr-c" value="${rit.unit_cost}"></div>` : ''}
         <div class="field span"><label for="sr-n">Note</label><input class="input" id="sr-n" maxlength="200" placeholder="${rc.mode === 'recv' ? 'e.g. Vendor invoice 4471' : 'e.g. Quarterly count, 2 damaged'}"></div></div>
         <div style="display:flex;gap:8px"><button class="btn red" type="button" id="srSave">Save</button><button class="btn ghost" type="button" id="srCancel">Cancel</button></div></div>` : ''}
       <div class="panel" style="padding:0;overflow:auto"><table class="stbl"><thead><tr><th>Reward</th><th>On shelf</th><th>Not yet delivered</th><th>Low alert at</th><th>Cost each</th><th>Value</th><th>Points</th><th></th></tr></thead><tbody>
-      ${D.items.map(it => { const [l, c] = level(it); return `<tr><td><b>${esc(it.name)}</b>${it.active ? '' : ' <span class="pill">Hidden</span>'}<br><small class="muted">${esc(it.sku || '')}${it.sizes.length ? ' · sizes ' + it.sizes.map(esc).join(', ') : ''}</small></td><td><b>${it.stock}</b> <span class="pill ${c}">${l}</span></td><td>${it.undelivered}</td><td><input class="input" type="number" min="0" data-slow="${it.id}" value="${it.low_alert}" style="width:70px;padding:6px" aria-label="Low stock alert for ${esc(it.name)}"></td><td>${money(it.unit_cost)}</td><td>${money(Math.max(0, it.stock) * it.unit_cost)}</td><td>${pts(it.points)}</td><td style="white-space:nowrap"><button class="btn sm" type="button" data-srecv="recv|${it.id}">Receive</button> <button class="btn sm ghost" type="button" data-srecv="adj|${it.id}">Adjust</button> <a class="btn sm ghost" href="#/admin/store/item/${it.id}">Edit</a></td></tr>`; }).join('') || '<tr><td colspan="8" class="muted">No rewards yet. Add one to open the store.</td></tr>'}</tbody></table></div>
+      ${D.items.map(it => { const [l, c] = level(it); return `<tr><td><b>${esc(it.name)}</b>${it.sample ? ' ' + SAMPLE : ''}${it.active ? '' : ' <span class="pill">Hidden</span>'}<br><small class="muted">${esc(it.sku || '')}${it.sizes.length ? ' · sizes ' + it.sizes.map(esc).join(', ') : ''}</small></td><td><b>${it.stock}</b> <span class="pill ${c}">${l}</span></td><td>${it.undelivered}</td><td><input class="input" type="number" min="0" data-slow="${it.id}" value="${it.low_alert}" style="width:70px;padding:6px" aria-label="Low stock alert for ${esc(it.name)}"></td><td>${money(it.unit_cost)}</td><td>${money(Math.max(0, it.stock) * it.unit_cost)}</td><td>${pts(it.points)}</td><td style="white-space:nowrap"><button class="btn sm" type="button" data-srecv="recv|${it.id}">Receive</button> <button class="btn sm ghost" type="button" data-srecv="adj|${it.id}">Adjust</button> <a class="btn sm ghost" href="#/admin/store/item/${it.id}">Edit</a></td></tr>`; }).join('') || '<tr><td colspan="8" class="muted">No rewards yet. Add one to open the store.</td></tr>'}</tbody></table></div>
       <small class="muted">"On shelf" drops the moment someone redeems, so employees never order something you don't have. When an item reaches its alert level, the Culture Committee and Administrators get a low-stock notice.</small>
       <div class="panel"><h2>Stock History</h2><div class="list">${D.log.map(x => `<div class="row"><div class="grow"><b>${x.qty > 0 ? '+' : ''}${x.qty} ${esc(x.item)}</b><br><small class="muted">${fmtDate(x.date, { month: 'short', day: 'numeric', year: 'numeric' })} · ${esc(x.note)} · ${esc(x.by || '')}</small></div>${x.unit != null ? `<span class="muted">${money(x.unit)} each · ${money(x.unit * Math.abs(x.qty))}</span>` : ''}</div>`).join('') || '<div class="muted">Nothing received or counted yet.</div>'}</div></div>
-      ${C().roles().includes('admin') ? `<div class="panel" style="gap:10px"><h2>Points Balance</h2><div class="formgrid"><div class="field"><label for="spf">Points count from</label><input class="input" type="date" id="spf" value="${D.pointsFrom}"><small class="muted">Points earned before this date don't count toward what employees can spend.</small></div></div><button class="btn sm" type="button" id="spfSave" style="align-self:flex-start">Save</button></div>` : ''}`;
+      ${C().roles().includes('admin') ? `<div class="panel" style="gap:10px"><h2>Points Balance and Value</h2><div class="formgrid"><div class="field"><label for="spf">Points count from</label><input class="input" type="date" id="spf" value="${D.pointsFrom}"><small class="muted">Points earned before this date don't count toward what employees can spend.</small></div>
+        <div class="field"><label for="sdpp">Dollars per point ($)</label><input class="input" type="number" min="0.25" step="0.25" id="sdpp" value="${D.dollarsPerPoint}"><small class="muted">Used to suggest a points price from what an item costs. Changing it doesn't reprice existing rewards. Employees don't see dollar values.</small></div></div><button class="btn sm" type="button" id="spfSave" style="align-self:flex-start">Save</button></div>` : ''}`;
     }
     if (tab === 'ord') {
       const f = st.of; const l = D.orders.filter(o => f === 'all' || (f === 'open' ? o.status === 'Requested' || o.status === 'Sent' : o.status === f));
@@ -152,7 +161,13 @@
       }
       if (b.dataset.sprint) return slip(D.orders.find(o => o.id === Number(b.dataset.sprint)));
       if (b.id === 'srepCsv') return download(`/admin/store/report.csv?from=${sRange(st.per, D.today)}`, `rewards-store-${st.per}.csv`);
-      if (b.id === 'spfSave') { try { await api('PUT', '/admin/store/settings', { points_from: document.getElementById('spf').value }); toast('Saved.'); } catch (err) { toast(err.message); } }
+      if (b.id === 'spfSave') { try { await api('PUT', '/admin/store/settings', { points_from: document.getElementById('spf').value, dollars_per_point: document.getElementById('sdpp').value }); toast('Saved.'); vStoreAdmin(); } catch (err) { toast(err.message); } return; }
+      if (b.id === 'sSampRm') {
+        if (!(await ask(`Remove all ${D.samples} sample items from the store? Real rewards aren't touched.`, { yes: 'Remove samples' }))) return;
+        try { const r = await api('DELETE', '/admin/store/samples'); toast(`Removed ${r.removed} sample item${r.removed === 1 ? '' : 's'}.`); vStoreAdmin(); } catch (err) { toast(err.message); }
+        return;
+      }
+      if (b.id === 'sSampAdd') { try { const r = await api('POST', '/admin/store/samples'); toast(`Added ${r.added} sample items.`); vStoreAdmin(); } catch (err) { toast(err.message); } }
     });
   }
 
@@ -169,7 +184,8 @@
   async function vItem(id) {
     const { get, esc, I, api, toast, go, showErr } = C();
     const isNew = id === 'new';
-    const it = isNew ? { name: '', sub: '', sku: '', points: '', unit_cost: '', stock: 0, low_alert: 5, sizes: [], active: true, sort: 0 } : (await get('/admin/store')).items.find(x => x.id === Number(id));
+    const all = await get('/admin/store'); const per = all.dollarsPerPoint || 5;
+    const it = isNew ? { name: '', sub: '', sku: '', points: '', unit_cost: '', stock: 0, low_alert: 5, sizes: [], active: true, sort: 0 } : all.items.find(x => x.id === Number(id));
     if (!it) return go('#/admin/store');
     let photo; // undefined = unchanged
     C().main.innerHTML = `<a class="back" href="#/admin/store">${I.left}Rewards store</a><h1>${isNew ? 'Add a Reward' : 'Edit Reward'}</h1>
@@ -177,7 +193,7 @@
         <div class="field span"><label for="si-n">Reward name</label><input class="input" id="si-n" name="name" maxlength="80" required value="${esc(it.name)}" placeholder="e.g. Team CNB quarter-zip"></div>
         <div class="field span"><label for="si-s">Short description</label><input class="input" id="si-s" name="sub" maxlength="160" value="${esc(it.sub)}" placeholder="e.g. Employee exclusive. Sizes XS to 3XL"></div>
         <div class="field"><label for="si-p">Points</label><input class="input" type="number" min="0.25" step="0.25" id="si-p" name="points" required value="${esc(it.points)}"></div>
-        <div class="field"><label for="si-c">Cost each ($)</label><input class="input" type="number" min="0" step="0.01" id="si-c" name="unit_cost" value="${esc(it.unit_cost)}"><small class="muted">What the bank pays. Admins only.</small></div>
+        <div class="field"><label for="si-c">Cost each ($)</label><input class="input" type="number" min="0" step="0.01" id="si-c" name="unit_cost" value="${esc(it.unit_cost)}"><small class="muted">What the bank pays. Admins only. If the price is a range, use the lowest.</small><div id="si-sug" class="note ok" hidden style="margin-top:6px"></div></div>
         ${isNew ? '<div class="field"><label for="si-q">Starting count on the shelf</label><input class="input" type="number" min="0" id="si-q" name="stock" value="0"></div>' : `<div class="field"><label>On shelf</label><input class="input" value="${it.stock}" disabled><small class="muted">Use Receive or Adjust on the Inventory tab.</small></div>`}
         <div class="field"><label for="si-l">Low alert at</label><input class="input" type="number" min="0" id="si-l" name="low_alert" value="${esc(it.low_alert)}"></div>
         <div class="field"><label for="si-k">SKU (optional)</label><input class="input" id="si-k" name="sku" maxlength="40" value="${esc(it.sku || '')}" placeholder="e.g. CNB-QZ"></div>
@@ -187,12 +203,24 @@
           <input type="file" id="si-f" accept="image/*">${!isNew && it.hasPhoto ? '<button class="btn sm ghost" type="button" id="si-x">Remove photo</button>' : ''}</div><small class="muted">A real photo of the item. It's resized on your device before upload.</small></div>
       </div>
       <label class="toggle"><input type="checkbox" name="active" ${it.active ? 'checked' : ''}><span class="sw"></span><small>Show in the store</small></label>
+      ${it.sample ? `<div class="note">This is a <b>sample</b> item: only people who run the store see it, and it can't be redeemed.</div>` : ''}
+      <small class="muted">${TAXNOTE}</small>
       <p class="err" id="siErr" hidden></p>
       <div class="btnrow"><button class="btn red" type="submit">${isNew ? 'Add reward' : 'Save'}</button><a class="btn ghost" href="#/admin/store">Cancel</a></div></form>`;
     document.getElementById('si-f').addEventListener('change', async e => {
       const f = e.target.files[0]; if (!f) return;
       try { photo = await shrink(f); document.getElementById('si-pv').innerHTML = `<img src="${photo}" alt="" style="width:100%;height:100%;object-fit:cover">`; } catch (err) { toast(err.message); }
     });
+    // Suggest points from the cost: cost ÷ dollars per point, to the nearest quarter point.
+    const sug = () => {
+      const c = Number(document.getElementById('si-c').value), box = document.getElementById('si-sug');
+      if (!(c > 0)) { box.hidden = true; return; }
+      const p = Math.max(0.25, Math.round((c / per) * 4) / 4);
+      box.hidden = false;
+      box.innerHTML = `Suggested: <b>${pts(p)} points</b> (${money(c)} ÷ ${money(per)} a point) <button class="btn sm" type="button" id="si-use" data-p="${p}" style="margin-left:6px">Use ${pts(p)}</button>`;
+    };
+    document.getElementById('si-c').addEventListener('input', sug); sug();
+    document.getElementById('siF').addEventListener('click', e => { const u = e.target.closest('#si-use'); if (u) { document.getElementById('si-p').value = u.dataset.p; toast('Points set to ' + pts(Number(u.dataset.p)) + '.'); } });
     const x = document.getElementById('si-x'); if (x) x.addEventListener('click', () => { photo = null; document.getElementById('si-pv').innerHTML = art({ ...it, hasPhoto: false }); });
     document.getElementById('siF').addEventListener('submit', async e => {
       e.preventDefault();

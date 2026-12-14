@@ -8,6 +8,11 @@
 //     who fulfill them. Requested > Sent (branch courier, interoffice, mail, in person; date; tracking or note) > Delivered.
 //     Cancel and refund puts the item back on the shelf and returns the points.
 //   - Redemptions are NOT reported through payroll: no payroll wording anywhere.
+//   - Point value (Eddie, Dec 14 2026): 1 point = $5. Price in points = what the bank pays ÷ dollars per point, using the
+//     lowest cost when a range is given ($25 gift card = 5 points). Admin setting store_dollars_per_point, default 5.
+//   - Sample items (Eddie, Dec 14 2026): the live site is otherwise real-data-only, so concept items (restaurant gift
+//     cards, a little swag) carry sample=true, show a "Sample" tag, are seen only by people who run the store, can't be
+//     redeemed, and go away with one "Remove all samples" click. Text names only: no brand logos.
 //   - Points balance = points earned (src/points.js, from the "points count from" date) minus points spent on requests
 //     that weren't cancelled.
 const express = require('express');
@@ -35,6 +40,7 @@ async function migrate(pool) {
     created_by int REFERENCES employees(id),
     created_at timestamptz NOT NULL DEFAULT now(),
     updated_at timestamptz NOT NULL DEFAULT now())`);
+  await pool.query(`ALTER TABLE store_items ADD COLUMN IF NOT EXISTS sample boolean NOT NULL DEFAULT false`);
   await pool.query(`CREATE TABLE IF NOT EXISTS store_orders (
     id serial PRIMARY KEY,
     employee_id int NOT NULL REFERENCES employees(id),
@@ -65,6 +71,41 @@ async function migrate(pool) {
     at timestamptz NOT NULL DEFAULT now())`);
   // Points earned before this date don't count toward the store balance (admin setting).
   await pool.query(`INSERT INTO settings (key, value) VALUES ('store_points_from', '"2026-01-01"') ON CONFLICT DO NOTHING`);
+  await pool.query(`INSERT INTO settings (key, value) VALUES ('store_dollars_per_point', '5') ON CONFLICT DO NOTHING`);
+  // Load the sample items once, so Eddie sees the concept right after deploy. Removing them doesn't bring them back.
+  const seeded = await pool.query(`INSERT INTO settings (key, value) VALUES ('store_samples_loaded', 'true') ON CONFLICT DO NOTHING RETURNING key`);
+  if (seeded.rowCount) await addSamples(pool, 5);
+}
+
+// ---------- point value + samples ----------
+// Suggested points for a dollar cost: cost ÷ dollars per point, to the nearest quarter point (the store's smallest step).
+function suggestPoints(cost, perPoint) {
+  const c = Number(cost), d = Number(perPoint);
+  if (!Number.isFinite(c) || c <= 0 || !Number.isFinite(d) || d <= 0) return null;
+  return Math.max(0.25, Math.round((c / d) * 4) / 4);
+}
+async function dollarsPerPoint() { const v = Number(await setting('store_dollars_per_point', 5)); return Number.isFinite(v) && v > 0 ? v : 5; }
+// [name, short description, cost]. Made-up concept items: Eddie will replace them with real ones.
+const SAMPLES = [
+  ['Texas Roadhouse $25 gift card', 'Gift card', 25], ['Texas Roadhouse $50 gift card', 'Gift card', 50],
+  ['Olive Garden $25 gift card', 'Gift card', 25], ['Olive Garden $50 gift card', 'Gift card', 50],
+  ["McDonald's $10 gift card", 'Gift card', 10],
+  ['Whataburger $10 gift card', 'Gift card', 10], ['Whataburger $25 gift card', 'Gift card', 25],
+  ['Chick-fil-A $10 gift card', 'Gift card', 10], ['Chick-fil-A $25 gift card', 'Gift card', 25],
+  ['Starbucks $10 gift card', 'Gift card', 10], ['Starbucks $25 gift card', 'Gift card', 25],
+  ['Tea2Go $10 gift card', 'Gift card', 10], ['HTeaO $10 gift card', 'Gift card', 10], ['7 Brew $10 gift card', 'Gift card', 10],
+  ['CNB can koozie', 'Employee-only CNB gear', 5], ['CNB cap', 'Employee-only CNB gear. One size', 10], ['CNB insulated tumbler', 'Employee-only CNB gear', 15]
+];
+async function addSamples(client, perPoint, byId) {
+  const have = new Set((await client.query(`SELECT name FROM store_items WHERE sample`)).rows.map(x => x.name));
+  let n = 0;
+  for (const [i, [nm, sub, cost]] of SAMPLES.entries()) {
+    if (have.has(nm)) continue;
+    await client.query(`INSERT INTO store_items (name, sub, points, unit_cost, stock, low_alert, sort, sample, created_by) VALUES ($1,$2,$3,$4,10,2,$5,true,$6)`,
+      [nm, sub, suggestPoints(cost, perPoint), cost, 900 + i, byId || null]);
+    n++;
+  }
+  return n;
 }
 
 const num = v => Number(v);
@@ -77,9 +118,9 @@ async function balanceOf(employeeId, client) {
   const spent = num((await (client || { query: q }).query(`SELECT COALESCE(sum(points),0) AS s FROM store_orders WHERE employee_id=$1 AND status <> 'Cancelled' AND created_at >= $2::date`, [employeeId, from])).rows[0].s);
   return { earned, spent: P.round2(spent), balance: P.round2(earned - spent), from };
 }
-const shapeItem = (it, admin) => ({ id: it.id, name: it.name, sub: it.sub, points: num(it.points), stock: it.stock, sizes: it.sizes || [], hasPhoto: !!it.has_photo,
+const shapeItem = (it, admin) => ({ id: it.id, name: it.name, sub: it.sub, points: num(it.points), stock: it.stock, sizes: it.sizes || [], hasPhoto: !!it.has_photo, sample: !!it.sample,
   ...(admin ? { sku: it.sku, unit_cost: num(it.unit_cost), low_alert: it.low_alert, active: it.active, sort: it.sort } : {}) });
-const ITEM_COLS = `id, name, sub, sku, points, unit_cost, stock, low_alert, sizes, active, sort, photo IS NOT NULL AS has_photo`;
+const ITEM_COLS = `id, name, sub, sku, points, unit_cost, stock, low_alert, sizes, active, sort, sample, photo IS NOT NULL AS has_photo`;
 
 const r = express.Router();
 const signedIn = (req, res, next) => {
@@ -101,7 +142,8 @@ async function tellManagers(title, body) {
 
 // ================= employees =================
 r.get('/store', signedIn, async (req, res) => {
-  const items = await many(`SELECT ${ITEM_COLS} FROM store_items WHERE active ORDER BY sort, id`);
+  // Samples are for the people who run the store to see the concept; employees never see them.
+  const items = await many(`SELECT ${ITEM_COLS} FROM store_items WHERE active AND (NOT sample OR $1) ORDER BY sort, id`, [canManage(req.user)]);
   const orders = await many(`SELECT id, item_name, size, points, status, sent_method, sent_date, delivered_date, created_at FROM store_orders WHERE employee_id=$1 ORDER BY id DESC LIMIT 50`, [req.user.id]);
   res.json({ items: items.map(it => shapeItem(it)), points: await balanceOf(req.user.id), rules: await P.rules(),
     orders: orders.map(o => ({ ...o, points: num(o.points), sent_date: ymd(o.sent_date), delivered_date: ymd(o.delivered_date) })) });
@@ -120,6 +162,7 @@ r.post('/store/redeem', signedIn, async (req, res) => {
     await c.query('SELECT pg_advisory_xact_lock(424242, $1)', [req.user.id]);
     const it = (await c.query('SELECT * FROM store_items WHERE id=$1 FOR UPDATE', [itemId])).rows[0];
     if (!it || !it.active) throw new Bad('That item is no longer in the store.', 404);
+    if (it.sample) throw new Bad('That is a sample item to show the idea. It can\'t be redeemed.', 409);
     if (it.stock <= 0) throw new Bad('That item is out of stock.', 409);
     let size = null;
     if (it.sizes.length) { size = oneOf(String(b.size || ''), 'Size', it.sizes); }
@@ -154,7 +197,7 @@ r.get('/admin/store', manage, async (req, res) => {
       points: num(o.points), unit_cost: num(o.unit_cost), status: o.status, sent: o.sent_date ? { date: ymd(o.sent_date), method: o.sent_method, ref: o.sent_ref, by: o.sent_by_name } : null,
       done: ymd(o.delivered_date), cancel_note: o.cancel_note })),
     log: log.map(l => ({ date: ymd(l.at), item: l.item, qty: l.qty, unit: l.unit_cost == null ? null : num(l.unit_cost), note: l.note, by: l.by_name })),
-    methods: METHODS, pointsFrom: await pointsFrom(), today: today()
+    methods: METHODS, pointsFrom: await pointsFrom(), dollarsPerPoint: await dollarsPerPoint(), samples: items.filter(it => it.sample).length, today: today()
   });
 });
 
@@ -277,10 +320,37 @@ r.get('/admin/store/report.csv', manage, async (req, res) => {
 
 r.put('/admin/store/settings', manage, async (req, res) => {
   if (!(req.user.roles || []).includes('admin')) throw new Bad('Only Administrators change this.', 403);
-  const from = isoDate((req.body || {}).points_from, 'Points count from');
-  await q(`INSERT INTO settings (key, value) VALUES ('store_points_from', $1) ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value`, [JSON.stringify(from)]);
-  await audit(req.user.id, 'store.settings', 'store', { points_from: from });
+  const b = req.body || {}; const changed = {};
+  if (b.points_from !== undefined) {
+    changed.points_from = isoDate(b.points_from, 'Points count from');
+    await q(`INSERT INTO settings (key, value) VALUES ('store_points_from', $1) ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value`, [JSON.stringify(changed.points_from)]);
+  }
+  if (b.dollars_per_point !== undefined) {
+    const d = Number(b.dollars_per_point);
+    if (!Number.isFinite(d) || d < 0.25 || d > 1000) throw new Bad('Dollars per point must be between $0.25 and $1,000.');
+    changed.dollars_per_point = Math.round(d * 100) / 100;
+    await q(`INSERT INTO settings (key, value) VALUES ('store_dollars_per_point', $1) ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value`, [JSON.stringify(changed.dollars_per_point)]);
+  }
+  if (!Object.keys(changed).length) throw new Bad('Nothing to save.');
+  await audit(req.user.id, 'store.settings', 'store', changed);
   res.json({ ok: true });
 });
 
-module.exports = { name, migrate, router: r, perms, balanceOf };
+// Sample items: remove them all in one click (or put them back). Samples can't be redeemed, so none have requests;
+// any that somehow do are hidden instead of deleted so request history stays whole.
+r.delete('/admin/store/samples', manage, async (req, res) => {
+  const out = await tx(async c => {
+    const del = await c.query(`DELETE FROM store_items i WHERE sample AND NOT EXISTS (SELECT 1 FROM store_orders o WHERE o.item_id=i.id)`);
+    const hid = await c.query(`UPDATE store_items SET active=false, updated_at=now() WHERE sample AND active`);
+    return { removed: del.rowCount, hidden: hid.rowCount };
+  });
+  await audit(req.user.id, 'store.samples_remove', 'store', out);
+  res.json({ ok: true, ...out });
+});
+r.post('/admin/store/samples', manage, async (req, res) => {
+  const added = await addSamples({ query: q }, await dollarsPerPoint(), req.user.id);
+  await audit(req.user.id, 'store.samples_add', 'store', { added });
+  res.json({ ok: true, added });
+});
+
+module.exports = { name, migrate, router: r, perms, balanceOf, suggestPoints, SAMPLES };
