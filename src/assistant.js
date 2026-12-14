@@ -45,13 +45,15 @@ async function config() {
 }
 
 // Money spent this calendar month (Central time), from the question log.
+// Voice interviews (src/modules/interviews.js) share this cap, so their AI spend counts too.
 async function monthSpend() {
-  const r = await one(`SELECT COALESCE(sum(cost_usd),0)::float AS usd, count(*)::int AS n FROM assistant_log
-    WHERE created_at >= (date_trunc('month', now() AT TIME ZONE 'America/Chicago') AT TIME ZONE 'America/Chicago')`);
-  // Practice Conversations (src/modules/roleplay.js) use the same key and share this monthly cap.
+  const since = `(date_trunc('month', now() AT TIME ZONE 'America/Chicago') AT TIME ZONE 'America/Chicago')`;
+  const r = await one(`SELECT COALESCE(sum(cost_usd),0)::float AS usd, count(*)::int AS n FROM assistant_log WHERE created_at >= ${since}`);
+  // Practice Conversations (src/modules/roleplay.js) and voice interviews (src/modules/interviews.js) use the same key and share this monthly cap.
   let rp = 0;
   try { rp = await require('./modules/roleplay').monthSpend(); } catch (e) { rp = 0; }
-  return { usd: r.usd + rp, questions: r.n, ledgerUsd: r.usd, practiceUsd: rp };
+  const iv = await one(`SELECT COALESCE(sum(cost_usd),0)::float AS usd FROM interview_ai_log WHERE created_at >= ${since}`).catch(() => ({ usd: 0 }));
+  return { usd: r.usd + rp + iv.usd, questions: r.n, ledgerUsd: r.usd, practiceUsd: rp, interviews: iv.usd };
 }
 
 // What the employee app needs to know: null = hidden (no key, or switched off).
@@ -381,4 +383,4 @@ async function testConnection(adminId) {
   }
 }
 
-module.exports = { testConnection, DEFAULTS, PRICES, MODELS, LIMITS, NOT_ADVICE, hasKey, config, monthSpend, publicStatus, scrub, guideItems, the601Items, sources, rulesText, sourcesText, myData, cost, cleanHistory, ask, log, _setClient };
+module.exports = { getClient, testConnection, DEFAULTS, PRICES, MODELS, LIMITS, NOT_ADVICE, hasKey, config, monthSpend, publicStatus, scrub, guideItems, the601Items, sources, rulesText, sourcesText, myData, cost, cleanHistory, ask, log, _setClient };
