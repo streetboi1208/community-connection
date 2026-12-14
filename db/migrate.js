@@ -325,6 +325,8 @@ async function migrate() {
   await pool.query(`ALTER TABLE employees ADD COLUMN IF NOT EXISTS totp_recovery text[] NOT NULL DEFAULT '{}'`);
   await pool.query(`ALTER TABLE employees ADD COLUMN IF NOT EXISTS mfa_failed int NOT NULL DEFAULT 0`);
   await pool.query(`ALTER TABLE sessions ADD COLUMN IF NOT EXISTS mfa_ok boolean NOT NULL DEFAULT false`);
+  // Bank-network lock: "Test as if off-network" for one Administrator session, for an hour (src/netlock.js).
+  await pool.query(`ALTER TABLE sessions ADD COLUMN IF NOT EXISTS netlock_test_at timestamptz`);
   await pool.query(`CREATE TABLE IF NOT EXISTS security_alerts (
     id bigserial PRIMARY KEY,
     at timestamptz NOT NULL DEFAULT now(),
