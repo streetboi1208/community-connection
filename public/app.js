@@ -2311,18 +2311,27 @@
   const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
   function planFolder(all, builtIn, mopts, drawAlbums) {
     const ev = new Map();
+    const VID_RX = /\.(mp4|mov|m4v|avi|mts)$/i;
+    const segs = f => (f.webkitRelativePath || f.name).split('/');
+    // With month folders (CNB 2026/02, 03 ...), only month/event folders count: loose files in a month folder and
+    // other top-level folders (videos, CNB history) are left out.
+    const hasMonths = all.some(f => { const g = segs(f); return g.length > 3 && /^\d{1,2}$/.test(g[1]); });
+    const videoOnly = new Map();
     for (const f of all) {
-      if (!IMG_RX.test(f.name) || f.size === 0) continue;
-      const seg = (f.webkitRelativePath || f.name).split('/');
+      if (f.name.startsWith('._') || f.name.startsWith('.') || f.size === 0) continue; // macOS AppleDouble / hidden files
+      const seg = segs(f);
       const root = seg.length > 1 ? seg[0] : ''; const dirs = seg.slice(1, -1);
       let month = '', name;
       if (dirs.length && /^\d{1,2}$/.test(dirs[0])) { month = dirs[0].padStart(2, '0'); name = dirs[1] || ''; } else name = dirs[0] || root || 'Photos';
+      if (hasMonths && (!month || dirs.length < 2)) continue;
       name = name.trim();
       if (!name || FINAL_RX.test(name)) name = root || 'Photos';
       const key = `${month}/${name}`;
+      if (!IMG_RX.test(f.name)) { if (VID_RX.test(f.name)) videoOnly.set(key, { month, name, root, videos: (videoOnly.get(key)?.videos || 0) + 1 }); continue; }
       if (!ev.has(key)) ev.set(key, { key, month, name, root, final: [], other: [] });
       (dirs.some(d => FINAL_RX.test(d)) ? ev.get(key).final : ev.get(key).other).push(f);
     }
+    for (const k of ev.keys()) videoOnly.delete(k);
     const list = [...ev.values()].sort((a, b) => a.key.localeCompare(b.key));
     const yr = (list[0] && /20\d\d/.exec(list[0].root)) ? /20\d\d/.exec(list[0].root)[0] : S.meta.today.slice(0, 4);
     const built = new Set(builtIn.map(s => s.toLowerCase()));
@@ -2344,7 +2353,20 @@
         <td><input class="input" data-title="${k}" value="${esc(x.title)}" maxlength="120"></td><td><small>${esc(x.source)}</small></td><td class="num">${x.files.length}</td>
         <td><select class="input" data-mkt="${k}">${mopts(/lubbock|ttu/i.test(x.name) ? 'Lubbock' : /dallas|dfw|fort worth/i.test(x.name) ? 'Dallas' : 'Permian Basin')}</select></td>
         <td><small>${x.inGallery ? 'Already in the Photo Gallery' : x.final.length ? `Final folder (${x.other.length} others ignored)` : 'No Final folder: not uploaded unless you tick it'}</small></td></tr>`))}
-      <div class="btnrow"><button class="btn red" id="pgo">Upload <span id="pcount">${total()}</span> photos</button></div><div id="pprog" aria-live="polite"></div>`;
+      <div class="btnrow"><button class="btn red" id="pgo">Upload <span id="pcount">${total()}</span> photos</button>${list.some(x => !x.final.length) || videoOnly.size ? `<button class="btn" id="pmiss" type="button">Download the list of folders without a Final (${list.filter(x => !x.final.length).length + videoOnly.size})</button>` : ''}</div><div id="pprog" aria-live="polite"></div>`;
+    // A checklist of event folders with no Final folder, so they can be exported and picked again later.
+    const miss = $('#pmiss');
+    if (miss) miss.addEventListener('click', () => {
+      const cell = v => `"${String(v).replace(/"/g, '""')}"`;
+      const path = x => [x.root, x.month, x.name].filter(Boolean).join('/');
+      const rows = [...list.filter(x => !x.final.length).map(x => [x.month, x.name, x.other.length, path(x), 'Photos, no Final folder']),
+        ...[...videoOnly.values()].map(x => [x.month, x.name, 0, path(x), `Video only (${x.videos})`])]
+        .sort((a, b) => `${a[0]}/${a[1]}`.localeCompare(`${b[0]}/${b[1]}`)).map(r => r.map(cell).join(','));
+      const csv = ['Month,Event folder,Photos outside Final,Folder path,Note', ...rows].join('\r\n');
+      const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
+      a.download = 'Event folders without a Final folder.csv'; document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    });
     $('#pplan').querySelectorAll('[data-use]').forEach(c => c.addEventListener('change', () => { list[c.dataset.use].use = c.checked; $('#pcount').textContent = total(); }));
     const go2 = $('#pgo'); if (!go2) return;
     go2.addEventListener('click', async () => {
