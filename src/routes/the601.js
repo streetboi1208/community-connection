@@ -15,20 +15,23 @@ const RATE = /\bAPY\b|\bAPR\b|\d(?:\.\d+)?\s?%\s*(?:APY|APR|interest|rate)|\bint
 
 const COLS = `t.*, ${T.RECHECK_SQL('t')} AS recheck_on, ${T.ITEM_OK('t')} AS usable,
   (SELECT count(*)::int FROM content_items c WHERE c.the601_id=t.id AND c.status <> 'retired') AS games,
-  cb.first_name || ' ' || cb.last_name AS checked_by_name`;
+  cb.first_name || ' ' || cb.last_name AS checked_by_name,
+  (SELECT tb.first_name || ' ' || tb.last_name FROM employees tb WHERE tb.id=t.ledger_tip_by) AS ledger_tip_by_name,
+  (SELECT tk.first_name || ' ' || tk.last_name FROM employees tk WHERE tk.id=t.ledger_tip_ok_by) AS ledger_tip_ok_by_name`;
 
 r.get('/', view, async (req, res) => {
   const section = String(req.query.section || '').slice(0, 120) || null;
   const status = T.STATUSES.includes(req.query.status) ? req.query.status : null;
   const due = req.query.due === '1';
   const often = req.query.often === '1';
+  const tips = req.query.tips === '1';
   const s = String(req.query.q || '').trim().slice(0, 80);
   const rows = await many(`SELECT ${COLS} FROM the601_items t LEFT JOIN employees cb ON cb.id=t.checked_by
      WHERE ($1::text IS NULL OR t.section=$1) AND ($2::text IS NULL OR t.status=$2)
        AND (NOT $3 OR (t.status='active' AND t.kind <> 'source' AND ${T.RECHECK_SQL('t')} <= CURRENT_DATE + 30))
-       AND (NOT $5 OR t.changes_often)
+       AND (NOT $5 OR t.changes_often) AND (NOT $6 OR t.ledger_tip_status='pending')
        AND ($4 = '' OR t.title ILIKE '%' || $4 || '%' OR t.body ILIKE '%' || $4 || '%' OR t.section ILIKE '%' || $4 || '%')
-     ORDER BY t.sort, t.id`, [section, status, due, s, often]);
+     ORDER BY t.sort, t.id`, [section, status, due, s, often, tips]);
   // Sections in library order; the "Products" sections stay together because they were seeded together.
   const sections = await many(`SELECT section, min(sort) AS o, count(*)::int AS n FROM the601_items GROUP BY section ORDER BY o`);
   const counts = await one(`SELECT count(*) FILTER (WHERE kind <> 'source')::int AS items,
@@ -38,10 +41,11 @@ r.get('/', view, async (req, res) => {
       count(*) FILTER (WHERE changes_often AND status='active')::int AS often,
       count(*) FILTER (WHERE status='active' AND kind <> 'source' AND ${T.RECHECK_SQL('the601_items')} <= CURRENT_DATE + 30)::int AS due,
       count(*) FILTER (WHERE status='active' AND kind <> 'source' AND ${T.RECHECK_SQL('the601_items')} < CURRENT_DATE)::int AS overdue,
-      count(*) FILTER (WHERE kind='source')::int AS sources
+      count(*) FILTER (WHERE kind='source')::int AS sources,
+      count(*) FILTER (WHERE ledger_tip_status='pending')::int AS tips_pending
     FROM the601_items`);
   res.json({ rows, sections: sections.map(x => ({ name: x.section, n: x.n, products: T.isProducts(x.section) })), counts,
-    canManage: A.can(req.user, 'the601.manage'), recheck: { often: T.RECHECK_OFTEN_DAYS, other: T.RECHECK_DAYS } });
+    canManage: A.can(req.user, 'the601.manage'), canApprove: A.can(req.user, 'the601.approve'), recheck: { often: T.RECHECK_OFTEN_DAYS, other: T.RECHECK_DAYS } });
 });
 
 r.get('/:id', view, async (req, res) => {
@@ -111,6 +115,31 @@ r.post('/:id/status', manage, async (req, res) => {
   const x = await q(`UPDATE the601_items SET status=$2, updated_by=$3, updated_at=now() WHERE id=$1`, [id, status, req.user.id]);
   if (!x.rowCount) throw new Bad('Not found.', 404);
   await audit(req.user.id, 'the601.status', `601:${id}`, { status });
+  res.json({ ok: true });
+});
+
+// Ledger tips: what else Ledger should tell employees when it answers from this item, and what kind of thanks fits.
+// Any change goes back to "waiting for review"; Ledger only uses approved tips (src/assistant.js).
+r.put('/:id/ledger-tip', manage, async (req, res) => {
+  const id = int(req.params.id, 'id', { min: 1 });
+  const tip = str(req.body && req.body.tip, 'Ledger tip', { max: 600, required: false });
+  if (!(await one('SELECT 1 FROM the601_items WHERE id=$1', [id]))) throw new Bad('Not found.', 404);
+  if (tip && RATE.test(tip)) throw new Bad('Ledger tips can\'t include interest rates. Take the rate out and try again.');
+  if (tip && /customer'?s? (name|account)|\b\d{9,}\b/i.test(tip)) throw new Bad('Ledger tips can\'t include customer details or account numbers.');
+  await q(`UPDATE the601_items SET ledger_tip=$2, ledger_tip_status=CASE WHEN $2::text IS NULL THEN NULL ELSE 'pending' END,
+      ledger_tip_by=$3, ledger_tip_at=now(), ledger_tip_ok_by=NULL, ledger_tip_ok_at=NULL WHERE id=$1`, [id, tip || null, req.user.id]);
+  await audit(req.user.id, tip ? 'the601.tip_written' : 'the601.tip_removed', `601:${id}`, {});
+  res.json({ ok: true, status: tip ? 'pending' : null });
+});
+
+r.post('/:id/ledger-tip/approve', A.requirePerm('the601.approve'), async (req, res) => {
+  const id = int(req.params.id, 'id', { min: 1 });
+  const t = await one('SELECT ledger_tip, ledger_tip_status, ledger_tip_by FROM the601_items WHERE id=$1', [id]);
+  if (!t || !t.ledger_tip) throw new Bad('There is no Ledger tip to approve.', 404);
+  if (t.ledger_tip_status === 'approved') return res.json({ ok: true });
+  if (t.ledger_tip_by === req.user.id) throw new Bad('Someone other than the writer needs to approve this tip.', 403);
+  await q(`UPDATE the601_items SET ledger_tip_status='approved', ledger_tip_ok_by=$2, ledger_tip_ok_at=now() WHERE id=$1`, [id, req.user.id]);
+  await audit(req.user.id, 'the601.tip_approved', `601:${id}`, {});
   res.json({ ok: true });
 });
 

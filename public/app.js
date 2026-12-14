@@ -809,7 +809,7 @@
     return out.join('');
   }
   async function v601() {
-    const qs = new URLSearchParams(Object.entries({ section: S_601.section, status: S_601.status, due: S_601.due ? '1' : '', often: S_601.often ? '1' : '', q: S_601.q }).filter(([, v]) => v)).toString();
+    const qs = new URLSearchParams(Object.entries({ section: S_601.section, status: S_601.status, due: S_601.due ? '1' : '', often: S_601.often ? '1' : '', tips: S_601.tips ? '1' : '', q: S_601.q }).filter(([, v]) => v)).toString();
     const r = await get('/admin/601' + (qs ? '?' + qs : ''));
     const k = r.counts;
     // Group rows under their section headings, in library order.
@@ -822,19 +822,35 @@
         <div class="xstrip"><div><b>${k.active}</b><small>items in use</small></div><div><b>${k.due}</b><small>recheck due in 30 days</small></div><div><b>${k.unsettled}</b><small>not settled</small></div><div><b>${k.sources}</b><small>sources</small></div></div>`)
       + `<div class="note">Admin only. Some product wording comes from CNB's internal Products guide, so nothing here goes on a public page. Items marked "changes often" (people, hours, fees, balances) need a recheck every ${r.recheck.often} days; everything else yearly. A game written from an item stops automatically when that item is retired, not settled, or past its recheck.</div>
         <div class="btnrow cl-actions">${r.canManage ? '<a class="btn red" href="#/admin/601/new">+ Add an item</a>' : ''}<button class="btn ghost" id="t6Games">${I.book}Games written from The 601</button></div>
-        <div class="toolbar cl-filters"><button class="chip ${k.due ? 'warnchip' : ''}" id="t6Due" aria-pressed="${S_601.due}">Recheck due <span class="muted">${k.due}</span></button><button class="chip" id="t6Often" aria-pressed="${S_601.often}">Changes often <span class="muted">${k.often}</span></button>
+        <div class="toolbar cl-filters"><button class="chip ${k.due ? 'warnchip' : ''}" id="t6Due" aria-pressed="${S_601.due}">Recheck due <span class="muted">${k.due}</span></button><button class="chip" id="t6Often" aria-pressed="${S_601.often}">Changes often <span class="muted">${k.often}</span></button>${k.tips_pending || S_601.tips ? `<button class="chip ${k.tips_pending ? 'warnchip' : ''}" id="t6Tips" aria-pressed="${!!S_601.tips}">Ledger tips to review <span class="muted">${k.tips_pending}</span></button>` : ''}
           <label class="sr" for="t6Sec">Section</label><select class="input" id="t6Sec"><option value="">All sections</option>${secOpts}</select>
           <label class="sr" for="t6St">Status</label><select class="input" id="t6St"><option value="">Any status</option>${[['active', 'In use'], ['unsettled', 'Not settled yet'], ['retired', 'Retired']].map(([v, l]) => `<option value="${v}" ${S_601.status === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
           <form id="t6Qf" role="search" style="flex:1;min-width:180px"><label class="sr" for="t6Q">Search</label><input class="input" id="t6Q" type="search" placeholder="Search The 601" value="${esc(S_601.q)}"></form></div>
         ${groups.map(g => `<h2 class="t6-sec">${esc(g.name)}${/^Products/.test(g.name) ? ' <span class="pill">Product library</span>' : ''}</h2>
-          <div class="xlist cl-list">${g.rows.map(t => `<a href="#/admin/601/${t.id}"><span class="xtx"><b>${esc(t.title)}</b>${t.body ? `<small class="t6-body">${esc(t.body)}</small>` : ''}<small>${t.kind === 'source' ? 'Source' : 'Last checked ' + d601(t.last_checked) + ' · Recheck by ' + d601(t.recheck_on)}</small><span class="cl-pills">${pills601(t)}</span></span>${chev()}</a>`).join('')}</div>`).join('')
+          <div class="xlist cl-list">${g.rows.map(t => `<a href="#/admin/601/${t.id}"><span class="xtx"><b>${esc(t.title)}</b>${t.body ? `<small class="t6-body">${esc(t.body)}</small>` : ''}<small>${t.kind === 'source' ? 'Source' : 'Last checked ' + d601(t.last_checked) + ' · Recheck by ' + d601(t.recheck_on)}</small><span class="cl-pills">${pills601(t)}${t.ledger_tip_status === 'pending' ? '<span class="pill warn">Ledger tip to review</span>' : t.ledger_tip_status === 'approved' ? '<span class="pill ok">Ledger tip</span>' : ''}</span></span>${chev()}</a>`).join('')}</div>`).join('')
         || '<div class="cl-empty"><span class="xtx"><b>Nothing matches these filters.</b></span></div>'}`;
     $('#t6Games').addEventListener('click', () => { Object.assign(S_CF, { kind: '', status: '', topic: '', attention: false, featured: false, q: '', from601: true }); go('#/admin/content'); });
     $('#t6Due').addEventListener('click', () => { S_601.due = !S_601.due; v601(); });
     $('#t6Often').addEventListener('click', () => { S_601.often = !S_601.often; v601(); });
+    if ($('#t6Tips')) $('#t6Tips').addEventListener('click', () => { S_601.tips = !S_601.tips; v601(); });
     $('#t6Sec').addEventListener('change', e => { S_601.section = e.target.value; v601(); });
     $('#t6St').addEventListener('change', e => { S_601.status = e.target.value; v601(); });
     $('#t6Qf').addEventListener('submit', e => { e.preventDefault(); S_601.q = $('#t6Q').value.trim(); v601(); });
+  }
+
+  // Ledger tip: what else the AI assistant should say when it answers from this item, and what kind of thanks fits.
+  function tipPanel(t, canManage, canApprove) {
+    const nm = S.asst ? S.asst.name : 'The AI assistant';
+    const who = t.ledger_tip_by_name ? `Written by ${esc(t.ledger_tip_by_name)}` : 'Drafted from Eddie\'s note on Dec 13; please confirm the details';
+    const state = !t.ledger_tip ? '' : t.ledger_tip_status === 'approved'
+      ? `<p style="margin:0 0 8px"><span class="pill ok">In use</span> <small class="muted">${who}. Approved by ${esc(t.ledger_tip_ok_by_name || 'Compliance')}${t.ledger_tip_ok_at ? ' on ' + fmtDate(String(t.ledger_tip_ok_at).slice(0, 10), { month: 'short', day: 'numeric', year: 'numeric' }) : ''}.</small></p>`
+      : `<p style="margin:0 0 8px"><span class="pill warn">Waiting for review</span> <small class="muted">${who}. ${esc(nm)} won't use it until Compliance approves it.</small></p>`;
+    return `<div class="panel" style="max-width:980px"><h2>${esc(nm)} Tip</h2>
+      <p class="muted" style="margin:0 0 8px">What else should ${esc(nm)} tell employees when it answers from this item, and what kind of thanks fits? For example: "Thank them for taking care of our customers. The line is answered after hours too." Facts only, no customer details, no interest rates. Every change is reviewed by Compliance before ${esc(nm)} uses it.</p>
+      ${state}
+      ${canManage ? `<form id="tipf"><label class="sr" for="tipText">${esc(nm)} tip</label><textarea class="input" id="tipText" rows="3" maxlength="600">${esc(t.ledger_tip || '')}</textarea>
+        <p class="err" id="tipErr" hidden></p><div class="btnrow"><button class="btn ghost" type="submit">Save tip for review</button>${canApprove && t.ledger_tip_status === 'pending' && t.ledger_tip_by !== S.me.id ? '<button class="btn red" type="button" id="tipOk">Approve</button>' : ''}</div></form>`
+        : `${t.ledger_tip ? `<blockquote style="margin:0 0 8px">${esc(t.ledger_tip)}</blockquote>` : '<p class="muted">No tip yet.</p>'}${canApprove && t.ledger_tip_status === 'pending' && t.ledger_tip_by !== S.me.id ? '<button class="btn red" type="button" id="tipOk">Approve</button>' : ''}`}</div>`;
   }
 
   async function v601Edit(which) {
@@ -857,7 +873,17 @@
         <p class="err span2" id="t6Err" hidden></p>
         ${canManage ? `<div class="btnrow span2"><button class="btn red" type="submit">Save</button>${!isNew ? '<button class="btn ghost" type="button" id="t6Chk">Checked today, still correct</button>' : ''}<a class="btn ghost" href="#/admin/601">Cancel</a></div>` : ''}
       </form>
+      ${!isNew && t.kind !== 'source' ? tipPanel(t, canManage, list.canApprove) : ''}
       ${!isNew ? `<div class="panel" style="max-width:980px"><h2>Games Written From This Item</h2>${games.length ? `<div class="xlist cl-list">${games.map(g => `<a href="#/admin/content/${g.id}"><span class="xtx"><b>${esc(g.title)}</b><small>${esc(g.kind.replace('_', ' '))} · ${esc(g.status)}</small></span>${chev()}</a>`).join('')}</div><p class="muted">If you change this item's details, these come up for review in the Content library.</p>` : '<p class="muted">None yet.</p>'}</div>` : ''}`;
+    const tf = $('#tipf');
+    if (tf) tf.addEventListener('submit', async e => {
+      e.preventDefault();
+      try { const r = await api('PUT', `/admin/601/${which}/ledger-tip`, { tip: $('#tipText').value }); toast(r.status ? 'Saved. Waiting for Compliance to review.' : 'Tip removed.'); v601Edit(which); } catch (err) { const el = $('#tipErr'); el.textContent = err.message; el.hidden = false; }
+    });
+    const ta = $('#tipOk');
+    if (ta) ta.addEventListener('click', async () => {
+      try { await api('POST', `/admin/601/${which}/ledger-tip/approve`); toast(`Approved. ${S.asst ? S.asst.name : 'The AI assistant'} uses it starting now.`); v601Edit(which); } catch (err) { toast(err.message); }
+    });
     if (!canManage) return;
     $('#t6f').addEventListener('submit', async e => {
       e.preventDefault();
