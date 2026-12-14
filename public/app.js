@@ -107,7 +107,7 @@
   window.addEventListener('appinstalled', () => { INST.evt = null; localStorage.setItem('cc_inst_hide', '1'); toast('Installed. Open Community Connection from your home screen.'); });
   function installCard() {
     if (!canInstall() || localStorage.getItem('cc_inst_hide') === '1') return '';
-    return `<div class="instcard"><img src="/img/icon-192.png" alt=""><div class="grow"><b>Put the app on your phone</b><small>One tap from your home screen, full screen, no app store.</small></div>
+    return `<div class="instcard"><img src="/img/icon-192.png?v=heart1" alt=""><div class="grow"><b>Put the app on your phone</b><small>One tap from your home screen, full screen, no app store.</small></div>
       <button class="btn sm red" data-install>Install</button><button class="iconbtn" data-insthide aria-label="Hide this">${I.x}</button></div>`;
   }
   async function install() {
