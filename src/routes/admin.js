@@ -568,6 +568,8 @@ r.get('/summary', async (req, res) => {
   }
   if (A.can(req.user, 'photos.manage')) {
     out.photos = (await one(`SELECT count(*)::int AS n FROM gallery_submissions WHERE status='pending'`)).n;
+    // Video library: videos someone else sent for approval (nobody approves their own).
+    out.videos = (await one(`SELECT count(*)::int AS n FROM videos WHERE status='pending' AND COALESCE(submitted_by,0)<>$1`, [req.user.id]).catch(() => ({ n: 0 }))).n;
   }
   // Compliance: Content library items waiting for review before games can use them.
   if (A.can(req.user, 'content.review') && !req.user.roles.includes('admin')) {

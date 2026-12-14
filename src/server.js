@@ -18,7 +18,10 @@ function createApp() {
         'script-src': ["'self'"],
         'style-src': ["'self'", 'https://fonts.googleapis.com', "'unsafe-inline'"],
         'font-src': ["'self'", 'https://fonts.gstatic.com'],
-        'img-src': ["'self'", 'data:'],
+        'img-src': ["'self'", 'data:', 'blob:', 'https://i.ytimg.com', 'https://i.vimeocdn.com'],
+        // Video library: uploaded videos stream from this app; Vimeo and YouTube links play in their own players.
+        'media-src': ["'self'", 'blob:'],
+        'frame-src': ['https://player.vimeo.com', 'https://www.youtube-nocookie.com'],
         'connect-src': ["'self'"],
         'frame-ancestors': ["'none'"],
         'form-action': ["'self'"]
