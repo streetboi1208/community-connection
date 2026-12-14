@@ -17,9 +17,8 @@ function grab(file, name) {
   return m ? vm.runInNewContext(m[1]) : [];
 }
 function builtins() {
-  const words = n => fs.readFileSync(path.join(ROOT, 'data', 'words', n), 'utf8').split(/\s+/).filter(Boolean).map(w => w.toUpperCase());
   return { quiz: grab('games.js', 'QUIZ'), scramble: grab('games.js', 'WORDS'), scam: grab('games2.js', 'CASES'), hunt: grab('games2.js', 'THEMES'),
-    huddle: P.HUDDLE, clues: P.CLUES, sunword: words('answers5.txt') };
+    huddle: P.HUDDLE, clues: P.CLUES, sunword: P.SUNWORD_BUILTIN };
 }
 
 const fmt = d => (d ? new Date(String(d).slice(0, 10) + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' }) : '');
@@ -168,7 +167,7 @@ function render({ items, title = 'Game Answer Book', subtitle, note }) {
   p('Each Crosstown grid picks 6 to 8 of these. The answer is the word.', { color: GRAY, size: 9 });
   B.clues.forEach(({ word, clue }) => { keep(13); p(word + '  ', { bold: true, cont: true, size: 9.5 }); p(clue, { size: 9.5 }); });
   h2('Sunword: answer list');
-  p(`Sunword picks each person\'s next unseen word, alternating library words with this list of ${B.sunword.length} common five-letter words (from the SCOWL word list, with offensive and sensitive words removed).`, { color: GRAY, size: 9 });
+  p(`Sunword picks each person\'s next unseen word, alternating library words with this list of ${B.sunword.length} themed five-letter words (money and banking, community and volunteering, West Texas, work and teamwork, celebrations). Each shows its theme to the player.`, { color: GRAY, size: 9 });
   doc.moveDown(0.3);
   const cols = 8, colW = CW / cols; let row = 0; const top = () => doc.y;
   let y0 = top();

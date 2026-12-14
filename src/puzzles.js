@@ -23,6 +23,9 @@ const dayNo = date => Math.round(Date.parse(date + 'T12:00:00Z') / 864e5);
 const up = s => String(s || '').toUpperCase().replace(/[^A-Z]/g, '');
 
 // ---------- the lineup ----------
+const T = require('./puzzle-themes');
+// Themed built-in Sunword answers: word -> theme (Dec 14 2026).
+const SW_THEME = new Map(Object.entries(T.SUNWORD).flatMap(([theme, w]) => T.list(w).map(x => [x.toUpperCase(), theme])));
 const DAILY = [
   { key: 'sunword', title: 'Sunword', blurb: 'Find the hidden five-letter word in six tries. Colors tell you how close you are.', minutes: 3, max: 100 },
   { key: 'huddle', title: 'Huddle', blurb: 'Sixteen words, four hidden groups. Find what each group has in common.', minutes: 4, max: 100 },
@@ -41,27 +44,14 @@ function sunword(ref, lib) {
     if (!x) return null; // retired or expired since it was picked
     return { answer: up(x.data.word), clue: x.data.clue || null, from: 'library', itemId: x.id, tries: 6 };
   }
-  return { answer: up(ref.slice(2)), clue: null, from: 'builtin', itemId: null, tries: 6 };
+  const answer = up(ref.slice(2));
+  return { answer, clue: null, theme: SW_THEME.get(answer) || null, from: 'builtin', itemId: null, tries: 6 };
 }
-const sunwordGuesses = lib => words().guess5.concat((lib.word || []).map(w => up(w.data.word).toLowerCase()).filter(w => w.length === 5));
+const sunwordGuesses = lib => words().guess5.concat([...SW_THEME.keys()].map(w => w.toLowerCase()), (lib.word || []).map(w => up(w.data.word).toLowerCase()).filter(w => w.length === 5));
 
 // ---------- Huddle ----------
-const HUDDLE = [
-  [['Texas cities', 'AUSTIN MIDLAND LUBBOCK ODESSA'], ['Shades of red', 'CRIMSON SCARLET RUBY CHERRY'], ['In your wallet', 'CASH RECEIPT LICENSE PHOTO'], ['___ball', 'FOOT BASKET BASE VOLLEY']],
-  [['Coins', 'PENNY NICKEL DIME QUARTER'], ['Breakfast', 'PANCAKE WAFFLE BACON OMELET'], ['Planets', 'MARS VENUS SATURN MERCURY'], ['Card games', 'POKER RUMMY SOLITAIRE SPADES']],
-  [['Weather', 'THUNDER HAIL DRIZZLE SLEET'], ['Places to volunteer', 'PANTRY SHELTER SCHOOL HOSPITAL'], ['Kitchen tools', 'WHISK LADLE SPATULA TONGS'], ['Units of time', 'SECOND MINUTE DECADE CENTURY']],
-  [['Tex-Mex', 'TACO ENCHILADA FAJITA QUESO'], ['Table games', 'CHESS CHECKERS BACKGAMMON DOMINOES'], ['Instruments', 'FIDDLE BANJO TRUMPET CELLO'], ['Texas trees', 'OAK PECAN MESQUITE CEDAR']],
-  [['___fly', 'BUTTER FIRE DRAGON HORSE'], ['Sea creatures', 'WHALE SQUID OCTOPUS DOLPHIN'], ['Rainbow colors', 'ORANGE YELLOW GREEN VIOLET'], ['Shapes', 'CIRCLE SQUARE TRIANGLE OVAL']],
-  [['___book', 'NOTE CHECK COOK SCRAP'], ['Desserts', 'COBBLER BROWNIE CUPCAKE PIE'], ['Birds', 'CARDINAL ROBIN SPARROW HAWK'], ['Footwear', 'BOOTS SANDALS SNEAKERS SLIPPERS']],
-  [['Sun___', 'FLOWER RISE SHINE GLASSES'], ['Ranch life', 'CATTLE SADDLE CORRAL LASSO'], ['Holidays', 'EASTER HALLOWEEN THANKSGIVING VALENTINES'], ['Money slang', 'BUCKS DOUGH MOOLAH BREAD']],
-  [['Read the same backward', 'LEVEL RADAR KAYAK CIVIC'], ['Fruits', 'MANGO PEACH GRAPE LEMON'], ['Have a shell', 'TURTLE EGG SNAIL OYSTER'], ['Office supplies', 'STAPLER BINDER MARKER CLIPBOARD']],
-  [['At the bank', 'DEPOSIT TELLER VAULT LEDGER'], ['Hide a number', 'ALONE OFTEN CANINE FREIGHT'], ['Sports gear', 'BAT RACKET HELMET PUCK'], ['Dog breeds', 'BEAGLE POODLE BOXER COLLIE']],
-  [['Up in space', 'COMET GALAXY NEBULA METEOR'], ['Pasta', 'PENNE LINGUINE RAVIOLI LASAGNA'], ['Dances', 'TANGO POLKA SALSA WALTZ'], ['Things that ring', 'ALARM PHONE BELL CHIME']],
-  [['Rodeo', 'BRONC BARREL ROPING CHUTE'], ['Gems', 'EMERALD DIAMOND SAPPHIRE OPAL'], ['Coffee drinks', 'LATTE MOCHA ESPRESSO CAPPUCCINO'], ['___fish', 'GOLD STAR CAT SWORD']],
-  [['Texas rivers', 'BRAZOS PECOS NUECES SABINE'], ['___work', 'TEAM HOME NET FRAME'], ['Vegetables', 'CARROT CELERY SPINACH OKRA'], ['Have wheels', 'WAGON SKATEBOARD BICYCLE TRACTOR']],
-  [['Ways to help', 'AID ASSIST SUPPORT SERVE'], ['School subjects', 'HISTORY ALGEBRA BIOLOGY SPANISH'], ['Insects', 'BEETLE CRICKET ANT MOTH'], ['Camping gear', 'TENT LANTERN COOLER COMPASS']],
-  [['Measures of length', 'INCH FOOT YARD MILE'], ['Snacks', 'PRETZEL POPCORN CHIPS JERKY'], ['Superpowers', 'FLIGHT STRENGTH SPEED INVISIBILITY'], ['Card suits', 'HEARTS CLUBS DIAMONDS SPADES']]
-].map(groups => ({ groups: groups.map(([name, w]) => ({ name, words: w.split(' ') })) }));
+// Built-in sets live in puzzle-themes.js: each has at least one banking, community or CNB-life group.
+const HUDDLE = T.HUDDLE.map(groups => ({ groups: groups.map(([name, w]) => ({ name, words: w.split(' ') })) }));
 // Refs: "lib:<id>" or "b:<index>".
 function huddle(ref, lib) {
   let set, useLib = ref.startsWith('lib:');
@@ -78,7 +68,9 @@ function spokes(seed) {
   const common = words().common;
   const seven = common.filter(w => w.length >= 7 && new Set(w).size === 7 && !w.includes('s'));
   for (let tries = 0; tries < 200; tries++) {
-    const base = pick(r, seven); const letters = [...new Set(base)];
+    // Every other puzzle starts from a themed word (payment, charity...), when that word works out.
+    const themed = T.SPOKES.filter(w => seven.includes(w));
+    const base = tries === 0 && themed.length && hash(seed) % 2 === 0 ? pick(r, themed) : pick(r, seven); const letters = [...new Set(base)];
     for (const center of shuffle(r, letters)) {
       const set = new Set(letters);
       const ans = common.filter(w => w.includes(center) && [...w].every(c => set.has(c)));
@@ -93,114 +85,7 @@ function spokes(seed) {
 }
 
 // ---------- Crosstown ----------
-const CLUES = `SUN|Shines all day over West Texas
-OIL|Permian Basin product
-ROPE|A cowboy's lasso, basically
-BOOTS|Western footwear
-HAT|Stetson, for one
-TACO|Tex-Mex favorite in a shell
-QUESO|Melted cheese dip
-PECAN|Texas state tree
-OKRA|Fried Southern veggie
-BRISKET|Texas barbecue star
-SALSA|Chips' partner
-RANCH|Big spread of Texas land
-CATTLE|Longhorns, for example
-DUST|West Texas wind carries it
-WIND|Power source for a turbine
-COTTON|Big crop around Lubbock
-RODEO|Where bull riders compete
-GIVE|Donate
-HELP|Lend a hand
-TEAM|Group working together
-SHIFT|Volunteer time slot
-PANTRY|Where donated canned food goes
-SHELTER|Safe place to stay
-DONATE|Give to a good cause
-KIND|Friendly and generous
-CARE|Look after
-SMILE|Friendly greeting without words
-HUG|Warm embrace
-THANKS|Words of gratitude
-COIN|Penny or dime
-CASH|Paper money
-SAVE|Put money aside
-VAULT|Bank's secure room
-TELLER|Helps you at the bank counter
-BRANCH|Bank location
-BUDGET|Plan for your spending
-DEPOSIT|Money put into an account
-CHECK|Write one to pay a bill
-CARD|Debit ___
-PIN|Four-digit code
-APPLE|Classic gift for a teacher
-BREAD|Sandwich base
-EGG|What an omelet starts with
-MILK|Cereal's partner
-COFFEE|Morning cup
-TEA|Sweet ___, a Southern staple
-PIE|Slice of dessert
-CAKE|Birthday treat
-STAR|Lone ___ State
-MOON|Night light in the sky
-SKY|Big Texas expanse
-RAIN|Farmers pray for it
-STORM|Thunder and lightning
-OCEAN|The Gulf's much bigger cousin
-LAKE|Spot for fishing
-RIVER|The Brazos or the Pecos
-TREE|Oak or mesquite
-BIRD|Mockingbird, for one
-DOG|Loyal pet
-CAT|Pet that purrs
-HORSE|Ride at a rodeo
-GAME|Something to play
-PLAY|Have fun
-WIN|Come out on top
-SCORE|Points tally
-GOAL|Target to reach
-READ|Enjoy a book
-BOOK|Library checkout
-PEN|Writing tool
-DESK|Office furniture
-CHAIR|Seat with a back
-LAMP|Bedside light
-DOOR|Knock on it
-KEY|Opens a lock
-MAP|Road guide
-ROAD|Highway
-CAR|Sedan or SUV
-TRUCK|Pickup, for one
-FLAG|Flies on a pole
-MUSIC|Songs and tunes
-SONG|Tune with words
-DANCE|Two-step, for one
-BAND|Marching group
-DRUM|Keeps the beat
-GUITAR|Six-string instrument
-ART|Paintings and sculpture
-PAINT|Brush it on
-PHOTO|Picture
-CAMERA|Picture taker
-EVENT|Gathering
-PARADE|Holiday street event
-FAIR|State ___ of Texas
-TEXAS|The Lone Star State
-ODESSA|Midland's neighbor city
-LUBBOCK|The Hub City
-DALLAS|Big D
-GRILL|Backyard cookout gear
-PICNIC|Lunch on a blanket
-TRAIL|Path for hiking
-CANYON|Palo Duro, for one
-CACTUS|Prickly desert plant
-SADDLE|Seat on a horse
-LIBRARY|Where books are borrowed
-GARDEN|Where veggies grow
-SCHOOL|Place to learn
-TOWN|Small city
-NEIGHBOR|Person next door
-FRIEND|Pal`.split('\n').map(l => { const [w, c] = l.split('|'); return { word: w, clue: c }; });
+const CLUES = T.CLUES; // themed: banking, community, volunteering and West Texas (puzzle-themes.js)
 
 // Lay out words so each new word crosses one already placed. Returns the best of several tries.
 function layout(r, list, want = 7, maxSide = 9) {
@@ -354,7 +239,10 @@ function pickRef(key, { employeeId, seq, lib = {}, seen = new Map() }) {
   if (key === 'spokes' || key === 'sixsquare' || key === 'trail') return own;
   if (key === 'crosstown') return `${own}:${seq % 2 === 1 && crossLib(lib).length >= 8 ? 'lib' : 'b'}`;
   let libItems, builtin;
-  if (key === 'sunword') { libItems = sunwordLib(lib); builtin = words().answers5.map(w => 'w:' + w.toUpperCase()); }
+  if (key === 'sunword') { libItems = sunwordLib(lib); builtin = [...SW_THEME.keys()].map(w => 'w:' + w);
+    // Themed words first for everyone; after someone has seen them all, everyday words keep it fresh.
+    if (builtin.every(r => seen.has(r))) { const more = words().answers5.map(w => 'w:' + w.toUpperCase()).filter(r => !SW_THEME.has(r.slice(2))); if (more.some(r => !seen.has(r))) builtin = more; }
+  }
   else if (key === 'huddle') { libItems = lib.category_set || []; builtin = HUDDLE.map((_, i) => 'b:' + i); }
   else return own;
   const featured = libItems.filter(x => x.featured).map(x => 'lib:' + x.id).filter(r => !seen.has(r));
@@ -373,4 +261,4 @@ function nextUnseen(refs, seen, seed) {
   return order.reduce((a, r) => (seen.get(r) < seen.get(a) ? r : a), order[0]);
 }
 
-module.exports = { DAILY, build, pickRef, nextUnseen, sunwordGuesses, HUDDLE, CLUES, rng, hash, dayNo, layout, solveCount };
+module.exports = { SUNWORD_BUILTIN: [...SW_THEME.keys()], DAILY, build, pickRef, nextUnseen, sunwordGuesses, HUDDLE, CLUES, rng, hash, dayNo, layout, solveCount };

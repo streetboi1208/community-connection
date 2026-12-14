@@ -87,6 +87,10 @@ test('personal rotation: no repeats until the whole pool is seen, own order per 
   // Sunword: hundreds of built-in answers, no repeats over a year of daily play.
   const sw = new Map(), seenW = []; for (let seq = 1; seq <= 365; seq++) { const r = P.pickRef('sunword', { employeeId: 9, seq, lib: {}, seen: sw }); seenW.push(r); sw.set(r, seq); }
   assert.equal(new Set(seenW).size, 365);
+  const themed = P.SUNWORD_BUILTIN.length;
+  assert.ok(themed >= 150, 'a deep list of themed words');
+  assert.ok(seenW.slice(0, themed).every(r => P.SUNWORD_BUILTIN.includes(r.slice(2))), 'themed words come before everyday ones');
+  assert.ok(P.build('sunword', seenW[0]).theme, 'themed words show their theme');
   const guesses = new Set(P.sunwordGuesses({}));
   assert.ok(seenW.every(r => guesses.has(r.slice(2).toLowerCase())), 'answers are valid guesses');
 });
