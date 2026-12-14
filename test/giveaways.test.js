@@ -69,3 +69,14 @@ test('auto-sort uses profile sizes while stock lasts', async () => {
   assert.equal((await C.ada.put(base, { closed: true })).status, 200);
   assert.equal((await C.ada.put(`${base}/people/${ids['cy.v']}`, { size: 'L' })).status, 400, 'closed');
 });
+
+test('employees see who made the club: names and market only, no sizes or hours', async () => {
+  const r = await C.eve.get('/api/club');
+  assert.equal(r.status, 200);
+  assert.equal((await new Client().get('/api/club')).status, 401);
+  if (new Date().getFullYear() !== Y) return; // fixture hours are in 2026
+  assert.deepEqual(r.data.people.map(p => p.name).sort(), ['al Tester', 'bo Tester', 'cy Tester']);
+  for (const p of r.data.people) assert.deepEqual(Object.keys(p).sort(), ['market', 'me', 'name']);
+  assert.equal(r.data.meIn, false);
+  assert.doesNotMatch(JSON.stringify(r.data.people), /size|hours/i);
+});
