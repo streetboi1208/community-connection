@@ -267,7 +267,7 @@
   function img(src) { if (!imgCache.has(src)) imgCache.set(src, canvasFrom(src).catch(() => null)); if (imgCache.size > 120) imgCache.delete(imgCache.keys().next().value); return imgCache.get(src); }
   let grun = null;
   async function vFaces() {
-    const { get, main, esc, band, I } = C();
+    const { get, main, esc, band, I, can } = C();
     const [al, gr, pp] = await Promise.all([get('/admin/findme/albums'), get('/admin/findme/groups'), get('/admin/findme/people')]);
     const open = gr.groups.filter(g => !g.employee_id), named = gr.groups.filter(g => g.employee_id);
     // Faces seen only once are folded away: groups of 2 or more are the quickest wins.
@@ -284,11 +284,13 @@
       + `<div class="fm-wrap" style="max-width:1100px">
       <div class="fm-step"><h2>1. Find Faces in Albums</h2>
         <p class="muted" style="margin-top:0">Your browser finds the faces. Only the face readings go to the app (photos stay where they are), and nothing goes to any outside company. Look-alike faces are grouped together. Faces nobody names are deleted after ${gr.keepDays} days. Big albums take a few minutes: keep this page open.</p>
-        <div class="fm-albums">${al.albums.map(a => `<label><input type="checkbox" value="${esc(a.id)}"><span style="flex:1"><b>${esc(photoDate(a.date) || 'No date')}</b> · ${esc(a.title)}<br><small class="muted">${a.count} photos · ${esc(a.market)}${a.scanned ? ' · already checked' : ''}</small></span></label>`).join('')}</div>
-        <div class="btnrow" style="margin-top:10px"><button class="btn red" id="fmRun" type="button">Find faces</button></div>
+        ${al.albums.length ? `<div class="fm-albums">${al.albums.map(a => `<label><input type="checkbox" value="${esc(a.id)}"><span style="flex:1"><b>${esc(photoDate(a.date) || 'No date')}</b> · ${esc(a.title)}${a.draft ? ' <span class="pill">Draft</span>' : ''}<br><small class="muted">${a.count} photos · ${esc(a.market)}${a.scanned ? ' · already checked' : ''}</small></span></label>`).join('')}</div>
+        ${al.albums.some(a => a.draft) ? '<p class="muted" style="margin:6px 0 0;font-size:.88rem">Draft albums can be checked and named now. Their photos show in people\'s Photos of You once the album is published.</p>' : ''}
+        <div class="btnrow" style="margin-top:10px"><button class="btn red" id="fmRun" type="button">Find faces</button></div>`
+        : `<div class="fm-note"><b>No albums yet.</b> Upload the event photos first (draft albums are fine), then come back here to find faces.${can('photos.manage') ? ' <a href="#/admin/photos">Go to Event Photos</a>' : ''}</div>`}
         <div id="fmRunBox"></div></div>
       <div class="fm-step"><h2>2. Name the Groups <small class="muted" style="font-size:1rem">(${open.length} to name)</small></h2>
-        <p class="muted" style="margin-top:0">Type a name and pick from the list. Tap × on a face that isn't the same person. People who turned off face recognition can't be named.</p>
+        <p class="muted" style="margin-top:0">Type a name and pick from the list. Tap × on a face that isn't the same person.</p>
         <div class="fm-groups">${multi.map(card).join('') || (single.length ? '<p class="muted">No look-alike groups yet. Faces seen only once are below.</p>' : '<p class="muted">Nothing to name. Find faces in an album first.</p>')}</div>
         ${single.length ? `<details class="fm-single" style="margin-top:12px"><summary style="cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:700;color:var(--navy)">Faces seen only once (${single.length})</summary><div class="fm-groups">${single.map(card).join('')}</div></details>` : ''}</div>
       ${named.length ? `<div class="fm-step"><h2>Named <small class="muted" style="font-size:1rem">(${named.length})</small></h2><div class="fm-groups">${named.map(card).join('')}</div></div>` : ''}

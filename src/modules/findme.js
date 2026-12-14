@@ -49,7 +49,8 @@ const DEFAULTS = { ...OFF, enabled: true, live: true, grouping: true,
   consent_basis: { document: 'CNB Employee Personnel Policy: consent to photography and biometric collection', dated: '2026-12-13',
     note: 'Eddie confirmed on 12/13/2026 that the personnel policy requires employees to consent to CNB taking and keeping their photos and collecting biometrics (used for system sign-in). Replace the date with the policy version or effective date, and name the section.',
     recorded_by: 'Eddie Montoya (confirmed 12/13; pre-filled at install)', recorded_at: '2026-12-14T00:00:00.000Z' } };
-const GROUP_KEEP_DAYS = 30;       // faces nobody has named yet are deleted after this
+const GROUP_KEEP_DAYS = 30;
+const GROUP_LOCK = 760301;        // advisory lock shared by face batches and the retention worker       // faces nobody has named yet are deleted after this
 
 async function migrate(pool) {
   await pool.query(`CREATE TABLE IF NOT EXISTS findme_consents (
@@ -343,8 +344,8 @@ const readBox = b => {
   return o;
 };
 // Every group's center, decrypted once per request.
-async function centroids() {
-  return (await many('SELECT id, employee_id, centroid_enc, faces FROM findme_groups')).map(g => ({ ...g, c: dec(g.centroid_enc) })).filter(g => g.c);
+async function centroids(c) {
+  return (await c.query('SELECT id, employee_id, centroid_enc, faces FROM findme_groups')).rows.map(g => ({ ...g, c: dec(g.centroid_enc) })).filter(g => g.c);
 }
 // Adds a face to the nearest group within the threshold (named groups win ties), or starts a new group.
 async function place(c, groups, face, threshold, runId) {
@@ -367,23 +368,41 @@ async function place(c, groups, face, threshold, runId) {
   return g;
 }
 
+// Albums Face Groups can scan: published gallery albums plus draft albums Marketing hasn't published yet (Eddie, Dec 14
+// 2026: new photo sets arrive as drafts). Faces in a draft album can be found and named now; the photos show in Photos of
+// You only once the album is published, because Find Me lists published gallery photos only.
+async function draftAlbums() {
+  return many(`SELECT a.id, a.title, to_char(a.event_date,'YYYY-MM-DD') AS date, COALESCE(m.name,'Permian Basin') AS market,
+      (SELECT count(*)::int FROM photos p WHERE p.album_id=a.id) AS count
+    FROM photo_albums a LEFT JOIN markets m ON m.id=a.market_id WHERE a.status <> 'published'
+      AND EXISTS (SELECT 1 FROM photos p WHERE p.album_id=a.id) ORDER BY a.event_date DESC NULLS LAST, a.id DESC`);
+}
+async function scanPhotos(id) {
+  const pub = await require('../gallery').albumBase(id);
+  if (pub) return pub.photos.map(p => p.src);
+  const m = /^u-(\d+)$/.exec(String(id || ''));
+  if (!m) return null;
+  const a = await one(`SELECT id FROM photo_albums WHERE id=$1`, [Number(m[1])]);
+  if (!a) return null;
+  return (await many('SELECT id FROM photos WHERE album_id=$1 ORDER BY sort, taken_on NULLS LAST, id', [a.id])).map(p => `/api/photos/${p.id}`);
+}
 r.get('/admin/findme/albums', grouper, async (req, res) => {
-  const G = require('../gallery');
-  const done = Object.fromEntries((await many('SELECT photo, count(*)::int AS n FROM findme_faces GROUP BY photo')).map(x => [x.photo, x.n]));
   const scanned = new Set((await many(`SELECT DISTINCT jsonb_array_elements_text(albums) AS a FROM findme_runs`)).map(x => x.a));
   const out = [];
-  for (const a of await G.albums()) out.push({ id: a.id, title: a.title, date: a.date, market: a.market, count: a.count, scanned: scanned.has(a.id) });
-  res.json({ albums: out, facesStored: Object.values(done).reduce((x, y) => x + y, 0) });
+  for (const a of await require('../gallery').albums()) out.push({ id: a.id, title: a.title, date: a.date, market: a.market, count: a.count, draft: false, scanned: scanned.has(a.id) });
+  for (const a of await draftAlbums()) { const id = 'u-' + a.id; out.push({ id, title: a.title, date: a.date || '', market: a.market, count: a.count, draft: true, scanned: scanned.has(id) }); }
+  out.sort((x, y) => String(y.date).localeCompare(String(x.date)));
+  res.json({ albums: out });
 });
 r.get('/admin/findme/albums/:id/photos', grouper, async (req, res) => {
-  const a = await require('../gallery').albumBase(req.params.id);
-  if (!a) throw new Bad('Album not found.', 404);
-  res.json({ photos: a.photos.map(p => ({ key: p.src })) });
+  const ps = await scanPhotos(req.params.id);
+  if (!ps) throw new Bad('Album not found.', 404);
+  res.json({ photos: ps.map(key => ({ key })) });
 });
 r.post('/admin/findme/runs', grouper, async (req, res) => {
   const ids = [...new Set((Array.isArray((req.body || {}).albums) ? req.body.albums : []).map(String))].slice(0, 50);
   if (!ids.length) throw new Bad('Pick at least one album.');
-  for (const id of ids) if (!await require('../gallery').albumBase(id)) throw new Bad('Album not found.');
+  for (const id of ids) if (!await scanPhotos(id)) throw new Bad('Album not found.');
   const run = await one('INSERT INTO findme_runs (run_by, albums) VALUES ($1,$2) RETURNING id', [req.user.id, JSON.stringify(ids)]);
   await audit(req.user.id, 'findme.group_run', `findme_run:${run.id}`, { albums: ids.length });
   res.json({ run: run.id });
@@ -394,13 +413,14 @@ r.post('/admin/findme/runs/:id/faces', grouper, async (req, res) => {
   if (!run) throw new Bad('Run not found.', 404);
   const b = req.body || {};
   const allowedPhotos = new Set();
-  for (const id of run.albums) { const a = await require('../gallery').albumBase(id); if (a) a.photos.forEach(p => allowedPhotos.add(p.src)); }
+  for (const id of run.albums) (await scanPhotos(id) || []).forEach(k => allowedPhotos.add(k));
   const photos = [...new Set((Array.isArray(b.photos) ? b.photos : []).map(String))].filter(k => allowedPhotos.has(k)).slice(0, 60);
   const faces = (Array.isArray(b.faces) ? b.faces : []).slice(0, 600).map(f => ({ photo: String(f && f.photo), box: readBox(f && f.box), d: readDescriptor(f && f.descriptor) }))
     .filter(f => photos.includes(f.photo));
   const cfg = await config();
   let added = 0;
   await tx(async c => {
+    await c.query('SELECT pg_advisory_xact_lock($1)', [GROUP_LOCK]);   // the retention worker can't delete groups mid-batch
     // Photos checked again replace their earlier faces, so running an album twice doesn't double-count.
     if (photos.length) {
       const old = (await c.query('DELETE FROM findme_faces WHERE photo = ANY($1::text[]) AND group_id IN (SELECT id FROM findme_groups WHERE employee_id IS NULL) RETURNING group_id', [photos])).rows;
@@ -408,7 +428,7 @@ r.post('/admin/findme/runs/:id/faces', grouper, async (req, res) => {
       const named = new Set((await c.query('SELECT photo FROM findme_faces WHERE photo = ANY($1::text[])', [photos])).rows.map(x => x.photo));
       for (let i = faces.length - 1; i >= 0; i--) if (named.has(faces[i].photo)) faces.splice(i, 1);
     }
-    const groups = await centroids();
+    const groups = await centroids(c);   // read inside the transaction, so groups emptied above are gone
     for (const f of faces) { await place(c, groups, f, cfg.threshold, run.id); added++; }
     await c.query('UPDATE findme_runs SET photos=photos+$2, faces=faces+$3 WHERE id=$1', [run.id, photos.length, added]);
   });
@@ -578,7 +598,10 @@ async function purge() {
   // Faces nobody named within 30 days (other people, guests, children): deleted. With the feature or grouping off past
   // the 30-day pause: all unnamed faces deleted too.
   const off = !groupingOn(cfg) && (!cfg.off_since || Date.now() - Date.parse(cfg.off_since) > LIMITS.offKeepDays * 864e5);
-  const g = await q(`DELETE FROM findme_groups WHERE employee_id IS NULL AND ($1 OR created_at < now() - make_interval(days => $2))`, [off, GROUP_KEEP_DAYS]);
+  const g = await tx(async c => {
+    await c.query('SELECT pg_advisory_xact_lock($1)', [GROUP_LOCK]);
+    return c.query(`DELETE FROM findme_groups WHERE employee_id IS NULL AND ($1 OR created_at < now() - make_interval(days => $2))`, [off, GROUP_KEEP_DAYS]);
+  });
   if (g.rowCount) await audit(null, 'findme.unnamed_deleted', 'findme', { groups: g.rowCount, reason: off ? 'grouping_off' : `older_than_${GROUP_KEEP_DAYS}_days` });
   return seen.size + g.rowCount;
 }

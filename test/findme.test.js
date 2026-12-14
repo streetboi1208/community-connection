@@ -233,7 +233,7 @@ test('face groups: look-alike faces group together, naming adds matches and a co
   assert.ok(miaG && guestG);
   assert.ok(!JSON.stringify(gs).includes('descriptor'));
   // Running the same photos again replaces their unnamed faces instead of doubling them.
-  await C.mia.post(`/api/admin/findme/runs/${run}/faces`, { photos: ps.slice(0, 3), faces: faces.slice(0, 5) });
+  assert.equal((await C.mia.post(`/api/admin/findme/runs/${run}/faces`, { photos: ps.slice(0, 3), faces: faces.slice(0, 5) })).status, 200);
   assert.equal((await one('SELECT count(*)::int AS n FROM findme_faces')).n, 5);
   const regs = (await C.mia.get('/api/admin/findme/groups')).data.groups;
   const miaG2 = regs.find(g => g.faces === 3);
@@ -270,6 +270,26 @@ test('unnamed faces are deleted after 30 days; withdrawing deletes named groups 
   await C.ada.post(`/api/admin/findme/people/${ID.mia}/delete`);
   assert.equal((await one('SELECT count(*)::int AS n FROM findme_groups WHERE employee_id=$1', [ID.mia])).n, 0);
   assert.equal((await one('SELECT count(*)::int AS n FROM findme_faces')).n, 0);
+});
+
+test('draft albums can be scanned and named; their photos reach Photos of You only once published', async () => {
+  const m = await one(`SELECT id FROM markets WHERE name='Permian Basin'`);
+  const al = await one(`INSERT INTO photo_albums (title, event_date, market_id, status) VALUES ('Christmas Party', '2026-11-01', $1, 'draft') RETURNING id`, [m.id]);
+  for (let i = 1; i <= 2; i++) await q(`INSERT INTO photos (album_id, sha, full_jpg, thumb_jpg, bytes, sort) VALUES ($1,$2,$3,$3,3,$4)`, [al.id, `d-${i}`, Buffer.from([1, 2, 3]), i]);
+  const list = (await C.mia.get('/api/admin/findme/albums')).data.albums;
+  const d = list.find(a => a.id === 'u-' + al.id);
+  assert.ok(d && d.draft && d.count === 2);
+  const ps = (await C.mia.get(`/api/admin/findme/albums/u-${al.id}/photos`)).data.photos.map(p => p.key);
+  assert.equal(ps.length, 2);
+  const run = (await C.mia.post('/api/admin/findme/runs', { albums: ['u-' + al.id] })).data.run;
+  const box = { x: 0.1, y: 0.1, w: 0.1, h: 0.1 };
+  const r = await C.mia.post(`/api/admin/findme/runs/${run}/faces`, { photos: ps, faces: ps.map((k, i) => ({ photo: k, box, descriptor: near(ADA, 0.02, i + 20) })) });
+  assert.equal(r.data.faces, 2);
+  const g = (await C.mia.get('/api/admin/findme/groups')).data.groups.find(x => !x.employee_id && x.faces === 2);
+  assert.equal((await C.mia.put('/api/admin/findme/groups/' + g.id, { employee_id: ID.ada })).status, 200);
+  assert.equal((await C.ada.get('/api/findme/photos')).data.photos.length, 0, 'draft photos stay hidden');
+  await q(`UPDATE photo_albums SET status='published' WHERE id=$1`, [al.id]);
+  assert.equal((await C.ada.get('/api/findme/photos')).data.photos.length, 2, 'shown once published');
 });
 
 test('delete everything: Administrators only, typed confirmation', async () => {
