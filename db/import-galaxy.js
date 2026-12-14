@@ -84,6 +84,8 @@ async function importGalaxy({ log = console.log } = {}) {
     if (!hrRoster) await c.query(`UPDATE employees SET active=false, updated_at=now() WHERE emp_no LIKE 'G-%' AND NOT (emp_no = ANY($1::text[]))`, [roster.map(x => x.emp_no)]);
     // Only this loader's own records (gx-...); hours loaded with the admin import tools are left alone.
     await c.query(`DELETE FROM hours WHERE import_key LIKE 'gx-%'`);
+    // Nonprofit names an admin merged save under the kept name (src/nonprofit-names.js).
+    const canon = require('../src/nonprofit-names').canonicalizer(c);
     let added = 0;
     for (const h of hours.filter(keep)) {
       const minutes = Math.round(Number(h.hours) * 60);
@@ -91,7 +93,7 @@ async function importGalaxy({ log = console.log } = {}) {
       const r = await c.query(
         `INSERT INTO hours (employee_id, source, date, minutes, otype, org_name, details, status, import_key)
          VALUES ($1,'admin',$2,$3,$4,$5,$6,'approved',$7) ON CONFLICT (import_key) WHERE import_key IS NOT NULL DO NOTHING`,
-        [ids[h.emp_no], h.date, minutes, h.type === 'bank' ? 'bank' : 'community', h.organization || null,
+        [ids[h.emp_no], h.date, minutes, h.type === 'bank' ? 'bank' : 'community', (await canon(h.organization)) || null,
           (h.activity ? h.activity + ' ' : '') + '(Galaxy import)', h.import_key]);
       added += r.rowCount;
     }
@@ -101,7 +103,7 @@ async function importGalaxy({ log = console.log } = {}) {
       const minutes = Math.min(1440, Math.max(0, Math.round(Number(g.hours || 0) * 60)));
       await c.query(`INSERT INTO guest_hours (host_ids, guest_code, date, minutes, otype, org_name, details, import_key) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
         [(g.host_emp_nos ? g.host_emp_nos.split('|') : []).map(x => ids[x]).filter(Boolean), g.guest_code, g.date, minutes,
-          ['community', 'bank'].includes(g.type) ? g.type : 'other', g.organization || null, g.activity || null, g.import_key]);
+          ['community', 'bank'].includes(g.type) ? g.type : 'other', (await canon(g.organization)) || null, g.activity || null, g.import_key]);
     }
     await c.query(`INSERT INTO settings (key, value) VALUES ('galaxy_import', $1) ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value`,
       [JSON.stringify({ at: new Date().toISOString(), hash, people: roster.length, hours: hours.length, guests: guests.length })]);
