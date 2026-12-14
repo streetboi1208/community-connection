@@ -317,10 +317,15 @@ test('gallery: cover + description by Marketing; employees share photos that wai
   const s2 = (await e.post('/api/gallery-share', { event_title: 'Park cleanup', event_date: daysAgo(3), caption: 'Picked up trash' })).data.id;
   await e.post(`/api/gallery-share/${s2}/photos`, { full: JPG, thumb: JPG });
   await e.post(`/api/gallery-share/${s2}/submit`);
-  // Can't approve your own; decline needs a note.
+  // Marketing/admins' own photos skip approval (Eddie, Dec 14 2026): they only confirm releases, then go straight in.
   const s3 = (await mkt.post('/api/gallery-share', { event_title: 'Mine' })).data.id;
-  await mkt.post(`/api/gallery-share/${s3}/photos`, { full: JPG, thumb: JPG }); await mkt.post(`/api/gallery-share/${s3}/submit`);
-  assert.equal((await mkt.post(`/api/admin/gallery-submissions/${s3}/decide`, { decision: 'approved', releases: true })).status, 403);
+  await mkt.post(`/api/gallery-share/${s3}/photos`, { full: JPG, thumb: JPG });
+  assert.equal((await mkt.post(`/api/gallery-share/${s3}/submit`)).status, 400, 'releases box');
+  r = await mkt.post(`/api/gallery-share/${s3}/submit`, { releases: true });
+  assert.equal(r.status, 200, JSON.stringify(r.data)); assert.equal(r.data.published, true); assert.match(r.data.album, /^u-\d+$/);
+  assert.equal((await e.get('/api/gallery/' + r.data.album)).data.album.count, 1, 'live for employees right away');
+  assert.ok(!(await mkt.get('/api/admin/gallery-submissions')).data.rows.some(x => x.id === s3), 'not in the approval queue');
+  // Decline needs a note.
   assert.equal((await mkt.post(`/api/admin/gallery-submissions/${s2}/decide`, { decision: 'rejected' })).status, 400);
   r = await mkt.post(`/api/admin/gallery-submissions/${s2}/decide`, { decision: 'approved', releases: true });
   assert.match(r.data.album, /^u-\d+$/);
