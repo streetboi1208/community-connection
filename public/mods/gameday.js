@@ -145,6 +145,7 @@
     const { get, I } = C();
     const g = await get('/gameday');
     const d5 = g.daily5;
+    if (!d5.ready && !g.live.open) return '';  // nothing to play yet: no empty card on Home
     const sub = !d5.ready ? 'Questions are on the way' : d5.done ? `Done today: ${d5.score}%. ${g.scratch.prize != null ? 'Come back tomorrow.' : g.scratch.unlocked ? 'Your scratch card is ready.' : 'Play one more bank game to unlock your scratch card.'}` : 'Five quick questions about CNB, products and giving back. Earn a drawing entry.';
     const href = !d5.ready ? '#/play' : d5.done ? (g.scratch.unlocked && g.scratch.prize == null ? '#/scratch' : '#/play') : '#/daily5';
     return `<section class="xsec"><div class="xsh"><h2>Today's Bank Game</h2><a href="#/play">All games</a></div>
