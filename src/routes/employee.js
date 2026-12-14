@@ -152,7 +152,8 @@ r.post('/push/test', async (req, res) => {
 // ---------- photo gallery ----------
 // Live for everyone signed in: the 2026 albums built into the app plus albums published under Event photos.
 r.get('/gallery', async (req, res) => {
-  res.json({ albums: await require('../gallery').albums(), market: req.user.market });
+  const markets = (await many('SELECT name FROM markets ORDER BY id')).map(m => m.name);
+  res.json({ albums: await require('../gallery').albums(), market: req.user.market, markets });
 });
 r.get('/gallery/:id', async (req, res) => {
   const a = await require('../gallery').album(req.params.id);
@@ -164,9 +165,10 @@ r.put('/gallery/:id', A.requirePerm('photos.manage'), async (req, res) => {
   const b = req.body || {};
   const description = b.description === undefined ? null : str(b.description, 'Description', { max: 2000, required: false });
   const cover = b.cover === undefined ? null : int(b.cover, 'Cover photo', { min: 0, max: 10000 });
-  const a = await require('../gallery').setMeta(req.params.id, { description, cover }, req.user.id);
+  const title = b.title === undefined ? null : (str(b.title, 'Event name', { max: 120, required: false }) || '');
+  const a = await require('../gallery').setMeta(req.params.id, { description, cover, title }, req.user.id);
   if (!a) throw new Bad('Album not found.', 404);
-  await audit(req.user.id, 'gallery.updated', `album:${req.params.id}`, { cover, description: description != null });
+  await audit(req.user.id, 'gallery.updated', `album:${req.params.id}`, { cover, description: description != null, title });
   res.json({ ok: true, album: a });
 });
 

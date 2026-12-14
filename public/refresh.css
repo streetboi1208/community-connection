@@ -410,3 +410,25 @@ th,.stbl th{text-transform:none;letter-spacing:0;font-family:var(--body,inherit)
 /* "View as" bar (Administrators seeing the app as someone else) */
 #viewasBar{position:sticky;top:0;z-index:1000;display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;justify-content:center;padding:8px 14px;background:#ffd84d;color:#1f2933;font-size:.92rem;border-bottom:2px solid #c9a300}
 #viewasBar .btn{background:#1f2933;color:#fff;border-color:#1f2933}
+.galname{margin:8px 0 0;font-size:.85rem;color:#4a4f5c}.galname b{color:#26337a}.galname .btn{margin-left:4px}
+/* Gallery, compact (Eddie 12/13): more photos per row, date + count on a navy bar inside the photo */
+.galmonth{margin-top:14px}
+.galmonth h2{font-size:.95rem;margin:0 0 6px;letter-spacing:.02em}
+.galgrid{grid-template-columns:repeat(auto-fill,minmax(108px,1fr));gap:6px;margin-top:6px}
+@media (min-width:700px){.galgrid{grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}}
+.galbum{position:relative;border:0;border-radius:10px;background:var(--xsoft)}
+.galbum img{aspect-ratio:1}
+.galbum span.galbar{position:absolute;left:0;right:0;bottom:0;padding:4px 8px;flex-direction:row;align-items:center;justify-content:space-between;gap:6px;
+  background:rgba(38,51,122,.9);color:#fff;font-family:Oswald,'Arial Narrow',sans-serif;letter-spacing:.02em}
+.galbum span.galbar b{color:#fff;font-size:.85rem;font-weight:500;line-height:1.2}
+.galbum span.galbar small{color:#fff;opacity:.9;font-size:.78rem;display:flex;align-items:center;gap:3px}
+.galbum span.galbar svg{width:12px;height:12px}
+.galthumbs{grid-template-columns:repeat(auto-fill,minmax(84px,1fr));gap:4px}
+.galthumbs button{border-radius:6px}
+.galhead h1{display:flex;flex-direction:column;gap:2px;margin-bottom:4px}
+.galhead h1 small{font-family:inherit;font-size:.85rem;font-weight:400;color:var(--xmut);letter-spacing:0}
+.galhead{margin-bottom:8px}
+.galshare{margin:2px 0 8px}
+.galtop{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:2px 0 4px}
+.galsel select{min-height:40px;padding:6px 32px 6px 12px;font-weight:600;color:var(--navy);width:auto;max-width:190px}
+.galsel .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}

@@ -59,7 +59,7 @@
       <div style="display:flex;gap:6px"><button class="btn sm red" type="button" data-gvsave>Save stock</button><button class="btn sm ghost" type="button" data-gvstock>Cancel</button></div><small class="muted">A size can't go below the number of people already in it.</small></div>`;
     const html = `<a class="back" href="#/admin/giveaways">${C().I.left}Giveaways</a>
       <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center"><h1 style="flex:1;margin:0">${esc(g.title)}</h1>${g.closed ? '<span class="pill">Closed</span>' : ''}</div>
-      <p class="muted" style="margin:4px 0 12px">Everyone with ${g.min_hours}+ approved volunteer hours in ${g.year} qualifies and shows up here automatically, even after the board is set up. Updates live.</p>
+      <p class="muted" style="margin:4px 0 12px">Only admins and Marketing see sizes here. Employees see just the names on the <a href="#/club">50-Hour Club</a> page. Everyone with ${g.min_hours}+ approved volunteer hours in ${g.year} qualifies and shows up here automatically, even after the board is set up. Updates live.</p>
       <div class="kpis"><div class="kpi"><span>Qualify</span><b>${T.qualified}</b><small>${g.min_hours}+ hours in ${g.year}</small></div><div class="kpi"><span>Sorted</span><b>${T.sorted}</b><small>${T.qualified - T.sorted} not sorted yet</small></div><div class="kpi"><span>Handed out</span><b>${T.given}</b><small>${T.sorted - T.given} still to hand out</small></div><div class="kpi"><span>${esc(g.item)}s left</span><b style="${T.left <= 0 ? 'color:var(--red)' : ''}">${T.left}</b><small>of ${T.stock} in stock</small></div></div>
       ${T.qualified > T.stock ? `<div class="note">${T.qualified} people qualify but there are only ${T.stock} ${item}s in stock.</div>` : ''}
       <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:12px 0"><input class="input" id="gvQ" placeholder="Find a name or department" value="${esc(st.q)}" style="max-width:280px">
@@ -100,9 +100,33 @@
     P.addEventListener('drop', e => { const col = e.target.closest('.gvcol'); if (!col || st.drag === null) return; e.preventDefault(); const emp = st.drag; st.drag = null; col.classList.remove('over'); const p = st.d.people.find(x => x.id === emp); if ((p.size || '') === col.dataset.drop) return; move(emp, col.dataset.drop); });
   }
 
+  // Employee page: who made the club. Names and market only (no sizes, hours or stock).
+  async function vClub() {
+    const { get, esc, main } = C();
+    stopPoll();
+    const d = await get('/club');
+    const byMkt = {};
+    d.people.forEach(p => (byMkt[p.market] = byMkt[p.market] || []).push(p));
+    main.innerHTML = `<a class="back" href="#/leaders">${C().I.left}Leaderboard</a><h1>${esc(d.title)}</h1>
+      <p class="muted">Everyone with ${d.min_hours}+ volunteer hours this year earns a 50-Hour Club shirt. Thank you for showing up for our communities.</p>
+      ${d.meIn ? '<div class="note ok"><b>You made it!</b> The Culture Committee will get your shirt to you.</div>' : ''}
+      <div class="panel"><h2>${d.people.length} ${d.people.length === 1 ? 'member' : 'members'} so far</h2>
+      ${Object.keys(byMkt).sort().map(m => `<h3 style="margin:12px 0 6px">${esc(m)}</h3><div style="display:flex;flex-wrap:wrap;gap:6px">${byMkt[m].map(p => `<span class="xchip${p.me ? ' n' : ''}">${esc(p.name)}</span>`).join('')}</div>`).join('') || '<p class="muted">No one yet this year. Be the first!</p>'}</div>`;
+  }
+  // A link to the club on the Leaderboard page.
+  function after(hash) {
+    if (hash !== '#/leaders' && hash !== '#/leaders/') return;
+    const m = C().main; if (!m || m.querySelector('#gvClubLink')) return;
+    const a = document.createElement('a');
+    a.id = 'gvClubLink'; a.className = 'row'; a.href = '#/club'; a.style.cssText = 'text-decoration:none;color:inherit;margin:0 0 12px';
+    a.innerHTML = '<span class="grow"><b>50-Hour Club</b><br><small class="muted">See who has made it this year</small></span>›';
+    const h1 = m.querySelector('h1'); if (h1) h1.after(a); else m.prepend(a);
+  }
+
   window.CC_MODS.push({
     name: 'giveaways',
-    routes: [[/^#\/admin\/giveaways$/, vList], [/^#\/admin\/giveaways\/(\d+)$/, id => vBoard(Number(id))]],
+    after,
+    routes: [[/^#\/club$/, vClub], [/^#\/admin\/giveaways$/, vList], [/^#\/admin\/giveaways\/(\d+)$/, id => vBoard(Number(id))]],
     tools: () => [['giveaways.manage', '#/admin/giveaways', 'shirt', 'Giveaways (50-Hour Club Shirts)']]
   });
 })();
