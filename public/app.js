@@ -3258,9 +3258,10 @@
   async function vSharePhotos(albumId) {
     const [{ albums }, { rows: mine }] = await Promise.all([get('/gallery'), get('/gallery-share/mine')]);
     const picks = []; // { file, url }
+    const mgr = can('photos.manage'); // Marketing and Administrators: their own photos need no approval
     const ST = { pending: ['Waiting for approval', 'warn'], approved: ['In the gallery', 'ok'], rejected: ['Not approved', 'bad'] };
     main.innerHTML = `<a class="back" href="${albumId ? '#/gallery/' + esc(albumId) : '#/gallery'}">${I.left}Photo gallery</a>
-      <header class="galhead"><h1>Share Your Photos</h1><p class="muted">Marketing reviews photos before they show in the gallery.</p></header>
+      <header class="galhead"><h1>Share Your Photos</h1><p class="muted">${mgr ? 'Your photos go straight into the gallery. Photos other employees share wait for approval.' : 'Marketing reviews photos before they show in the gallery.'}</p></header>
       <form id="spf" class="panel" novalidate>
         <div class="field"><label class="flabel" for="spa">Which event?</label><select class="input" id="spa" name="album">
           ${albums.map(a => `<option value="${esc(a.id)}" ${a.id === albumId ? 'selected' : ''}>${esc(a.title)}${a.date ? ' · ' + fmtDate(a.date, { month: 'short', day: 'numeric' }) : ''}</option>`).join('')}
@@ -3272,8 +3273,9 @@
           <label class="btn ghost">${I.plus}Choose photos<input type="file" accept="image/*" multiple id="spmany" hidden></label></div>
         <p class="xnote">Up to ${SHARE_MAX} at a time. Only share photos of CNB events, and only of people who are OK being in the gallery. Videos will go in the video library, coming later.</p>
         <div class="hphotos"><div id="spgrid" class="hpgrid"></div></div>
+        ${mgr ? '<label class="toggle tchk" style="align-items:flex-start"><input type="checkbox" id="sprel"><span class="sw"></span><span>No guests, children or other non-employees appear, or their photo releases are on file.</span></label>' : ''}
         <div id="spe" class="err" role="alert" hidden></div>
-        <div class="btnrow"><button class="btn red" type="submit" id="spgo" disabled>Send for approval</button></div>
+        <div class="btnrow"><button class="btn red" type="submit" id="spgo" disabled>${mgr ? 'Add to the gallery' : 'Send for approval'}</button></div>
       </form>
       ${mine.length ? `<section class="panel"><h2>Your Shared Photos</h2><ul class="xlist">${mine.map(x => `<li><div class="spmine">${x.photos.slice(0, 3).map(pid => `<img src="/api/gallery-share/photo/${pid}?size=t" alt="">`).join('')}</div>
         <span class="xtx"><b>${esc(x.album_title)}</b><small>${x.photos.length} photo${x.photos.length === 1 ? '' : 's'} · sent ${fmtDate(String(x.submitted_at).slice(0, 10), { month: 'short', day: 'numeric' })}${x.decision_note ? ' · ' + esc(x.decision_note) : ''}</small></span>
@@ -3283,7 +3285,8 @@
     const paint = () => {
       $('#spgrid').innerHTML = picks.map((x, i) => `<div class="hp"><img src="${x.url}" alt="Photo ${i + 1}"><button type="button" class="iconbtn" data-rm="${i}" aria-label="Remove photo ${i + 1}">${I.x}</button></div>`).join('');
       $('#spgo').disabled = !picks.length;
-      $('#spgo').textContent = picks.length ? `Send ${picks.length} photo${picks.length === 1 ? '' : 's'} for approval` : 'Send for approval';
+      const n = `${picks.length} photo${picks.length === 1 ? '' : 's'}`;
+      $('#spgo').textContent = mgr ? (picks.length ? `Add ${n} to the gallery` : 'Add to the gallery') : (picks.length ? `Send ${n} for approval` : 'Send for approval');
     };
     $('#spgrid').addEventListener('click', e => { const b = e.target.closest('[data-rm]'); if (b) { picks.splice(Number(b.dataset.rm), 1); paint(); } });
     const add = async e => {
@@ -3302,6 +3305,7 @@
       e.preventDefault();
       const f = e.target, btn = $('#spgo');
       if (!f.album.value && !f.event_title.value.trim()) return showErr($('#spe'), new Error('Name the event, or pick one from the list.'));
+      if (mgr && !$('#sprel').checked) return showErr($('#spe'), new Error('Check the photo releases box first.'));
       btn.disabled = true;
       let sub = null;
       try {
@@ -3313,8 +3317,8 @@
           if (img.close) img.close();
           await api('POST', `/gallery-share/${sub}/photos`, { full: await fileB64(full.blob), thumb: await fileB64(th.blob) });
         }
-        await api('POST', `/gallery-share/${sub}/submit`, {});
-        toast('Thanks! Your photos were sent for approval.');
+        const done = await api('POST', `/gallery-share/${sub}/submit`, mgr ? { releases: true } : {});
+        toast(done.published ? 'Added to the gallery.' : 'Thanks! Your photos were sent for approval.');
         vSharePhotos(albumId);
       } catch (err) {
         if (sub) api('DELETE', `/gallery-share/${sub}`).catch(() => {});

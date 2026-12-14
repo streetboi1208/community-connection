@@ -5,7 +5,7 @@
 // Photos are only served to signed-in people.
 const fs = require('fs');
 const path = require('path');
-const { many, one } = require('./db');
+const { many, one, tx } = require('./db');
 
 const GDIR = path.join(__dirname, '..', 'gallery', '2026');
 let built = null;
@@ -98,4 +98,24 @@ async function albumBase(id) {
   return base;
 }
 
-module.exports = { albums, album, setMeta, albumBase };
+
+// Puts a shared-photo upload in the gallery: removes unchecked photos, files it under its album (or starts a new published
+// album for "another event") and marks it approved. Used when Marketing/admins approve an employee's upload, and right away
+// when Marketing or an Administrator shares photos themselves (their uploads need no approval).
+async function publishSubmission(s, userId, { albumKey = s.album_key, remove = [], note = null } = {}) {
+  await tx(async c => {
+    if (remove.length) await c.query('UPDATE gallery_uploads SET removed=true WHERE submission_id=$1 AND id = ANY($2::int[])', [s.id, remove]);
+    if (!albumKey) {
+      const e = (await c.query('SELECT market_id FROM employees WHERE id=$1', [s.employee_id])).rows[0];
+      const a = (await c.query(`INSERT INTO photo_albums (title, event_date, market_id, status, releases_confirmed_by, releases_confirmed_at, created_by)
+        VALUES ($1,$2,$3,'published',$4,now(),$4) RETURNING id`, [s.event_title || 'Shared photos', s.event_date, e ? e.market_id : null, userId])).rows[0];
+      albumKey = 'u-' + a.id;
+      if (s.caption) await c.query(`INSERT INTO gallery_meta (album_key, description, updated_by) VALUES ($1,$2,$3) ON CONFLICT (album_key) DO NOTHING`, [albumKey, s.caption, userId]);
+    }
+    await c.query(`UPDATE gallery_submissions SET status='approved', submitted_at=COALESCE(submitted_at, now()), album_key=$2, decided_by=$3, decided_at=now(), decision_note=$4, releases_confirmed=true WHERE id=$1`,
+      [s.id, albumKey, userId, note]);
+  });
+  return albumKey;
+}
+
+module.exports = { albums, album, setMeta, albumBase, publishSubmission };

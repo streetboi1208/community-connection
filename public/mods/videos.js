@@ -2,9 +2,9 @@
    #/videos                 everyone: the library (collection chips, market filter), newest first
    #/videos/<id>            everyone: the player, captions, transcript, more from the collection
    #/admin/videos           Marketing and Administrators: drafts, waiting for approval, published, disk space
-   #/admin/videos/bulk      add several videos at once (a folder): one draft each, captions matched by file name
+   #/admin/videos/bulk      add several videos at once (a folder): published as each finishes, captions matched by file name
    #/admin/videos/<id|new>  add or edit a video: upload a file (straight to the app's disk) or paste a Vimeo/YouTube link,
-                            thumbnail, captions, send for approval; someone else approves.
+                            thumbnail, optional captions, publish (no second approval: only Marketing/admins add videos).
    Home shows a "New Videos" card for 21 days after a video is published. The server enforces every rule. */
 (function () {
   const C = () => window.CC;
@@ -93,12 +93,12 @@
       <td><a href="#/admin/videos/${v.id}"><b>${esc(v.title)}</b></a><br><small class="muted">${esc(v.collection_name)}${when(v) ? ' · ' + esc(when(v)) : ''} · ${esc(v.market || 'All of CNB')}</small>
         ${v.review_note && v.status === 'draft' ? `<br><small class="err">Sent back: ${esc(v.review_note)}</small>` : ''}</td>
       <td>${v.kind === 'file' ? (v.file_bytes ? 'File, ' + mb(v.file_bytes) : '<span class="pill warn">No file yet</span>') : v.kind === 'vimeo' ? 'Vimeo link' : 'YouTube link'}</td>
-      <td>${v.captions || v.no_speech || (v.kind !== 'file' && v.host_captions) ? '<span class="pill ok">Yes</span>' : '<span class="pill warn">Missing</span>'}</td>
+      <td>${v.captions || (v.kind !== 'file' && v.host_captions) ? '<span class="pill ok">Yes</span>' : '<span class="muted">None</span>'}</td>
       <td class="num">${v.viewers}</td><td><span class="pill ${STATUS[v.status][0]}">${STATUS[v.status][1]}</span>${v.status === 'pending' && v.submitted_name ? `<br><small class="muted">from ${esc(v.submitted_name)}</small>` : ''}</td></tr>`;
     const sec = (title, list, empty) => `<div class="panel"><h2>${title}</h2>${list.length ? tbl(['', 'Video', 'Plays from', 'Captions', 'Viewers', 'Status'], list.map(row)) : `<p class="muted" style="margin:0">${empty}</p>`}</div>`;
     const pend = d.videos.filter(v => v.status === 'pending'), drafts = d.videos.filter(v => v.status === 'draft'), pub = d.videos.filter(v => v.status === 'published');
     main.innerHTML = `<div id="vaP" style="display:flex;flex-direction:column;gap:14px"><a class="back" href="#/admin">${I.left}Admin Desk</a>
-      <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center"><div style="flex:1;min-width:220px"><h1>Video Library</h1><p class="muted" style="margin:0">Beyond the Bank and CNB Videos. New videos start as drafts. Someone other than the sender approves them before employees see them.</p></div>
+      <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center"><div style="flex:1;min-width:220px"><h1>Video Library</h1><p class="muted" style="margin:0">Beyond the Bank and CNB Videos. Publish a video and every employee can watch it right away. Drafts are only visible here.</p></div>
         <div class="btnrow" style="margin:0"><a class="btn red" href="#/admin/videos/new">${I.plus}Add a Video</a>${st.ready ? `<a class="btn ghost" href="#/admin/videos/bulk">${I.plus}Add Several Videos</a>` : ''}</div></div>
       <div class="note ${st.ready ? '' : 'warn'}">${st.ready
         ? `<b>Video disk:</b> ${mb(st.used)} used by ${st.files} file${st.files === 1 ? '' : 's'}${st.free !== undefined ? `, ${mb(st.free)} free` : ''}. Largest upload ${mb(st.maxBytes)}.`
@@ -180,10 +180,11 @@
     if (!d.storage.ready) { main.innerHTML = `<a class="back" href="#/admin/videos">${I.left}Video library</a><div class="note warn">Uploads are off until the video disk is set up.</div>`; return; }
     let rows = [];
     main.innerHTML = `<div id="vbP" style="display:flex;flex-direction:column;gap:14px"><a class="back" href="#/admin/videos">${I.left}Video library</a>
-      <div><h1>Add Several Videos</h1><p class="muted" style="margin:0">Pick a folder or several files. Each video becomes its own draft, named from its file name (you can change the names below and later). A caption file (.vtt or .srt) with the same name as a video is attached to it. Nothing is published: each draft still needs captions and someone else's approval.</p></div>
+      <div><h1>Add Several Videos</h1><p class="muted" style="margin:0">Pick a folder or several files. Each video becomes its own draft, named from its file name (you can change the names below and later). A caption file (.vtt or .srt) with the same name as a video is attached to it. Leave "Publish" checked and each video goes live as soon as it finishes uploading. Videos in a "Not used" folder stay drafts.</p></div>
       <div class="panel" style="gap:12px"><div class="formgrid">
         <div class="field"><label for="vb-c">Collection</label><select class="input" id="vb-c">${d.collections.map(c => `<option value="${esc(c.slug)}">${esc(c.name)}</option>`).join('')}</select></div>
         <div class="field"><label for="vb-m">Market</label><select class="input" id="vb-m"><option value="">All of CNB</option>${S.meta.markets.map(m => `<option value="${m.id}">${esc(m.name)}</option>`).join('')}</select></div></div>
+        <label class="toggle"><input type="checkbox" id="vb-pub" checked><span class="sw"></span><span>Publish each video as soon as it finishes uploading</span></label>
         <div class="btnrow"><label class="btn red" style="cursor:pointer">Choose a Folder<input type="file" id="vb-dir" webkitdirectory multiple hidden></label>
           <label class="btn ghost" style="cursor:pointer">Choose Files<input type="file" id="vb-files" multiple accept="video/mp4,video/quicktime,.mp4,.m4v,.mov,.vtt,.srt" hidden></label></div>
         <small class="muted">Up to ${mb(d.storage.maxBytes)} each. ${d.storage.free !== undefined ? mb(d.storage.free) + ' free on the video disk.' : ''} Keep this page open until every row says Done.</small></div>
@@ -203,13 +204,13 @@
         ${C().tbl(['Title', 'File', 'Captions', 'Status'], rows.map((r, i) => `<tr><td style="width:45%;min-width:260px"><label class="sr-only" for="vb-t${i}">Title</label><input class="input" style="width:100%" id="vb-t${i}" data-vbt="${i}" maxlength="140" value="${esc(r.title)}" ${r.done ? 'disabled' : ''}></td>
           <td><small>${esc(r.f.webkitRelativePath || r.f.name)}<br>${mb(r.f.size)}</small></td><td>${r.cap ? '<span class="pill ok">Matched</span>' : '<span class="pill warn">None</span>'}</td>
           <td id="vb-s${i}">${r.done ? `<span class="pill ok">Already uploaded</span>${r.cap && !r.ex.captions ? '<br><small>Captions will be added</small>' : ''}` : r.f.size > d.storage.maxBytes ? '<span class="pill warn">Too large</span>' : 'Ready'}</td></tr>`))}
-        <div class="btnrow"><button class="btn red" type="button" id="vb-go">Upload All as Drafts</button></div></div>`;
+        <div class="btnrow"><button class="btn red" type="button" id="vb-go">Upload All</button></div></div>`;
       list.querySelectorAll('[data-vbt]').forEach(x => x.addEventListener('input', () => { rows[x.dataset.vbt].title = x.value.trim(); }));
       list.querySelector('#vb-go').addEventListener('click', go);
     }
     async function go(e) {
       const btn = e.target; btn.disabled = true;
-      const collection = P.querySelector('#vb-c').value, market_id = P.querySelector('#vb-m').value || null;
+      const collection = P.querySelector('#vb-c').value, market_id = P.querySelector('#vb-m').value || null, pubAll = P.querySelector('#vb-pub').checked;
       let ok = 0, bad = 0;
       for (let i = 0; i < rows.length; i++) {
         const r = rows[i], cell = list.querySelector('#vb-s' + i);
@@ -235,12 +236,14 @@
             if (meta.jpg) await api('PUT', `/admin/videos/${id}/thumb`, { jpg: meta.jpg }).catch(() => {});
           }
           if (r.cap) await api('POST', `/admin/videos/${id}/captions`, { text: await r.cap.text(), lang: 'en' }).catch(err => { throw new Error('Uploaded, but the captions failed: ' + err.message); });
+          const live = pubAll && !notUsed(r.f);
+          if (live) await api('POST', `/admin/videos/${id}/publish`);
           r.done = true; ok++;
-          say(`<span class="pill ok">Done</span> <a href="#/admin/videos/${id}">Open</a>`);
+          say(`<span class="pill ok">${live ? 'Published' : 'Done (draft)'}</span> <a href="#/admin/videos/${id}">Open</a>`);
         } catch (err) { bad++; say(`<span class="pill warn">Stopped</span><br><small class="err">${esc(err.message)}</small>`); }
       }
       btn.disabled = false;
-      toast(bad ? `${ok} done, ${bad} stopped. Pick the same folder again to retry the rest.` : `${ok} video${ok === 1 ? '' : 's'} done. They are drafts.`);
+      toast(bad ? `${ok} done, ${bad} stopped. Pick the same folder again to retry the rest.` : `${ok} video${ok === 1 ? '' : 's'} done.`);
     }
     P.querySelector('#vb-dir').addEventListener('change', e => pick(e.target.files));
     P.querySelector('#vb-files').addEventListener('change', e => pick(e.target.files));
@@ -253,15 +256,13 @@
     const isNew = id === 'new';
     const d = isNew ? { ...(await get('/admin/videos')), video: null, captions: [] } : await get('/admin/videos/' + id);
     const v = d.video || { kind: 'file', collection: 'beyond-the-bank', title: '', description: '', event_date: '', market_id: null, status: 'draft', captions: 0 };
-    const mine = v.submitted_by === d.me || (!v.submitted_by && v.created_by === d.me);
     const pub = v.status === 'published';
     const caps = d.captions || [];
     const capOk = v.captions || v.no_speech || (v.kind !== 'file' && v.host_captions);
     main.innerHTML = `<div id="veP" style="display:flex;flex-direction:column;gap:14px"><a class="back" href="#/admin/videos">${I.left}Video library</a>
       <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><h1 style="flex:1;margin:0">${isNew ? 'Add a Video' : esc(v.title)}</h1>${isNew ? '' : `<span class="pill ${STATUS[v.status][0]}">${STATUS[v.status][1]}</span>`}</div>
       ${v.review_note && v.status === 'draft' ? `<div class="note warn"><b>Sent back:</b> ${esc(v.review_note)}</div>` : ''}
-      ${!isNew && v.status === 'pending' ? (mine ? '<div class="note">Waiting for someone else in Marketing or an Administrator to approve it.</div>'
-        : `<div class="panel" style="gap:10px"><h2>Review This Video</h2><p class="muted" style="margin:0">Watch it first: <a href="#/videos/${v.id}">open the player</a>. Approving publishes it to every employee.</p>
+      ${!isNew && v.status === 'pending' ? (`<div class="panel" style="gap:10px"><h2>Review This Video</h2><p class="muted" style="margin:0">Watch it first: <a href="#/videos/${v.id}">open the player</a>. Approving publishes it to every employee.</p>
           <div class="field"><label for="ve-note">If it needs a change, say what</label><textarea class="input" id="ve-note" rows="2" maxlength="600"></textarea></div>
           <div class="btnrow"><button class="btn red" type="button" data-ve="approve">Approve and publish</button><button class="btn ghost" type="button" data-ve="back">Send back</button></div></div>`) : ''}
       <form id="ve-f" class="panel" style="gap:12px"><h2>Details</h2>
@@ -282,7 +283,7 @@
           <div id="ve-link" ${v.kind === 'file' ? 'hidden' : ''}><label class="sr-only" for="ve-l">Link</label><input class="input" id="ve-l" name="link" value="${esc(v.link || '')}" placeholder="https://vimeo.com/123456789/abc123" ${pub ? 'disabled' : ''}>
             <small class="muted">On Vimeo, set Privacy to "Hide from Vimeo" (Embed only) and allow this app's web address under Where can this be embedded. The bank network may block Vimeo and YouTube; employees can watch on cell data.</small></div>
           ${pub ? '<small class="muted">Unpublish to change what plays.</small>' : ''}</fieldset>
-        <div class="btnrow"><button class="btn red" type="submit">${isNew ? 'Save draft' : 'Save'}</button>${isNew ? '<a class="btn ghost" href="#/admin/videos">Cancel</a>' : ''}</div></form>
+        <div class="btnrow">${isNew ? '<button class="btn red" type="submit" data-pub="1">Save and publish</button><button class="btn ghost" type="submit">Save as draft</button><a class="btn ghost" href="#/admin/videos">Cancel</a>' : '<button class="btn red" type="submit">Save</button>'}</div></form>
       ${isNew ? '' : `<div class="panel" style="gap:10px"><h2>Thumbnail</h2>
         <div style="display:flex;gap:14px;flex-wrap:wrap;align-items:center">${v.thumb ? `<img class="vadmthumb" style="width:240px" src="${esc(v.thumb)}" alt="Current thumbnail">` : '<span class="vadmthumb vnothumb" style="width:240px"></span>'}
           <div style="display:flex;flex-direction:column;gap:6px">${v.kind === 'file' && v.file_bytes ? '<button class="btn sm ghost" type="button" data-ve="frame">Use a frame from the video</button>' : ''}
@@ -290,15 +291,15 @@
             ${v.thumb && v.kind !== 'youtube' ? '<button class="btn sm ghost" type="button" data-ve="nothumb">Remove</button>' : ''}</div></div>
         ${v.kind === 'vimeo' ? '<small class="muted">Vimeo thumbnails don\'t come across automatically: choose a picture (a screenshot works).</small>' : ''}</div>
       <div class="panel" style="gap:10px"><h2>Captions</h2>
-        <p class="muted" style="margin:0">Captions are required before a video can be approved, so everyone can follow along with or without sound. Upload a WebVTT (.vtt) or SubRip (.srt) file. Most editors (Premiere, CapCut, Descript) export one. The text also shows as a transcript under the video.</p>
+        <p class="muted" style="margin:0">Optional. Captions let people follow along without sound. Upload a WebVTT (.vtt) or SubRip (.srt) file. Most editors (Premiere, CapCut, Descript) export one. The text also shows as a transcript under the video.</p>
         ${caps.length ? `<ul style="margin:0;padding-left:18px">${caps.map(c => `<li>${esc(c.label)} (${esc(c.lang)}) <button class="btn sm ghost" type="button" data-capdel="${c.id}">Remove</button></li>`).join('')}</ul>` : ''}
         <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:end"><div class="field"><label for="ve-cl">Language</label><select class="input" id="ve-cl"><option value="en">English</option><option value="es">Español</option></select></div>
           <label class="btn sm ghost" style="cursor:pointer">Upload caption file<input type="file" id="ve-cap" accept=".vtt,.srt,text/vtt" hidden></label></div>
         ${v.kind !== 'file' ? `<label class="toggle"><input type="checkbox" id="ve-hc" ${v.host_captions ? 'checked' : ''}><span class="sw"></span><span>Captions are turned on for this video at ${v.kind === 'vimeo' ? 'Vimeo' : 'YouTube'}</span></label>` : ''}
         <label class="toggle"><input type="checkbox" id="ve-ns" ${v.no_speech ? 'checked' : ''}><span class="sw"></span><span>No spoken words (music only), so no captions are needed</span></label>
-        <div class="note ${capOk ? 'ok' : 'warn'}" style="margin:0">${capOk ? 'Captions: ready.' : 'Captions: still needed before it can be sent for approval.'}</div></div>
+        ${capOk ? '<div class="note ok" style="margin:0">Captions: added.</div>' : ''}</div>
       <div class="panel" style="gap:10px"><h2>Publishing</h2>
-        ${v.status === 'draft' ? `<p class="muted" style="margin:0">When it's ready, send it for approval. Someone else in Marketing or an Administrator approves it, and then every employee can watch it.</p><div class="btnrow"><button class="btn red" type="button" data-ve="submit">Send for approval</button><a class="btn ghost" href="#/videos/${v.id}">Preview</a></div>` : ''}
+        ${v.status === 'draft' ? `<p class="muted" style="margin:0">It's a draft, so only Marketing and Administrators can see it. Publish it and every employee can watch it right away.</p><div class="btnrow"><button class="btn red" type="button" data-ve="submit">Publish</button><a class="btn ghost" href="#/videos/${v.id}">Preview</a></div>` : ''}
         ${pub ? `<p class="muted" style="margin:0">Published. ${d.viewers} ${d.viewers === 1 ? 'person has' : 'people have'} watched (${d.plays} plays).</p><div class="btnrow"><a class="btn ghost" href="#/videos/${v.id}">Open the player</a><button class="btn ghost" type="button" data-ve="unpub">Unpublish</button></div>` : ''}
         ${v.status === 'pending' ? `<div class="btnrow"><a class="btn ghost" href="#/videos/${v.id}">Preview</a></div>` : ''}
         <div><button class="btn sm ghost" type="button" data-ve="delete">Delete video</button></div></div>`}</div>`;
@@ -327,7 +328,8 @@
 
     P.querySelector('#ve-f').addEventListener('submit', async e => {
       e.preventDefault();
-      const f = e.target; const btn = f.querySelector('button[type="submit"]');
+      const f = e.target; const btn = e.submitter || f.querySelector('button[type="submit"]');
+      const publish = !!(e.submitter && e.submitter.dataset.pub);
       const kind = (P.querySelector('input[name="kind"]:checked') || {}).value || v.kind;
       const body = { collection: f.collection.value, title: f.title.value.trim(), description: f.description.value.trim(), event_date: f.event_date.value || null, market_id: f.market_id.value || null };
       if (!pub) { if (kind === 'file') body.kind = 'file'; else body.link = f.link.value.trim(); }
@@ -338,7 +340,8 @@
         let vidId = isNew ? null : v.id;
         if (isNew) vidId = (await api('POST', '/admin/videos', body)).id; else await api('PATCH', '/admin/videos/' + v.id, body);
         if (file) await sendFile(vidId, file);
-        toast(file ? 'Saved and uploaded.' : 'Saved.');
+        if (isNew && publish) { await api('POST', `/admin/videos/${vidId}/publish`); toast('Published. Everyone can watch it now.'); }
+        else toast(file ? 'Saved and uploaded.' : 'Saved.');
         reload(isNew ? vidId : null);
       } catch (err) { toast(err.message); btn.disabled = false; }
     });
@@ -364,7 +367,7 @@
       try {
         if (a === 'frame') { const m = await probe(v.src || `/api/videos/${v.id}/stream`); if (!m || !m.jpg) return toast("Couldn't read a frame from this video."); await api('PUT', `/admin/videos/${v.id}/thumb`, { jpg: m.jpg }); toast('Thumbnail saved.'); return vEdit(id); }
         if (a === 'nothumb') { await api('PUT', `/admin/videos/${v.id}/thumb`, { remove: true }); return vEdit(id); }
-        if (a === 'submit') { await api('POST', `/admin/videos/${v.id}/submit`); toast('Sent for approval.'); return vEdit(id); }
+        if (a === 'submit') { await api('POST', `/admin/videos/${v.id}/publish`); toast('Published. Everyone can watch it now.'); return vEdit(id); }
         if (a === 'approve') { await api('POST', `/admin/videos/${v.id}/decide`, { approve: true }); toast('Published. Everyone can watch it now.'); return vEdit(id); }
         if (a === 'back') { await api('POST', `/admin/videos/${v.id}/decide`, { approve: false, note: P.querySelector('#ve-note').value.trim() }); toast('Sent back.'); return vEdit(id); }
         if (a === 'unpub') { if (!await ask('Unpublish this video? Employees won\'t see it until it is approved again.', { yes: 'Unpublish' })) return; await api('POST', `/admin/videos/${v.id}/unpublish`); return vEdit(id); }

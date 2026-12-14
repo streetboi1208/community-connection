@@ -230,6 +230,14 @@ r.post('/gallery-share/:id/submit', async (req, res) => {
   const s = await mySubmission(req, ['draft']);
   const n = (await one('SELECT count(*)::int AS n FROM gallery_uploads WHERE submission_id=$1', [s.id])).n;
   if (!n) throw new Bad('Add at least one photo.');
+  // Marketing and Administrators' own photos go straight into the gallery (Eddie, Dec 14 2026). They still confirm photo
+  // releases for any guests, children or other non-employees. Everyone else's photos wait for Marketing to approve.
+  if (A.can(req.user, 'photos.manage')) {
+    if (!bool(req.body?.releases)) throw new Bad('Confirm no guests, children or other non-employees appear, or that their photo releases are on file.');
+    const album = await gal().publishSubmission(s, req.user.id);
+    await audit(req.user.id, 'gallery.shared', `gallery_submission:${s.id}`, { photos: n, album, published: true });
+    return res.json({ ok: true, photos: n, published: true, album });
+  }
   await q(`UPDATE gallery_submissions SET status='pending', submitted_at=now() WHERE id=$1`, [s.id]);
   await audit(req.user.id, 'gallery.shared', `gallery_submission:${s.id}`, { photos: n, album: s.album_key });
   res.json({ ok: true, photos: n });

@@ -84,26 +84,20 @@ test('upload in pieces to the disk: checks the file type, resumes, then replaces
   delete process.env.VIDEO_MAX_MB;
 });
 
-test('captions are required to send for approval; nobody approves their own; approval publishes', async () => {
-  let r = await C.m.post(`/api/admin/videos/${fid}/submit`);
-  assert.equal(r.status, 400); assert.match(r.data.error, /caption/i);
+test('Marketing/admins publish right away: no captions or second approval needed (Eddie, Dec 14 2026)', async () => {
+  let r = await C.m.post(`/api/admin/videos/${fid}/publish`);
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.equal((await C.m.get('/api/admin/videos/' + fid)).data.video.status, 'published');
+  assert.equal((await C.m.post(`/api/admin/videos/${fid}/publish`)).status, 400, 'already published');
+  // Captions are still optional extras.
   r = await C.m.post(`/api/admin/videos/${fid}/captions`, { text: 'WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nHello, Midland.\n', lang: 'en' });
   assert.equal(r.status, 200, JSON.stringify(r.data));
-  assert.equal((await C.m.post(`/api/admin/videos/${fid}/submit`)).status, 200);
-  r = await C.m.post(`/api/admin/videos/${fid}/decide`, { approve: true });
-  assert.equal(r.status, 403, 'not your own');
-  assert.equal((await C.a.get('/api/admin/summary')).data.videos, 1, 'Waiting on You count for the approver');
-  r = await C.a.post(`/api/admin/videos/${fid}/decide`, { approve: false });
-  assert.equal(r.status, 400, 'a send-back needs a note');
-  assert.equal((await C.a.post(`/api/admin/videos/${fid}/decide`, { approve: false, note: 'Add the date to the title card.' })).status, 200);
-  assert.equal((await C.m.get('/api/admin/videos/' + fid)).data.video.status, 'draft');
-  await C.m.post(`/api/admin/videos/${fid}/submit`);
-  assert.equal((await C.a.post(`/api/admin/videos/${fid}/decide`, { approve: true })).status, 200);
-  // Link videos: captions at Vimeo count once checked.
-  assert.equal((await C.m.post(`/api/admin/videos/${lid}/submit`)).status, 400);
-  await C.m.req('PATCH', `/api/admin/videos/${lid}`, { host_captions: true });
+  // Older clients' "submit" publishes too. Link videos publish without captions.
   assert.equal((await C.m.post(`/api/admin/videos/${lid}/submit`)).status, 200);
-  assert.equal((await C.a.post(`/api/admin/videos/${lid}/decide`, { approve: true })).status, 200);
+  assert.equal((await C.m.get('/api/admin/videos/' + lid)).data.video.status, 'published');
+  assert.equal((await C.a.get('/api/admin/summary')).data.videos, 0, 'nothing waiting');
+  // Employees can't publish.
+  assert.equal((await C.e.post(`/api/admin/videos/${fid}/publish`)).status, 403);
 });
 
 test('employees see published videos, filter by collection, stream with ranges, and count as viewers', async () => {

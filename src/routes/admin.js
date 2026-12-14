@@ -233,18 +233,10 @@ r.post('/gallery-submissions/:id/decide', A.requirePerm('photos.manage'), async 
     const left = (await one('SELECT count(*)::int AS n FROM gallery_uploads WHERE submission_id=$1 AND NOT removed AND NOT (id = ANY($2::int[]))', [id, remove])).n;
     if (!left) throw new Bad('Keep at least one photo, or decline the upload.');
   }
-  await tx(async c => {
+  if (decision === 'approved') albumKey = await require('../gallery').publishSubmission(s, req.user.id, { albumKey, remove, note });
+  else await tx(async c => {
     if (remove.length) await c.query('UPDATE gallery_uploads SET removed=true WHERE submission_id=$1 AND id = ANY($2::int[])', [id, remove]);
-    if (decision === 'approved' && !albumKey) {
-      // "Another event": approving starts a new published album for it.
-      const e = (await c.query('SELECT market_id FROM employees WHERE id=$1', [s.employee_id])).rows[0];
-      const a = (await c.query(`INSERT INTO photo_albums (title, event_date, market_id, status, releases_confirmed_by, releases_confirmed_at, created_by)
-        VALUES ($1,$2,$3,'published',$4,now(),$4) RETURNING id`, [s.event_title || 'Shared photos', s.event_date, e ? e.market_id : null, req.user.id])).rows[0];
-      albumKey = 'u-' + a.id;
-      if (s.caption) await c.query(`INSERT INTO gallery_meta (album_key, description, updated_by) VALUES ($1,$2,$3) ON CONFLICT (album_key) DO NOTHING`, [albumKey, s.caption, req.user.id]);
-    }
-    await c.query(`UPDATE gallery_submissions SET status=$2, album_key=$3, decided_by=$4, decided_at=now(), decision_note=$5, releases_confirmed=$6 WHERE id=$1`,
-      [id, decision, albumKey, req.user.id, note, decision === 'approved']);
+    await c.query(`UPDATE gallery_submissions SET status='rejected', decided_by=$2, decided_at=now(), decision_note=$3, releases_confirmed=false WHERE id=$1`, [id, req.user.id, note]);
   });
   await audit(req.user.id, `gallery.${decision}`, `gallery_submission:${id}`, { album: albumKey, removed: remove.length, note });
   res.json({ ok: true, album: albumKey });

@@ -9,9 +9,9 @@
 //
 // Rules:
 //   - Marketing and Administrators add and edit videos (videos.manage). New videos are drafts.
-//   - "Send for approval" needs a title, something to play, and captions (an uploaded caption file, captions turned on
-//     at Vimeo/YouTube, or "no spoken words"). Accessibility: captions are required before anyone can approve.
-//   - Someone else with videos.manage approves; nobody approves their own video. Approved = published to everyone.
+//   - Marketing/admins publish their own videos right away (Eddie, Dec 14 2026). Captions are optional but recommended:
+//     an uploaded caption file shows as subtitles and a transcript.
+//   - Published = everyone can watch it. Unpublish takes it down; older "Waiting for approval" videos can still be approved.
 //   - Market is optional: blank means all of CNB. Employees see every published video and can filter by market.
 const express = require('express');
 const fs = require('fs');
@@ -97,6 +97,15 @@ async function migrate(pool) {
     last_at timestamptz NOT NULL DEFAULT now(),
     plays int NOT NULL DEFAULT 1,
     PRIMARY KEY (video_id, employee_id))`);
+  // One time (Eddie, Dec 14 2026): videos no longer need captions or a second person's approval, so publish what
+  // Marketing/admins already uploaded. "Older Cut" copies stay drafts.
+  const FLAG = 'videos_autopublish_dec14';
+  if (!(await pool.query('SELECT 1 FROM settings WHERE key=$1', [FLAG])).rowCount) {
+    await pool.query(`UPDATE videos SET status='published', approved_by=COALESCE(submitted_by, created_by), approved_at=now(),
+        published_at=COALESCE(published_at, now()), review_note=NULL, updated_at=now()
+      WHERE status IN ('draft','pending') AND (kind <> 'file' OR file_name IS NOT NULL) AND title !~* 'older cut'`);
+    await pool.query(`INSERT INTO settings (key, value) VALUES ($1,'true') ON CONFLICT (key) DO NOTHING`, [FLAG]);
+  }
 }
 
 // ---------- who can do what ----------
@@ -402,7 +411,6 @@ r.post('/admin/videos/:id/captions', manage, async (req, res) => {
 });
 r.delete('/admin/videos/:id/captions/:cid', manage, async (req, res) => {
   const v = await getVideo(vid(req), req.user);
-  if (v.status === 'published' && !v.no_speech && !v.host_captions && v.captions <= 1) throw new Bad('A published video needs captions. Upload the new caption file first, or unpublish.');
   await q('DELETE FROM video_captions WHERE id=$1 AND video_id=$2', [int(req.params.cid, 'Caption', { min: 1 }), v.id]);
   res.json({ ok: true });
 });
@@ -411,28 +419,25 @@ r.delete('/admin/videos/:id/captions/:cid', manage, async (req, res) => {
 function readyProblems(v) {
   const p = [];
   if (!v.playable) p.push(v.kind === 'file' ? 'Upload the video file.' : 'Add the video link.');
-  const hasCaps = v.captions > 0 || v.no_speech || (v.kind !== 'file' && v.host_captions);
-  if (!hasCaps) p.push(v.kind === 'file' ? 'Add a caption file (.vtt or .srt), or check "No spoken words".' : `Add a caption file, turn captions on at ${v.kind === 'vimeo' ? 'Vimeo' : 'YouTube'} and check the box, or check "No spoken words".`);
   return p;
 }
-r.post('/admin/videos/:id/submit', manage, async (req, res) => {
+// Marketing and Administrators publish their own videos right away (Eddie, Dec 14 2026: no second approval, captions
+// optional). Only people with videos.manage can add videos, so there is no employee approval queue for videos.
+async function publishNow(req, res) {
   const v = await getVideo(vid(req), req.user);
-  if (v.status !== 'draft') throw new Bad(v.status === 'pending' ? 'It is already waiting for approval.' : 'It is already published.');
+  if (v.status === 'published') throw new Bad('It is already published.');
   const p = readyProblems(v);
   if (p.length) throw new Bad(p.join(' '));
-  await q(`UPDATE videos SET status='pending', submitted_by=$2, submitted_at=now(), review_note=NULL, updated_at=now() WHERE id=$1`, [v.id, req.user.id]);
-  await audit(req.user.id, 'video.submit', 'videos:' + v.id, {});
-  // Let the other people who can approve know (their bell inbox and phone, if notifications are on).
-  try {
-    const ids = (await many(`SELECT id FROM employees WHERE active AND id<>$1 AND roles && ARRAY['admin','mkt']::text[]`, [req.user.id])).map(x => x.id);
-    if (ids.length) await require('../push').sendTo(ids, { title: 'Video waiting for approval', body: v.title, url: `/#/admin/videos/${v.id}`, tag: `video-${v.id}` });
-  } catch (e) { /* notifications are best effort */ }
-  res.json({ ok: true });
-});
+  await q(`UPDATE videos SET status='published', submitted_by=COALESCE(submitted_by,$2), submitted_at=COALESCE(submitted_at, now()), approved_by=$2, approved_at=now(),
+      published_at=COALESCE(published_at, now()), review_note=NULL, updated_at=now() WHERE id=$1`, [v.id, req.user.id]);
+  await audit(req.user.id, 'video.publish', 'videos:' + v.id, {});
+  res.json({ ok: true, status: 'published' });
+}
+r.post('/admin/videos/:id/publish', manage, publishNow);
+r.post('/admin/videos/:id/submit', manage, publishNow);   // older clients
 r.post('/admin/videos/:id/decide', manage, async (req, res) => {
   const v = await getVideo(vid(req), req.user);
   if (v.status !== 'pending') throw new Bad('This video is not waiting for approval.');
-  if (v.submitted_by === req.user.id || (!v.submitted_by && v.created_by === req.user.id)) throw new Bad('Someone else needs to approve a video you sent.', 403);
   const approve = req.body?.approve === true;
   if (approve) {
     const p = readyProblems(v);
