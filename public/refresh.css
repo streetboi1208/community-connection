@@ -469,6 +469,29 @@ th,.stbl th{text-transform:none;letter-spacing:0;font-family:var(--body,inherit)
 .xcmpc span{font-size:.85rem;line-height:1.35;color:#555}
 a.xcmpc:hover,a.xcmpc:focus-visible{border-color:var(--navy)}
 @media (max-width:560px){.xcmp{grid-template-columns:1fr;gap:8px}}
+
+/* Video Library (Dec 14 2026): navy cards, Texas Tech red play button, 16:9 everywhere */
+.vgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+@media (min-width:720px){.vgrid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media (min-width:1100px){.vgrid{grid-template-columns:repeat(4,minmax(0,1fr))}}
+.vcard{display:flex;flex-direction:column;gap:6px;color:inherit;text-decoration:none;min-width:0}
+.vthumb{position:relative;display:block;aspect-ratio:16/9;border-radius:12px;overflow:hidden;background:var(--navy)}
+.vthumb img{width:100%;height:100%;object-fit:cover;display:block}
+.vnothumb{display:block;width:100%;height:100%;aspect-ratio:16/9;background:linear-gradient(135deg,var(--navy),#22306b)}
+.vplay{position:absolute;left:10px;bottom:10px;width:38px;height:38px;border-radius:50%;background:var(--red);color:#fff;display:grid;place-items:center;box-shadow:0 2px 8px rgba(0,0,0,.3)}
+.vdur{position:absolute;right:8px;bottom:8px;background:rgba(10,18,50,.85);color:#fff;font-size:.75rem;font-weight:700;border-radius:6px;padding:2px 7px}
+.vtxt{display:flex;flex-direction:column;gap:2px;min-width:0}
+.vtxt b{font-size:.95rem;line-height:1.25;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.vtxt small{color:var(--muted);font-size:.8rem}
+.vbig .vthumb{border-radius:16px}
+.vbig .vplay{width:56px;height:56px;left:16px;bottom:16px}
+.vbig .vtxt b{font-size:1.2rem}
+.vplayer{position:relative;aspect-ratio:16/9;background:#000;border-radius:14px;overflow:hidden}
+.vplayer video,.vplayer iframe{position:absolute;inset:0;width:100%;height:100%;border:0;background:#000}
+.vtr summary{cursor:pointer}
+.vtr div{max-height:360px;overflow:auto;margin-top:8px}
+.vtr p{margin:0 0 6px;line-height:1.45}
+.vadmthumb{display:block;width:110px;aspect-ratio:16/9;object-fit:cover;border-radius:8px;background:var(--navy)}
 /* Account menu on the initials avatar (top right). */
 #avBtn{border:0;cursor:pointer;font:inherit;font-weight:700;padding:0}
 #avBtn:focus-visible{outline:3px solid #fff;outline-offset:2px}

@@ -1125,7 +1125,7 @@
       + group('Volunteer', [['#/volunteer', 'Find Opportunities', '', 'heart'], ['#/log', 'Log Outside Volunteering', '', 'plus'], ['#/activity', 'My Activity', '', 'cal'], ['#/resume', 'Volunteer Résumé', '', 'doc'], ['#/guests', 'My Guests', '', 'people'], ...(can('team.view') ? [['#/team', 'My team\'s volunteering', '', 'people']] : [])])
       + group('Play and Learn', [['#/play', 'Games', '', 'game'], ['#/points', 'My Points', '', 'star'], pv('training', 'Training', '', 'book'), pv('rewards', 'Rewards Store', '', 'gift'), pv('leaders', 'Leaderboard and Badges', '', 'trophy')])
       + (S.asst ? group('Help', [['#/ask', `Ask ${S.asst.name}`, '', 'chat', 'AI assistant']]) : '')
-      + group('Community', [pv('events', 'Events and Tickets', '', 'ticket'), ['#/culture', 'Culture Days Calendar', '', 'cal'], ['#/gallery', 'Photo Gallery', '', 'camera'],
+      + group('Community', [pv('events', 'Events and Tickets', '', 'ticket'), ['#/culture', 'Culture Days Calendar', '', 'cal'], ['#/gallery', 'Photo Gallery', '', 'camera'], ['#/videos', 'Videos', 'Beyond the Bank and CNB Videos', 'play'],
         pv('inbox', 'Notifications', '', 'bell'), ...(isCommittee() ? [['#/committee', 'Culture Committee Meetings', '', 'cal'], ['#/cc/report', 'My Committee Report Card', '', 'doc']] : []), pv('cc', 'Culture Committee Hub', '', 'people'), ...(S.me.officer ? [pv('swag', 'Marketing Swag', '', 'shirt')] : [])]);
     main.innerHTML = band(`<div class="xprof"><span class="avatar">${av}</span><div><b>${esc(S.me.first_name + ' ' + S.me.last_name)}</b><small>${esc(S.me.market)}${S.me.branch ? ', ' + esc(S.me.branch) : ''}</small></div></div>
         <a class="btn sm xghost" href="#/profile">Edit profile</a>`)
@@ -1666,7 +1666,7 @@
       return `<section class="xsec"><div class="xgrp">${g}</div><div class="xlist">${rows.map(row).join('')}</div></section>`;
     }).join('')}</div>`;
   }
-  const NEED = [['hours', 'Hours to Approve'], ['profiles', 'Profile Changes'], ['seats', 'Board Seats'], ['terms', 'Declined Terms'], ['photos', 'Photos to Approve', '#/admin/photos'], ['content', 'Content to Review', '#/admin/content']];
+  const NEED = [['hours', 'Hours to Approve'], ['profiles', 'Profile Changes'], ['seats', 'Board Seats'], ['terms', 'Declined Terms'], ['photos', 'Photos to Approve', '#/admin/photos'], ['videos', 'Videos to Approve', '#/admin/videos'], ['content', 'Content to Review', '#/admin/content']];
   const waitingTotal = () => (S.sum ? NEED.reduce((a, [k]) => a + (S.sum[k] || 0), 0) : 0);
   const needTiles = sum => { const n = NEED.filter(([k]) => sum[k]);/* only what is actually waiting */ return n.length ? `<div class="xneed">${n.map(([k, l, href]) => `<a href="${href || '#/admin/approvals'}" class="${sum[k] ? '' : 'zero'}"><b>${sum[k]}</b><small>${l}</small></a>`).join('')}</div>` : ''; };
   // Home section for people with a role: what's waiting, then their first few tools.
