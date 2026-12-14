@@ -976,7 +976,7 @@
     const year = sessionStorage.getItem('cc_pyear') || S.meta.today.slice(0, 4);
     const r = await get('/points?year=' + year);
     const LIMIT = 25;
-    main.innerHTML = band(`<p class="xhello">Your points</p><div class="xtally"><strong>${n2(r.points)}</strong><span>points in ${r.year}</span></div>
+    main.innerHTML = (live('rewards') ? `<a class="back" href="${live('rewards')}">${I.left}Points and Rewards</a>` : '') + band(`<p class="xhello">Points history</p><div class="xtally"><strong>${n2(r.points)}</strong><span>points in ${r.year}</span></div>
         <div class="xtwin"><div><b>${n2(r.volunteerPoints)}</b><small>from volunteering</small></div><div><b>${n2(r.eventPoints)}</b><small>from events</small></div>${r.boardHours ? `<div><b>${n2(r.boardPoints)}</b><small>from board service (${n1(r.boardHours)} hrs)</small></div>` : ''}${r.trainingPoints ? `<div><b>${n2(r.trainingPoints)}</b><small>from training</small></div>` : ''}</div>`)
       + (r.years.length > 1 ? `<div class="toolbar">${r.years.map(y => `<button class="chip" data-y="${y}" aria-pressed="${y === r.year}">${y}</button>`).join('')}</div>` : '')
       + `<section class="xsec">${rulesPanel(r.rules)}</section>
@@ -1125,7 +1125,7 @@
     const inst = canInstall() ? `<div class="xlist"><button data-install>${ic('download')}<span class="xtx"><b>Install the app</b><small>Add Community Connection to your home screen</small></span>${chev()}</button></div>` : '';
     const body = (S.dash ? group('Reports', [['#/dashboard', 'Dashboard and TV Mode', '', 'chart']]) : '')
       + group('Volunteer', [['#/volunteer', 'Find Opportunities', '', 'heart'], ['#/log', 'Log Outside Volunteering', '', 'plus'], ['#/activity', 'My Activity', '', 'cal'], ['#/resume', 'Volunteer Résumé', '', 'doc'], ['#/guests', 'My Guests', '', 'people'], ...(can('team.view') ? [['#/team', 'My team\'s volunteering', '', 'people']] : [])])
-      + group('Play and Learn', [['#/play', 'Games', '', 'game'], ['#/points', 'My Points', '', 'star'], pv('training', 'Training', '', 'book'), pv('rewards', 'Rewards Store', '', 'gift'), pv('leaders', 'Leaderboard and Badges', '', 'trophy')])
+      + group('Play and Learn', [['#/play', 'Games', '', 'game'], [live('rewards') || '#/points', 'Points and Rewards', '', 'star'], pv('training', 'Training', '', 'book'), pv('leaders', 'Leaderboard and Badges', '', 'trophy')])
       + (S.asst ? group('Help', [['#/ask', `Ask ${S.asst.name}`, '', 'chat', 'AI assistant']]) : '')
       + group('Community', [pv('events', 'Events and Tickets', '', 'ticket'), ['#/culture', 'Culture Days Calendar', '', 'cal'], ['#/gallery', 'Photo Gallery', '', 'camera'], ['#/videos', 'Videos', 'Beyond the Bank and CNB Videos', 'play'],
         pv('inbox', 'Notifications', '', 'bell'), ...(isCommittee() ? [['#/committee', 'Culture Committee Meetings', '', 'cal'], ['#/cc/report', 'My Committee Report Card', '', 'doc']] : []), pv('cc', 'Culture Committee Hub', '', 'people'), ...(S.me.officer ? [pv('swag', 'Marketing Swag', '', 'shirt')] : [])]);
