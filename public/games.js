@@ -25,8 +25,10 @@
     ['What is the main job of a regional food bank?', ['Collect and distribute food to local pantries and agencies', 'Lend money to restaurants', 'Run grocery stores', 'Inspect restaurants'], 'Pantries and agencies then serve families directly.'],
     ['How much is 1 quarter, 2 dimes and 1 nickel?', ['50 cents', '45 cents', '40 cents', '55 cents'], '25 + 20 + 5 = 50.']
   ];
-  function quiz(root, done) {
-    const qs = shuffle(QUIZ).slice(0, 5).map(([q, a, why]) => ({ q, why, right: a[0], opts: shuffle(a) }));
+  // Up to three questions come from the Content library (approved items only); the rest are built in.
+  function quiz(root, done, ctx) {
+    const lib = shuffle((ctx && ctx.questions) || []).slice(0, 3).map(x => [x.q, x.a, x.why]);
+    const qs = lib.concat(shuffle(QUIZ).slice(0, 5 - lib.length)).map(([q, a, why]) => ({ q, why, right: a[0], opts: shuffle(a) }));
     let i = 0, right = 0;
     const show = () => {
       const x = qs[i];
@@ -54,8 +56,9 @@
     ['MENTOR', 'A trusted guide or coach'], ['BRANCH', 'A bank location'], ['CHECKING', 'An everyday account for paying bills']
   ];
   const scrambleOf = w => { let s; do { s = shuffle(w.split('')).join(''); } while (s === w); return s; };
-  function scramble(root, done) {
-    const list = shuffle(WORDS).slice(0, 5);
+  function scramble(root, done, ctx) {
+    const lib = shuffle((ctx && ctx.words) || []).slice(0, 3);
+    const list = lib.concat(shuffle(WORDS.filter(w => !lib.some(l => l[0] === w[0]))).slice(0, 5 - lib.length));
     let i = 0, right = 0;
     const show = () => {
       const [w, hint] = list[i]; let mix = scrambleOf(w);
@@ -84,17 +87,22 @@
     show();
   }
 
-  // ---------- Memory Match ----------
+  // ---------- Photo Match ----------
+  // Uses this week's photo set from the Content library (event photos with releases confirmed).
+  // With no photo set yet, it falls back to icon cards.
   const PAIRS = [['heart', 'Heart'], ['home', 'House'], ['star', 'Star'], ['cal', 'Calendar'], ['pin', 'Map pin'], ['camera', 'Camera'], ['ticket', 'Ticket'], ['people', 'People']];
-  function match(root, done) {
+  function match(root, done, ctx) {
     const I = window.ICONS || {};
-    const cards = shuffle(PAIRS.concat(PAIRS)).map(([k, n], id) => ({ id, k, n, up: false, got: false }));
+    const photos = ctx && ctx.photos;
+    const faces = photos ? shuffle(photos.ids).slice(0, 8).map((id, i) => [String(id), 'Photo ' + (i + 1), id]) : PAIRS;
+    const cards = shuffle(faces.concat(faces)).map(([k, n, pid], id) => ({ id, k, n, pid, up: false, got: false }));
     let open = [], moves = 0, lock = false;
+    const face = c => (c.pid ? `<img src="/api/photos/${c.pid}?size=t" alt="" draggable="false">` : (I[c.k] || esc(c.n[0])));
     const paint = () => {
       const found = cards.filter(c => c.got).length / 2;
-      root.innerHTML = `<p class="gstep">Moves: <b>${moves}</b> · Pairs found: <b>${found} of 8</b></p>
-        <div class="gmatch">${cards.map(c => `<button class="gcard ${c.up || c.got ? 'up' : ''} ${c.got ? 'got' : ''}" data-id="${c.id}" ${c.got ? 'disabled' : ''}
-          aria-label="${c.up || c.got ? esc(c.n) + (c.got ? ', matched' : '') : 'Card ' + (c.id + 1) + ', face down'}">${c.up || c.got ? (I[c.k] || esc(c.n[0])) : ''}</button>`).join('')}</div>
+      root.innerHTML = `${photos ? `<p class="gstep">This week's photos: ${esc(photos.title)}</p>` : ''}<p class="gstep">Moves: <b>${moves}</b> · Pairs found: <b>${found} of 8</b></p>
+        <div class="gmatch ${photos ? 'photo' : ''}">${cards.map(c => `<button class="gcard ${c.up || c.got ? 'up' : ''} ${c.got ? 'got' : ''}" data-id="${c.id}" ${c.got ? 'disabled' : ''}
+          aria-label="${c.up || c.got ? esc(c.n) + (c.got ? ', matched' : '') : 'Card ' + (c.id + 1) + ', face down'}">${c.up || c.got ? face(c) : ''}</button>`).join('')}</div>
         <p class="gfeed" aria-live="polite"></p>`;
       root.querySelectorAll('.gcard').forEach(b => b.addEventListener('click', () => flip(Number(b.dataset.id))));
     };
@@ -105,12 +113,14 @@
         moves++;
         const [a, b] = open;
         if (a.k === b.k) { a.got = b.got = true; open = []; }
-        else { lock = true; setTimeout(() => { a.up = b.up = false; open = []; lock = false; paint(); }, 800); }
+        else { lock = true; setTimeout(() => { a.up = b.up = false; open = []; lock = false; paint(); }, photos ? 1100 : 800); }
       }
       paint();
       const btn = root.querySelector(`[data-id="${id}"]`); if (btn && !btn.disabled) btn.focus();
       if (cards.every(x => x.got)) { const score = Math.max(10, Math.min(100, 100 - (moves - 8) * 5)); setTimeout(() => done(score, `All 8 pairs in ${moves} moves`), 500); }
     };
+    // Load the photos before the first flip so cards don't pop in.
+    if (photos) faces.forEach(f => { const im = new Image(); im.src = `/api/photos/${f[2]}?size=t`; });
     paint();
   }
 

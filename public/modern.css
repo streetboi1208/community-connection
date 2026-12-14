@@ -214,7 +214,7 @@ a.btn,a.back,.mlink{text-decoration:none}
 .wlist li.got{text-decoration:line-through;color:var(--muted);background:var(--ok-bg)}
 /* library art for the new games */
 .gart-sunrush{background:url(img/swoosh-soft2.png) no-repeat right -20px bottom -20px/90% auto,var(--navy)}
-.gart .gsun{display:block;width:34%;max-width:70px;aspect-ratio:1;border-radius:50%;background:radial-gradient(circle at 35% 35%,var(--gold, #ffd54a),var(--sun));box-shadow:0 0 0 .18em rgba(247,162,27,.35),0 0 0 .4em rgba(247,162,27,.15)}
+.gart .gsun{display:block;width:62%;max-width:120px;aspect-ratio:640/514;background:linear-gradient(180deg,var(--gold, #ffd54a),var(--sun) 55%,#e8730c);-webkit-mask:url(/img/sun-white.png) center/contain no-repeat;mask:url(/img/sun-white.png) center/contain no-repeat}
 .gart-stack{background:url(img/swoosh-soft2.png) no-repeat right -20px bottom -20px/90% auto,var(--red);display:flex;flex-direction:column-reverse;justify-content:center;align-items:center;gap:3px}
 .gart-stack i{display:block;height:14%;border-radius:4px;background:#fff}
 .gart-stack i:nth-child(1){width:46%}.gart-stack i:nth-child(2){width:38%;transform:translateX(6%);background:var(--sun)}.gart-stack i:nth-child(3){width:30%;transform:translateX(-4%)}

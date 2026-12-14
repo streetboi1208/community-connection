@@ -4,6 +4,7 @@
 const { q, one, many, audit, setting } = require('../db');
 const A = require('../auth');
 const { Bad, str, int, isoDate, oneOf, toCsv } = require('../util');
+const security = require('../security');
 
 // Groupings. `roster: true` means the group is a property of the employee, so we can also count
 // everyone on the roster in it (for participation %) and list who hasn't volunteered.
@@ -177,6 +178,7 @@ module.exports = function reportBuilder(r) {
     if (req.query.kind === 'guests') {
       const g = await runGuests(p);
       if (req.query.format === 'csv') {
+        await security.exported(req, 'friends and family report', g.rows.length);
         res.type('text/csv').attachment(`friends-and-family-${p.from}-to-${p.to}.csv`);
         return res.send(toCsv(['#', 'Employee who brought them', 'Branch', 'Guests', 'Guest sign-ups', 'Guest volunteer hours'],
           g.rows.map(x => [x.rank ?? '', x.group, x.branch || '', x.guests, x.signups, x.hours])));
@@ -188,6 +190,7 @@ module.exports = function reportBuilder(r) {
       const person = p.group === 'person';
       const head = ['#', out.groupLabel, ...(person ? ['Market', 'Branch', 'Department', 'Officer level / job group'] : []),
         ...(out.rosterGroup && !person ? ['Employees', 'Participation %'] : []), 'Volunteers', 'Activities', 'Hours', 'Hours each', `Impact $ (community hrs x $${out.rate})`];
+      await security.exported(req, `report by ${p.group}`, out.rows.length);
       res.type('text/csv').attachment(`report-${p.group}-${p.from}-to-${p.to}.csv`);
       await audit(req.user.id, 'report.exported', `report:${p.group}`, p);
       return res.send(toCsv(head, out.rows.map(x => [x.rank, x.group, ...(person ? [x.market, x.branch, x.department, x.title] : []),

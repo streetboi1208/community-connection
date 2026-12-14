@@ -35,10 +35,10 @@
         <div class="row"><a class="btn sm" href="#/surveys/${s.id}">Open builder</a>${d.canResults ? `<a class="btn sm red" href="#/surveys/${s.id}/results">Results</a>` : ''}
           <a class="btn sm ghost" href="${s.audience === 'public' ? '#/surveys/' + s.id : '/hub/s/' + s.id}" ${s.audience === 'public' ? '' : 'target="_blank" rel="noopener"'}>${s.audience === 'public' ? 'Links and QR codes' : 'Take it (test)'}</a></div></section>`;
     };
-    main.innerHTML = `<div class="phead"><div><div class="eyebrow">Surveys</div><h1>Survey builder</h1><p>Every new survey starts in Test mode. Employee surveys open only to signed-in employees and never record who answered.</p></div></div>
+    main.innerHTML = `<div class="phead"><div><div class="eyebrow">Surveys</div><h1>Survey Builder</h1><p>Every new survey starts in Test mode. Employee surveys open only to signed-in employees and never record who answered.</p></div></div>
       ${tabs('#/surveys')}${d.canResults ? '' : lockedNote}
       <div class="grid g3">${d.surveys.map(card).join('') || '<p class="empty">No surveys yet. Start from a template below.</p>'}</div>
-      ${can('surveys.add') ? `<h2>Start from a template</h2><div class="grid g3">${d.templates.map(t => `<section class="panel"><div class="eyebrow">${t.audience === 'public' ? 'Public' : 'Employees'} · ${t.questions} questions</div><h3>${esc(t.title)}</h3>
+      ${can('surveys.add') ? `<h2>Start From a Template</h2><div class="grid g3">${d.templates.map(t => `<section class="panel"><div class="eyebrow">${t.audience === 'public' ? 'Public' : 'Employees'} · ${t.questions} questions</div><h3>${esc(t.title)}</h3>
         <p class="small muted">${esc(t.blurb)}</p><p class="small">${esc(t.schedule)}</p><button class="btn sm ghost" data-t="${esc(t.key)}">Use template</button></section>`).join('')}</div>` : ''}`;
     $$('[data-t]').forEach(b => b.onclick = async () => { try { const r = await api('POST', '/surveys', { template: b.dataset.t }); toast('Loaded in Test mode, with a Spanish version marked "Translation needed".'); location.hash = '#/surveys/' + r.id; } catch (x) { fail(x); } });
   }
@@ -85,7 +85,7 @@
           <p class="small muted">${s.audience === 'public' ? 'Customer surveys need Compliance approval before they can go Live.' : 'Compliance can review the wording any time from the review queue.'}</p>
         </section>
       </div>
-      ${s.audience === 'public' && !s.parent_id ? `<section class="panel"><div class="row"><h2 class="grow">Links and QR codes</h2></div>
+      ${s.audience === 'public' && !s.parent_id ? `<section class="panel"><div class="row"><h2 class="grow">Links and QR Codes</h2></div>
         <p class="small muted">Each link is tagged with where it was shared, so results can be filtered by source. Teller-line links can also carry a branch.</p>
         <div class="qrs">${s.links.map(l => `<div class="qr"><img src="/api/hub/surveys/${s.id}/links/${esc(l.code)}/qr.svg" alt="QR code for ${esc(l.source)}" width="132" height="132"><div><b>${esc(l.source)}</b>${l.branch ? `<br><span class="small">${esc(l.branch)}</span>` : ''}<br><code class="small">${esc(location.origin)}/s/${esc(l.code)}</code><br>
           <a class="small" href="/api/hub/surveys/${s.id}/links/${esc(l.code)}/qr.svg?download=1">Download QR</a></div></div>`).join('') || '<p class="empty">No links yet.</p>'}</div>
@@ -129,13 +129,13 @@
 
   // ================= results =================
   async function vResults(id) {
-    if (!can('results.view')) { main.innerHTML = `<div class="phead"><h1>Survey results</h1></div>${lockedNote}`; return; }
+    if (!can('results.view')) { main.innerHTML = `<div class="phead"><h1>Survey Results</h1></div>${lockedNote}`; return; }
     const p = qs(); const d = await get(`/surveys/${id}/results?${p.toString()}`);
     const s = d.survey;
     const head = `<div class="phead"><div><div class="eyebrow"><a href="#/surveys">Surveys</a> · Results</div><h1>${esc(s.title)}</h1>
       <p>${s.anonymous ? `Anonymous. Groups under ${s.min_group} are hidden, and results group by one question at a time.` : 'Public customer survey.'} Confidential: visible only to people with the Survey results permission.</p></div>
       <div class="tools">${sampleBadge(d)}<a class="btn ghost" href="#/surveys/${s.id}">Builder</a></div></div>`;
-    if (d.locked) { main.innerHTML = head + `<div class="panel"><h2>Not enough responses yet</h2><p>${d.n} response${d.n === 1 ? '' : 's'} so far. Results appear once at least ${d.min} people answer, so no one can be identified.</p></div>${d.participation ? partHtml(d) : ''}`; return; }
+    if (d.locked) { main.innerHTML = head + `<div class="panel"><h2>Not Enough Responses Yet</h2><p>${d.n} response${d.n === 1 ? '' : 's'} so far. Results appear once at least ${d.min} people answer, so no one can be identified.</p></div>${d.participation ? partHtml(d) : ''}`; return; }
     if (s.template_key === 'year_end') main.innerHTML = head + yearEndHtml(d, p);
     else if (s.template_key === 'customer_product') main.innerHTML = head + customerHtml(d, p);
     else if (s.template_key === 'frontline') main.innerHTML = head + frontlineHtml(d);
@@ -146,7 +146,7 @@
   }
   function partHtml(d) {
     const t = d.participationTotal || d.participation.total || {};
-    return `<section class="panel"><div class="row"><h2 class="grow">Participation by market</h2><span class="pill">Live</span></div>
+    return `<section class="panel"><div class="row"><h2 class="grow">Participation by Market</h2><span class="pill">Live</span></div>
       <p class="small muted">Responses by the market people chose, divided by active employees in that market on the roster. Market only, never branch.</p>
       ${d.participation.filter(x => x.employees != null).map(x => hbar(esc(x.market), x.rate, { right: `${pct(x.rate)} <span class="muted">(${x.responses} of ${x.employees})</span>` })).join('')}
       <p class="small">${d.participation.filter(x => x.employees == null).map(x => `${esc(x.market)}: ${x.responses}`).join('')}${t.rate != null ? ` · <b>Overall ${pct(t.rate)}</b> (${t.responses} of ${t.employees})` : ''}</p></section>`;
@@ -155,7 +155,7 @@
     const by = p.get('by') || '';
     const e = d.enps; const top = d.agrees.filter(a => a.top).sort((a, b) => b.rate - a.rate); const bot = d.agrees.filter(a => a.bottom).sort((a, b) => a.rate - b.rate);
     const groupBtns = `<div class="row"><span class="small muted">Group by (one at a time):</span>${[['', 'No grouping'], ['market', 'Market'], ['role', 'Role group'], ['years', 'Years at CNB']].map(([k, l]) => `<button class="btn sm ${by === k ? '' : 'ghost'}" data-by="${k}">${l}</button>`).join('')}</div>`;
-    const grouped = d.grouped ? `<section class="panel scroll"><h2>By ${esc(d.grouped.label.toLowerCase())}</h2><table class="t"><thead><tr><th>Statement</th>${d.grouped.groups.map(g => `<th class="num">${esc(g.label)}${g.hidden ? '' : `<br><span class="small muted">n=${g.n}</span>`}</th>`).join('')}</tr></thead><tbody>
+    const grouped = d.grouped ? `<section class="panel scroll"><h2>By ${esc(d.grouped.label)}</h2><table class="t"><thead><tr><th>Statement</th>${d.grouped.groups.map(g => `<th class="num">${esc(g.label)}${g.hidden ? '' : `<br><span class="small muted">n=${g.n}</span>`}</th>`).join('')}</tr></thead><tbody>
       <tr class="mk"><td>Employee Net Promoter Score</td>${d.grouped.groups.map(g => `<td class="num">${g.hidden ? '<span class="muted small">Hidden</span>' : g.enps}</td>`).join('')}</tr>
       ${d.agrees.map(a => `<tr><td>${a.num}. ${esc(a.text)}</td>${d.grouped.groups.map(g => g.hidden ? '<td class="num muted small">Hidden</td>' : `<td class="num">${pct((g.agrees.find(x => x.id === a.id) || {}).rate)}</td>`).join('')}</tr>`).join('')}</tbody></table>
       <p class="small muted">"Hidden" = fewer than ${d.min} people, or hidden so a small group can't be worked out from the others.</p></section>` : '';
@@ -163,13 +163,13 @@
       <div class="grid g4 k"><div class="panel kpi"><b>${e.score > 0 ? '+' : ''}${e.score}</b><span>Employee Net Promoter Score</span></div><div class="panel kpi"><b>${e.promoters}%</b><span>Promoters (9 to 10)</span></div>
         <div class="panel kpi"><b>${e.detractors}%</b><span>Detractors (0 to 6)</span></div><div class="panel kpi"><b>${d.n}</b><span>Responses</span></div></div>
       ${grouped}
-      <div class="grid g2"><section class="panel"><h2>Highest agree rates</h2>${top.map(a => hbar(`${a.num}. ${esc(a.text)}`, a.rate, { hi: 'hitop' })).join('')}</section>
-        <section class="panel"><h2>Lowest agree rates</h2>${bot.map(a => hbar(`${a.num}. ${esc(a.text)}`, a.rate, { color: 'var(--red)', hi: 'hilow' })).join('')}</section></div>
-      <section class="panel"><div class="row"><h2 class="grow">Agree rate for every statement</h2><span class="small muted">% Agree + Strongly agree. Red = 3 lowest, navy bold = 3 highest.</span></div>
+      <div class="grid g2"><section class="panel"><h2>Highest Agree Rates</h2>${top.map(a => hbar(`${a.num}. ${esc(a.text)}`, a.rate, { hi: 'hitop' })).join('')}</section>
+        <section class="panel"><h2>Lowest Agree Rates</h2>${bot.map(a => hbar(`${a.num}. ${esc(a.text)}`, a.rate, { color: 'var(--red)', hi: 'hilow' })).join('')}</section></div>
+      <section class="panel"><div class="row"><h2 class="grow">Agree Rate for Every Statement</h2><span class="small muted">% Agree + Strongly agree. Red = 3 lowest, navy bold = 3 highest.</span></div>
         ${d.agrees.map(a => hbar(`${a.num}. ${esc(a.text)}${a.extra ? ` <span class="muted small">(${a.extra} chose "${esc(a.id === 'q22' ? 'didn\'t volunteer' : 'don\'t use it')}")</span>` : ''}`, a.rate, { color: a.bottom ? 'var(--red)' : 'var(--navy)', hi: a.top ? 'hitop' : a.bottom ? 'hilow' : '' })).join('')}</section>
       ${partHtml(d)}
       <div class="grid g2">${d.others.map(o => `<section class="panel"><h3>${o.num}. ${esc(o.text)}</h3>${o.counts ? o.counts.map(c => hbar(esc(c.label), c.pct, { right: `${pct(c.pct)} <span class="muted">(${c.count})</span>` })).join('') : o.dist ? o.labels.map((l, i) => hbar(esc(l), o.n ? o.dist[i] / o.n * 100 : 0)).join('') : ''}</section>`).join('')}</div>
-      <section class="panel"><h2>Open comments</h2><p class="small muted">Shown for the whole survey only, never by group. Long numbers are removed automatically.</p>
+      <section class="panel"><h2>Open Comments</h2><p class="small muted">Shown for the whole survey only, never by group. Long numbers are removed automatically.</p>
         ${d.comments.map(c => `<details ${c.id === 'q2' ? 'open' : ''}><summary><b>${c.num}. ${esc(c.text)}</b> <span class="muted">(${c.comments.length})</span></summary>${commentList(c.comments)}</details>`).join('')}</section>
       <p class="small"><a href="#/surveys/scorecard">Questions 1, 2, 13 and 17 also appear on the People and Product scorecard trend line →</a></p>`;
   }
@@ -179,18 +179,18 @@
     const nps = (x, l) => `<div class="panel kpi"><b>${x.score == null ? '–' : (x.score > 0 ? '+' : '') + x.score}</b><span>${l} (n=${x.n})</span></div>`;
     return `<section class="panel"><div class="grid g4">${sel('path', 'Path', ['personal', 'business'], x => x[0].toUpperCase() + x.slice(1))}${sel('branch', 'Branch', f.branches)}${sel('source', 'Source', f.sources)}${sel('month', 'Month', f.months, ml)}</div></section>
       <div class="grid g4 k"><div class="panel kpi"><b>${d.n}</b><span>Responses${d.n !== d.total ? ` (of ${d.total})` : ''}</span></div>${nps(d.nps.personal, 'Net Promoter Score, personal')}${nps(d.nps.business, 'Net Promoter Score, business')}
-        <a class="panel kpi" href="#/surveys/followups" style="text-decoration:none;color:inherit"><b>${d.followups}</b><span>Banker follow-ups (with consent)</span></a></div>
-      <section class="panel"><div class="row"><h2 class="grow">Awareness gap</h2>${can('results.export') ? `<a class="btn sm" href="/api/hub/surveys/${d.survey.id}/results/didnt-know.csv?${p}" download>Export "No, I didn't know" list for the product council</a>` : ''}</div>
+        <a class="panel kpi" href="#/surveys/followups" style="text-decoration:none;color:inherit"><b>${d.followups}</b><span>Banker Follow-Ups (with consent)</span></a></div>
+      <section class="panel"><div class="row"><h2 class="grow">Awareness Gap</h2>${can('results.export') ? `<a class="btn sm" href="/api/hub/surveys/${d.survey.id}/results/didnt-know.csv?${p}" download>Export "No, I didn't know" list for the product council</a>` : ''}</div>
         <p class="small muted">Percent who answered "No, I didn't know" for each product, largest gap first.</p>
         ${d.aware.map(a => hbar(`${esc(a.product)} <span class="pill ${a.path === 'Business' ? 'b' : 'c'}">${a.path}</span>`, a.pct, { color: a.pct >= 60 ? 'var(--red)' : 'var(--navy)', right: `${pct(a.pct)} <span class="muted">(${a.didnt} of ${a.n})</span>` })).join('')}</section>
-      <div class="grid g2"><section class="panel"><h2>Business at other banks</h2><p class="small muted">Percent of business respondents who use each at another bank (n=${d.otherBanks.n}).</p>
+      <div class="grid g2"><section class="panel"><h2>Business at Other Banks</h2><p class="small muted">Percent of business respondents who use each at another bank (n=${d.otherBanks.n}).</p>
           ${d.otherBanks.items.map(c => hbar(esc(c.label), c.pct, { color: 'var(--red)', right: `${pct(c.pct)} <span class="muted">(${c.count})</span>` })).join('')}</section>
-        <section class="panel"><h2>Biggest money challenge (business)</h2>${d.challenge.counts.sort((a, b) => b.count - a.count).map(c => hbar(esc(c.label), c.pct, { right: `${pct(c.pct)} <span class="muted">(${c.count})</span>` })).join('')}</section></div>
-      <div class="grid g2"><section class="panel"><h2>Usage: personal</h2>${d.usage.personal.map(c => hbar(esc(c.label), c.pct, { right: c.count })).join('')}</section>
-        <section class="panel"><h2>Usage: business</h2>${d.usage.business.map(c => hbar(esc(c.label), c.pct, { right: c.count })).join('')}</section></div>
-      <div class="grid g2"><section class="panel"><h2>Why they have it elsewhere (personal)</h2>${d.reasons.counts.sort((a, b) => b.count - a.count).map(c => hbar(esc(c.label), c.pct, { right: `${pct(c.pct)} <span class="muted">(${c.count})</span>` })).join('')}</section>
-        <section class="panel"><h2>Plans in the next 12 months (personal)</h2>${d.plans.counts.sort((a, b) => b.count - a.count).map(c => hbar(esc(c.label), c.pct, { right: `${pct(c.pct)} <span class="muted">(${c.count})</span>` })).join('')}</section></div>
-      <section class="panel"><h2>Open answers</h2>${d.open.map(o => `<details><summary><b>${esc(o.text)}</b> <span class="muted">(${o.n})</span></summary>${commentList(o.comments || [])}</details>`).join('')}</section>`;
+        <section class="panel"><h2>Biggest Money Challenge (Business)</h2>${d.challenge.counts.sort((a, b) => b.count - a.count).map(c => hbar(esc(c.label), c.pct, { right: `${pct(c.pct)} <span class="muted">(${c.count})</span>` })).join('')}</section></div>
+      <div class="grid g2"><section class="panel"><h2>Usage: Personal</h2>${d.usage.personal.map(c => hbar(esc(c.label), c.pct, { right: c.count })).join('')}</section>
+        <section class="panel"><h2>Usage: Business</h2>${d.usage.business.map(c => hbar(esc(c.label), c.pct, { right: c.count })).join('')}</section></div>
+      <div class="grid g2"><section class="panel"><h2>Why They Have It Elsewhere (Personal)</h2>${d.reasons.counts.sort((a, b) => b.count - a.count).map(c => hbar(esc(c.label), c.pct, { right: `${pct(c.pct)} <span class="muted">(${c.count})</span>` })).join('')}</section>
+        <section class="panel"><h2>Plans in the Next 12 Months (Personal)</h2>${d.plans.counts.sort((a, b) => b.count - a.count).map(c => hbar(esc(c.label), c.pct, { right: `${pct(c.pct)} <span class="muted">(${c.count})</span>` })).join('')}</section></div>
+      <section class="panel"><h2>Open Answers</h2>${d.open.map(o => `<details><summary><b>${esc(o.text)}</b> <span class="muted">(${o.n})</span></summary>${commentList(o.comments || [])}</details>`).join('')}</section>`;
   }
   // Same idea from several people shows once, with a count. Sending it uses one of the answers.
   function groupIdeas(list) {
@@ -200,13 +200,13 @@
   }
   function frontlineHtml(d) {
     const cell = c => c.hidden ? '<td class="heat na">Hidden</td>' : c.avg == null ? '<td class="heat na">–</td>' : `<td class="heat ${c.avg < d.low ? 'low' : c.avg >= 4 ? 'hi' : 'mid'}">${c.avg.toFixed(1)}</td>`;
-    return `<div class="grid g4 k"><div class="panel kpi"><b>${d.n}</b><span>Responses</span></div><div class="panel kpi" style="grid-column:span 3"><b style="font-size:1.25rem">${esc(d.asked.top.label)}</b><span>Most asked about by customers (${pct(d.asked.top.pct)} of answers)</span></div></div>
-      <section class="panel scroll"><div class="row"><h2 class="grow">Product confidence heat map</h2><span class="small muted">Average 1 to 5. Red = below ${d.low}.</span></div>
+    return `<div class="grid g4 k"><div class="panel kpi"><b>${d.n}</b><span>Responses</span></div><div class="panel kpi" style="grid-column:span 3"><b style="font-size:1.25rem">${esc(d.asked.top.label)}</b><span>Most Asked About by customers (${pct(d.asked.top.pct)} of answers)</span></div></div>
+      <section class="panel scroll"><div class="row"><h2 class="grow">Product Confidence Heat Map</h2><span class="small muted">Average 1 to 5. Red = below ${d.low}.</span></div>
         <table class="t heatmap"><thead><tr><th>Product</th>${d.markets.map(m => `<th class="num">${esc(m.label)}${m.hidden ? '' : `<br><span class="small muted">n=${m.n}</span>`}</th>`).join('')}<th class="num">All markets</th></tr></thead>
         <tbody>${d.heat.map(h => `<tr><td>${esc(h.label)}</td>${h.cells.map(cell).join('')}${cell({ avg: h.all })}</tr>`).join('')}</tbody></table>
         <p class="small muted">Markets with fewer than ${d.min} people are hidden.</p></section>
-      <div class="grid g2"><section class="panel"><h2>Most asked about</h2>${d.asked.counts.slice().sort((a, b) => b.count - a.count).map(c => hbar(esc(c.label), c.pct, { right: `${pct(c.pct)} <span class="muted">(${c.count})</span>` })).join('')}</section>
-        <section class="panel"><div class="row"><h2 class="grow">Product ideas</h2><span class="pill">${d.ideas.length} answers</span></div><p class="small muted">Open answers to "What do customers ask for that CNB doesn't offer?" Send any to the Brainstorm board with one click.</p>
+      <div class="grid g2"><section class="panel"><h2>Most Asked About</h2>${d.asked.counts.slice().sort((a, b) => b.count - a.count).map(c => hbar(esc(c.label), c.pct, { right: `${pct(c.pct)} <span class="muted">(${c.count})</span>` })).join('')}</section>
+        <section class="panel"><div class="row"><h2 class="grow">Product Ideas</h2><span class="pill">${d.ideas.length} answers</span></div><p class="small muted">Open Answers to "What do customers ask for that CNB doesn't offer?" Send any to the Brainstorm board with one click.</p>
           <div class="list">${groupIdeas(d.ideas).slice(0, 30).map(i => `<div><span class="grow">${esc(i.text)}${i.count > 1 ? ` <span class="muted">(×${i.count})</span>` : ''}</span>${canAny('brainstorm.add', 'capture.add') ? `<button class="btn sm ${i.sent ? 'ghost' : ''}" data-idea="${i.rid}" ${i.sent ? 'disabled' : ''}>${i.sent ? 'On the board' : 'Send to board'}</button>` : ''}</div>`).join('')}</div></section></div>
       <div class="grid g2">${d.others.map(o => `<section class="panel"><h3>${o.num}. ${esc(o.text)}</h3>${o.counts ? o.counts.slice().sort((a, b) => b.count - a.count).map(c => hbar(esc(c.label), c.pct, { right: `${pct(c.pct)} <span class="muted">(${c.count})</span>` })).join('') : o.dist ? o.labels.map((l, i) => hbar(esc(l), o.n ? o.dist[i] / o.n * 100 : 0)).join('') + `<p class="small">Average ${o.avg} (1 = ${esc(o.low)}, 5 = ${esc(o.high)})</p>` : o.comments ? commentList(o.comments, 15) : ''}</section>`).join('')}</div>`;
   }
@@ -215,7 +215,7 @@
   async function vFollowups() {
     const d = await get('/surveys/followups');
     const ownerSel = (f) => `<select class="input" data-owner="${f.id}" style="max-width:220px"><option value="">Unassigned</option>${d.owners.map(o => `<option value="${o.id}" ${o.id === f.owner_id ? 'selected' : ''}>${esc(o.name)}</option>`).join('')}</select>`;
-    main.innerHTML = `<div class="phead"><div><div class="eyebrow">Surveys</div><h1>Banker follow-ups</h1><p>Created only when a customer checked "Yes, CNB may contact me about this request." Routed to the owner of the first tagged product. ${d.all ? '' : 'You see the ones assigned to you.'}</p></div></div>${tabs('#/surveys/followups')}
+    main.innerHTML = `<div class="phead"><div><div class="eyebrow">Surveys</div><h1>Banker Follow-Ups</h1><p>Created only when a customer checked "Yes, CNB may contact me about this request." Routed to the owner of the first tagged product. ${d.all ? '' : 'You see the ones assigned to you.'}</p></div></div>${tabs('#/surveys/followups')}
       <div class="grid g2">${d.followups.map(f => `<section class="panel"><div class="row"><h3 class="grow">${esc(f.name || 'No name given')}</h3>${f.kind !== 'live' ? '<span class="pill sample">Sample</span>' : ''}<span class="pill ${f.status === 'new' ? 'sent' : f.status === 'contacted' ? 'approved' : 'draft'}">${f.status[0].toUpperCase() + f.status.slice(1)}</span></div>
         <p class="small" style="margin:0">${f.phone ? esc(f.phone) : ''}${f.phone && f.email ? ' · ' : ''}${f.email ? esc(f.email) : ''}</p>
         <div class="row small">${(f.product_names || []).map(n => `<span class="pill">${esc(n)}</span>`).join('')}${f.tags.map(t => `<span class="small muted">${esc(t)}</span>`).join(' · ')}</div>
@@ -229,7 +229,7 @@
 
   async function vShoutouts() {
     const rows = await get('/surveys/shoutouts');
-    main.innerHTML = `<div class="phead"><div><div class="eyebrow">Surveys</div><h1>Shout-outs</h1><p>From the thank-you screen of the Year-End Survey. Not anonymous, and stored apart from survey answers. Mark one Shared once it's posted in Community Connection recognition.</p></div></div>${tabs('#/surveys/shoutouts')}
+    main.innerHTML = `<div class="phead"><div><div class="eyebrow">Surveys</div><h1>Shout-Outs</h1><p>From the thank-you screen of the Year-End Survey. Not anonymous, and stored apart from survey answers. Mark one Shared once it's posted in Community Connection recognition.</p></div></div>${tabs('#/surveys/shoutouts')}
       <section class="panel list">${rows.map(r => `<div><div class="grow"><b>${esc(r.to_name)}</b>${r.kind !== 'live' ? ' <span class="pill sample">Sample</span>' : ''}<br>${esc(r.message)}<br><span class="small muted">From ${esc(r.from_name || 'sample data')} · ${day(r.created_at)}</span></div>
         ${['new', 'shared', 'hidden'].map(st => `<button class="btn sm ${r.status === st ? '' : 'ghost'}" data-ss="${r.id}:${st}">${st[0].toUpperCase() + st.slice(1)}</button>`).join('')}</div>`).join('') || '<p class="empty">No shout-outs yet.</p>'}</section>`;
     $$('[data-ss]').forEach(b => b.onclick = async () => { const [sid, st] = b.dataset.ss.split(':'); try { await api('PATCH', '/surveys/shoutouts/' + sid, { status: st }); vShoutouts(); } catch (x) { fail(x); } });
@@ -237,11 +237,11 @@
 
   // ================= People and Product scorecard =================
   async function vScorecard() {
-    if (!can('results.view')) { main.innerHTML = `<div class="phead"><h1>People and Product scorecard</h1></div>${lockedNote}`; return; }
+    if (!can('results.view')) { main.innerHTML = `<div class="phead"><h1>People and Product Scorecard</h1></div>${lockedNote}`; return; }
     const d = await get('/surveys/scorecard');
     const COLORS = ['#26337a', '#cc0000', '#5f5f5f'];
     const pts = d.series; const W = 640, Hh = 240, L = 40, B = 34, T = 14;
-    if (!pts.length) { main.innerHTML = `<div class="phead"><div><div class="eyebrow">Surveys</div><h1>People and Product scorecard</h1></div></div>${tabs('#/surveys/scorecard')}<div class="panel"><p>No pulse or Year-End results yet. Points appear here once a survey has at least 5 responses.</p></div>`; return; }
+    if (!pts.length) { main.innerHTML = `<div class="phead"><div><div class="eyebrow">Surveys</div><h1>People and Product Scorecard</h1></div></div>${tabs('#/surveys/scorecard')}<div class="panel"><p>No pulse or Year-End results yet. Points appear here once a survey has at least 5 responses.</p></div>`; return; }
     const lo = Math.min(0, Math.floor(Math.min(...pts.map(p => p.enps)) / 25) * 25);
     const x = i => L + 40 + (W - L - 100) * (pts.length === 1 ? 0.5 : i / (pts.length - 1));
     const y = v => T + (Hh - T - B) * (1 - (v - lo) / (100 - lo));
@@ -250,7 +250,7 @@
       ${pts.map((p, i) => p.kind === 'Year-End Survey' ? `<rect x="${x(i) - 34}" y="${T}" width="68" height="${Hh - T - B}" fill="#cc0000" opacity=".07"/>` : '').join('')}
       ${d.metrics.map(([k, l], mi) => `<polyline fill="none" stroke="${COLORS[mi]}" stroke-width="2.5" ${mi === 2 ? 'stroke-dasharray="6 4"' : ''} points="${pts.map((p, i) => `${x(i)},${y(p[k])}`).join(' ')}"/>${pts.map((p, i) => `<circle cx="${x(i)}" cy="${y(p[k])}" r="4" fill="${COLORS[mi]}"><title>${esc(p.label)} ${esc(l)}: ${p[k]}</title></circle><text x="${x(i)}" y="${y(p[k]) + (mi === 1 ? 16 : -8)}" text-anchor="middle" font-size="10" fill="${COLORS[mi]}">${Math.round(p[k])}</text>`).join('')}`).join('')}
       ${pts.map((p, i) => `<text x="${x(i)}" y="${Hh - 12}" text-anchor="middle" font-size="10.5" fill="#1f1f1f" font-weight="${p.kind === 'Year-End Survey' ? 700 : 400}">${esc(p.label)}</text>`).join('')}</svg>`;
-    main.innerHTML = `<div class="phead"><div><div class="eyebrow">Surveys</div><h1>People and Product scorecard</h1><p>The quarterly pulse and the Year-End Survey on one trend line. Year-End questions 1, 13 and 17 match the pulse.</p></div><div class="tools">${d.sample ? '<span class="pill sample">Sample data</span>' : ''}</div></div>${tabs('#/surveys/scorecard')}
+    main.innerHTML = `<div class="phead"><div><div class="eyebrow">Surveys</div><h1>People and Product Scorecard</h1><p>The quarterly pulse and the Year-End Survey on one trend line. Year-End questions 1, 13 and 17 match the pulse.</p></div><div class="tools">${d.sample ? '<span class="pill sample">Sample data</span>' : ''}</div></div>${tabs('#/surveys/scorecard')}
       <section class="panel chart"><div class="legend">${d.metrics.map(([k, l, qn], i) => `<span><i style="background:${COLORS[i]}"></i>${esc(l)} (Year-End ${qn})</span>`).join('')}</div>${svg}
         <p class="small muted">eNPS runs from -100 to +100; agree rates are percents. The shaded point is the Year-End Survey. ${esc(d.reasonNote)}</p></section>
       <section class="panel scroll"><table class="t"><thead><tr><th>Period</th><th>Source</th><th class="num">eNPS</th><th class="num">Recognized</th><th class="num">Product confidence</th><th class="num">Responses</th></tr></thead>

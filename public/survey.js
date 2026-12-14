@@ -173,20 +173,20 @@
     S.page = 99; $('#bar').hidden = true; nav('');
     const so = !pub && S.survey.shoutout;
     main.innerHTML = `<section class="card done"><div class="ck"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round"><path d="M4 12l5 5L20 6"/></svg></div>
-      <h1>Thank you</h1><p>${esc(S.survey.thanks)}</p>${d && d.followup ? '<p class="small muted">A banker will reach out about your request.</p>' : ''}
+      <h1>Thank You</h1><p>${esc(S.survey.thanks)}</p>${d && d.followup ? '<p class="small muted">A banker will reach out about your request.</p>' : ''}
       ${so ? `<hr style="width:100%;border:0;border-top:1px solid #eee"><p><b>${esc(so)}</b></p><p class="small muted">This is a separate form. It records names, and it is not connected to your survey answers.</p><button class="btn" id="so">Give a shout-out</button>` : ''}
       ${!pub ? '<a class="btn ghost" href="/">Back to Community Connection</a>' : ''}</section>`;
     if (so) $('#so').onclick = shoutout;
   }
   function shoutout() {
     $('#tag').hidden = true; // this form is not anonymous
-    main.innerHTML = `<section class="card"><div class="eyebrow">Shout-out</div><h1>Thank a coworker</h1><p class="small muted">Not anonymous: your name is saved with this shout-out so it can be shared in Community Connection recognition. It is stored apart from the survey.</p>
+    main.innerHTML = `<section class="card"><div class="eyebrow">Shout-out</div><h1>Thank a Coworker</h1><p class="small muted">Not anonymous: your name is saved with this shout-out so it can be shared in Community Connection recognition. It is stored apart from the survey.</p>
       <form id="sf" class="q"><label class="f">Coworker's name<input class="in" name="to" maxlength="100" required></label>
       <label class="f">What did they do that made your year better?<textarea name="msg" maxlength="1000" required></textarea></label><p class="err" id="err" hidden></p>
       <button class="btn">Send shout-out</button></form></section>`;
     $('#sf').onsubmit = async e => {
       e.preventDefault();
-      try { await call('POST', '/api/surveys/shoutouts', { to_name: e.target.to.value, message: e.target.msg.value }); main.innerHTML = '<section class="card done"><h1>Shout-out sent</h1><p>Thank you for recognizing a coworker.</p><a class="btn ghost" href="/">Back to Community Connection</a></section>'; } catch (x) { showErr(x.message); }
+      try { await call('POST', '/api/surveys/shoutouts', { to_name: e.target.to.value, message: e.target.msg.value }); main.innerHTML = '<section class="card done"><h1>Shout-Out Sent</h1><p>Thank you for recognizing a coworker.</p><a class="btn ghost" href="/">Back to Community Connection</a></section>'; } catch (x) { showErr(x.message); }
     };
   }
 
@@ -195,7 +195,7 @@
       S.survey = await call('GET', API);
       document.title = `${S.survey.title} · Community National Bank`;
       let done = false; try { done = !S.survey.test && localStorage.getItem('sv_done_' + S.survey.id) === '1'; } catch (e) { /* ignore */ }
-      if (done) { main.innerHTML = `<section class="card done"><h1>You've already answered</h1><p>Thank you for taking the ${esc(S.survey.title)}.</p>${!pub ? '<a class="btn ghost" href="/">Back to Community Connection</a>' : ''}</section>`; return; }
+      if (done) { main.innerHTML = `<section class="card done"><h1>You've Already Answered</h1><p>Thank you for taking the ${esc(S.survey.title)}.</p>${!pub ? '<a class="btn ghost" href="/">Back to Community Connection</a>' : ''}</section>`; return; }
       intro();
     } catch (x) { main.innerHTML = `<section class="card"><h1>Survey</h1><p class="err">${esc(x.message)}</p>${!pub ? '<a href="/">Back to Community Connection</a>' : ''}</section>`; }
   })();

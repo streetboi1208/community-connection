@@ -149,7 +149,7 @@ test('results hide groups under 5, group by one question at a time, and back-fil
 });
 
 test('frontline survey is limited to Branch, Lending and Branch management', async () => {
-  await q(`UPDATE sv_surveys SET status='live', opens_on=CURRENT_DATE, closes_on=CURRENT_DATE + 20 WHERE id=$1`, [S.frontline.id]);
+  await q(`UPDATE sv_surveys SET status='live', opens_on=CURRENT_DATE - 1, closes_on=CURRENT_DATE + 20 WHERE id=$1`, [S.frontline.id]);
   assert.equal((await outsider.get(`/api/surveys/${S.frontline.id}`)).status, 404, 'Operations role group is not eligible');
   assert.equal((await outsider.post(`/api/surveys/${S.frontline.id}/responses`, { answers: { f2: 'Other' } })).status, 404);
   const t = await as('teller');

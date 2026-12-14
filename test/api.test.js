@@ -14,6 +14,7 @@ const { pool, one, q } = require('../src/db');
 const { migrate } = require('../db/migrate');
 const { hashPassword } = require('../src/auth');
 const { createApp } = require('../src/server');
+const { passTwoStep } = require('./_two-step');
 const { today } = require('../src/util');
 
 let base, server;
@@ -35,7 +36,7 @@ class Client {
   }
   get(p, o) { return this.req('GET', p, null, o); }
   post(p, b, o) { return this.req('POST', p, b || {}, o); }
-  async login(u, pw = PW) { const r = await this.post('/api/login', { username: u, password: pw }); assert.equal(r.status, 200, JSON.stringify(r.data)); return this; }
+  async login(u, pw = PW) { const r = await this.post('/api/login', { username: u, password: pw }); assert.equal(r.status, 200, JSON.stringify(r.data)); await passTwoStep(this, u, r.data, { one, q }); return this; }
 }
 
 let M, ids = {};
@@ -129,23 +130,23 @@ test('Administrator creates an opportunity; sign-up respects capacity', async ()
 
 test('self-logged hours go to approvals; you cannot approve your own', async () => {
   const e = await new Client().login('eli.emp');
-  assert.equal((await e.post('/api/hours', { date: addDays(1), hours: 2, org_name: 'X', details: 'Y' })).status, 400, 'no future dates');
-  const h = await e.post('/api/hours', { date: addDays(-2), hours: 2, org_name: 'Habitat', details: 'Framing' });
+  assert.equal((await e.post('/api/hours', { no_photo_reason: 'Phone battery died at the event', date: addDays(1), hours: 2, org_name: 'X', details: 'Y' })).status, 400, 'no future dates');
+  const h = await e.post('/api/hours', { no_photo_reason: 'Phone battery died at the event', date: addDays(-2), hours: 2, org_name: 'Habitat', details: 'Framing' });
   assert.equal(h.status, 200);
   const a = await new Client().login('ana.admin');
   const ap = await a.get('/api/admin/approvals');
   assert.ok(ap.data.rows.some(x => x.id === h.data.id));
   assert.equal((await a.post(`/api/admin/hours/${h.data.id}/decide`, { decision: 'approved' })).status, 200);
   assert.equal((await a.post(`/api/admin/hours/${h.data.id}/decide`, { decision: 'approved' })).status, 409, 'already decided');
-  const mine = await a.post('/api/hours', { date: addDays(-1), hours: 1, org_name: 'Z', details: 'Z' });
+  const mine = await a.post('/api/hours', { no_photo_reason: 'Phone battery died at the event', date: addDays(-1), hours: 1, org_name: 'Z', details: 'Z' });
   assert.equal((await a.post(`/api/admin/hours/${mine.data.id}/decide`, { decision: 'approved' })).status, 403);
 });
 
 test('Market admin is limited to the market on their profile', async () => {
   const lbk = await new Client().login('leo.lbk');
-  const ph = await lbk.post('/api/hours', { date: addDays(-1), hours: 1, org_name: 'Food Bank', details: 'Sort' });
+  const ph = await lbk.post('/api/hours', { no_photo_reason: 'Phone battery died at the event', date: addDays(-1), hours: 1, org_name: 'Food Bank', details: 'Sort' });
   const pb = await new Client().login('eva.emp');
-  const pbh = await pb.post('/api/hours', { date: addDays(-1), hours: 1, org_name: 'Food Bank', details: 'Sort' });
+  const pbh = await pb.post('/api/hours', { no_photo_reason: 'Phone battery died at the event', date: addDays(-1), hours: 1, org_name: 'Food Bank', details: 'Sort' });
   const m = await new Client().login('lu.mkta');
   const ap = await m.get('/api/admin/approvals');
   assert.ok(ap.data.rows.some(x => x.id === ph.data.id), 'sees Lubbock');
@@ -221,7 +222,9 @@ test('kiosk: committee opens it, people check in and out, hours are logged', asy
   assert.deepEqual(h, { status: 'approved', guests: 1, source: 'kiosk' });
   const gh = await one('SELECT host_ids, minutes FROM guest_hours WHERE import_key IS NULL');
   assert.deepEqual(gh.host_ids, [ids.emp2], 'kiosk guests count as friends and family for their host');
-  assert.equal((await kc.req('POST', '/api/kiosk/close', {}, H)).status, 200);
+  assert.equal((await kc.req('POST', '/api/kiosk/close', {}, H)).status, 403, 'closing needs the coordinator PIN');
+  assert.equal((await kc.req('POST', '/api/kiosk/pin', { pin: '2468' }, H)).status, 200);
+  assert.equal((await kc.req('POST', '/api/kiosk/close', {}, { headers: { 'x-kiosk': k.data.token, 'x-kiosk-pin': '2468' } })).status, 200);
   assert.equal((await kc.get('/api/kiosk/state', H)).status, 401, 'closed kiosk stops working');
   // Employees cannot open kiosks
   const e = await new Client().login('eli.emp');
@@ -398,7 +401,7 @@ test('CRA questions on events and logged hours feed the CRA export', async () =>
   assert.deepEqual(await row(one1.data.id), { cra: false, cra_lmi: true, cra_finance: false });
   assert.deepEqual(await row(soc.data.id), { cra: false, cra_lmi: false, cra_finance: false }, 'off-the-clock events never count');
   const e = await new Client().login('eva.emp');
-  const h = await e.post('/api/hours', { date: addDays(-3), hours: 2, org_name: 'Casa de Amigos', details: 'Taught budgeting', cra_lmi: true, cra_finance: true });
+  const h = await e.post('/api/hours', { no_photo_reason: 'Phone battery died at the event', date: addDays(-3), hours: 2, org_name: 'Casa de Amigos', details: 'Taught budgeting', cra_lmi: true, cra_finance: true });
   assert.equal((await a.post(`/api/admin/hours/${h.data.id}/decide`, { decision: 'approved' })).status, 200);
   const c = await new Client().login('cy.comp');
   const csv = await c.get(`/api/admin/reports/hours?year=${today().slice(0, 4)}&cra=1&format=csv`);
@@ -478,9 +481,9 @@ test('report builder: groups, filters, top N, who has not volunteered, CSV, save
 
 test('self-logged hours must be from the last 12 months', async () => {
   const e = await new Client().login('eli.emp');
-  assert.equal((await e.post('/api/hours', { date: '1900-01-01', hours: 1, org_name: 'X', details: 'Y' })).status, 400);
-  assert.equal((await e.post('/api/hours', { date: addDays(-400), hours: 1, org_name: 'X', details: 'Y' })).status, 400);
-  assert.equal((await e.post('/api/hours', { date: addDays(-300), hours: 1, org_name: 'X', details: 'Y' })).status, 200);
+  assert.equal((await e.post('/api/hours', { no_photo_reason: 'Phone battery died at the event', date: '1900-01-01', hours: 1, org_name: 'X', details: 'Y' })).status, 400);
+  assert.equal((await e.post('/api/hours', { no_photo_reason: 'Phone battery died at the event', date: addDays(-400), hours: 1, org_name: 'X', details: 'Y' })).status, 400);
+  assert.equal((await e.post('/api/hours', { no_photo_reason: 'Phone battery died at the event', date: addDays(-300), hours: 1, org_name: 'X', details: 'Y' })).status, 200);
 });
 
 test('game library: weekly featured game, scores, top board, admin pin', async () => {

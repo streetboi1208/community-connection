@@ -16,6 +16,10 @@ function addDays(iso, n) { const d = new Date(iso + 'T12:00:00Z'); d.setUTCDate(
 
 async function seed() {
   await migrate();
+  // Sample data was cleared from Admin > Data imports: never put it back.
+  if (await one(`SELECT 1 FROM settings WHERE key='sample_data_cleared'`)) { console.log('Sample data was cleared on this database; seed skipped.'); return; }
+  // A new production database: SAMPLE_DATA=0 skips fictional people and events (demo sign-ins still need DEMO_PASSWORD).
+  if (process.env.SAMPLE_DATA === '0' && !process.argv.includes('--force')) { console.log('SAMPLE_DATA=0: no sample people or events.'); return; }
   const exists = await one('SELECT count(*)::int AS n FROM employees');
   if (exists.n > 0 && !process.argv.includes('--force')) { console.log('Employees already exist; seed skipped (use --force on a throwaway database).'); return; }
   if (process.argv.includes('--force')) await q('TRUNCATE board_seats, waitlist, profile_requests, checkins, kiosks, hours, signups, shifts, opportunities, nonprofits, sessions, audit_log, employees, branches, departments RESTART IDENTITY CASCADE');
@@ -75,8 +79,8 @@ async function seed() {
   for (const [otype, title, np, m, loc, addr, desc, shirts, cra, shifts] of opps) {
     const npId = np ? (await one('INSERT INTO nonprofits (name, market_id) VALUES ($1,$2) ON CONFLICT (name) DO UPDATE SET name=EXCLUDED.name RETURNING id', [np, mk[m]])).id : null;
     const o = await one(
-      `INSERT INTO opportunities (otype, title, nonprofit_id, market_id, location, address, description, collect_shirts, cra, cra_note)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`,
+      `INSERT INTO opportunities (otype, title, nonprofit_id, market_id, location, address, description, collect_shirts, cra, cra_note, sample)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,true) RETURNING id`,
       [otype, title, npId, mk[m], loc, addr, desc, shirts, cra, cra ? 'Financial education for low- and moderate-income families' : null]);
     for (const [d, s, e, cap] of shifts) await q('INSERT INTO shifts (opp_id, date, start_time, end_time, capacity) VALUES ($1,$2,$3,$4,$5)', [o.id, addDays(t, d), s, e, cap]);
   }

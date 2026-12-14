@@ -6,7 +6,7 @@
 // no employee column, no IP and no time of day (date only), and the submit is not written to the audit log.
 const express = require('express');
 const rateLimit = require('express-rate-limit');
-const qrcode = require('qrcode-generator');
+const QR = require('qrcode');
 const { one, many, q, tx, audit } = require('../db');
 const { Bad, str, int, isoDate, toCsv, today, TZ } = require('../util');
 const P = require('../hub/perms');
@@ -308,9 +308,9 @@ hub.get('/:id/links/:code/qr.svg', need('surveys.view'), wrap(async (req, res) =
   const l = await one('SELECT * FROM sv_links WHERE survey_id=$1 AND code=$2', [int(req.params.id, 'Survey'), String(req.params.code)]);
   if (!l) return res.status(404).json({ error: 'Not found.' });
   const url = `${req.protocol}://${req.get('host')}/s/${l.code}`;
-  const qr = qrcode(0, 'M'); qr.addData(url); qr.make();
+  const svg = await QR.toString(url, { type: 'svg', errorCorrectionLevel: 'M', margin: 4 });
   res.set({ 'Content-Type': 'image/svg+xml', 'Content-Disposition': `${req.query.download ? 'attachment' : 'inline'}; filename="survey-qr-${l.code}.svg"` });
-  res.send(qr.createSvgTag({ cellSize: 8, margin: 4, scalable: true }));
+  res.send(svg);
 }));
 
 // ---------- results (confidential: separate permission) ----------
@@ -395,7 +395,7 @@ async function canTake(user, s) {
 }
 employee.get('/open', wrap(async (req, res) => {
   const list = await many(`SELECT * FROM sv_surveys WHERE audience='employees' AND parent_id IS NULL AND status='live'`);
-  const out = []; for (const s of list) if ((await canTake(req.user, s)).ok) out.push({ id: s.id, title: s.title, closes_on: s.closes_on });
+  const out = []; for (const s of list) if ((await canTake(req.user, s)).ok) out.push({ id: s.id, title: s.title, anonymous: s.anonymous, closes_on: s.closes_on });
   res.json(out);
 }));
 employee.get('/:id', wrap(async (req, res) => {
