@@ -309,7 +309,8 @@ r.get('/people/:id', A.requirePerm('people.view', 'accounts.reset'), async (req,
   }
   const e = await one(
     `SELECT e.id, e.emp_no, e.first_name, e.last_name, e.username, e.roles, e.active, e.officer, e.title, e.hire_date,
-            e.market_id, e.branch_id, e.department_id, e.manager_name, e.manager_id, (SELECT mm.first_name || ' ' || mm.last_name FROM employees mm WHERE mm.id=e.manager_id) AS manager_link, e.info_confirmed_at, e.shirt_size, e.must_change, e.locked_until,
+            e.market_id, e.branch_id, e.department_id, e.manager_name, e.manager_id, e.is_manager,
+            (SELECT count(*)::int FROM employees x WHERE x.manager_id=e.id AND x.active AND x.id<>e.id) AS direct_reports, (SELECT mm.first_name || ' ' || mm.last_name FROM employees mm WHERE mm.id=e.manager_id) AS manager_link, e.info_confirmed_at, e.shirt_size, e.must_change, e.locked_until,
             (e.pass_hash IS NOT NULL) AS has_account, (e.totp_enabled_at IS NOT NULL) AS mfa_enrolled,
             CASE WHEN $2 THEN e.phone END AS phone, CASE WHEN $2 THEN e.personal_email END AS personal_email,
             CASE WHEN $2 THEN e.work_email END AS work_email, e.executive, e.officer_title
@@ -366,7 +367,10 @@ r.patch('/people/:id', A.requirePerm('people.edit'), async (req, res) => {
       if ((await require('../scope').reportsOf(e.id)).includes(mid)) throw new Bad('That person already reports to this employee.');
     }
     set.manager_id = mid;
+    // Keep the name on file in step with the link, so every screen shows the same manager.
+    if (mid && b.manager_name === undefined && mid !== (await one('SELECT manager_id FROM employees WHERE id=$1', [e.id])).manager_id) set.manager_name = (await one(`SELECT first_name || ' ' || last_name AS n FROM employees WHERE id=$1`, [mid])).n;
   }
+  if (b.is_manager !== undefined) set.is_manager = bool(b.is_manager);
   if (b.executive !== undefined) {
     if (!isAdmin) throw new Bad('Only Administrators can mark someone as an executive.', 403);
     set.executive = bool(b.executive);
@@ -647,9 +651,11 @@ r.post('/board-seats/:id/decide', A.requirePerm('hours.approve'), async (req, re
 
 // ================= Profile change requests =================
 const PR_SELECT = `
-  SELECT r.id, r.created_at, r.note, r.title AS new_title, r.manager_name AS new_manager,
+  SELECT r.id, r.created_at, r.note, r.title AS new_title, r.manager_id AS new_manager_id,
+         COALESCE((SELECT mm.first_name || ' ' || mm.last_name FROM employees mm WHERE mm.id=r.manager_id), r.manager_name) AS new_manager,
          nb.name AS new_branch, nb.market_id AS new_branch_market_id, nm.name AS new_market, nd.name AS new_department,
-         e.id AS employee_id, e.emp_no, e.first_name, e.last_name, e.title, e.manager_name, e.market_id,
+         e.id AS employee_id, e.emp_no, e.first_name, e.last_name, e.title, e.market_id,
+         COALESCE((SELECT mm.first_name || ' ' || mm.last_name FROM employees mm WHERE mm.id=e.manager_id), e.manager_name) AS manager_name,
          mk.name AS market, b.name AS branch, d.name AS department
     FROM profile_requests r JOIN employees e ON e.id=r.employee_id JOIN markets mk ON mk.id=e.market_id
     LEFT JOIN branches b ON b.id=e.branch_id LEFT JOIN departments d ON d.id=e.department_id
@@ -679,7 +685,13 @@ r.post('/profile-requests/:id/decide', A.requirePerm('people.edit'), async (req,
       if (p.branch_id) { set.branch_id = p.branch_id; if (moving) set.market_id = p.new_market; }
       if (p.department_id) set.department_id = p.department_id;
       if (p.title) set.title = p.title;
-      if (p.manager_name) set.manager_name = p.manager_name;
+      if (p.manager_id) {
+        // Still a manager, and not someone who reports to this employee (no loops in the reporting lines).
+        const m = await require('../managers').isManager(p.manager_id, c);
+        if (!m) throw new Bad('The manager they picked is no longer on the manager list. Decline it, or set their manager on their People page.', 409);
+        if ((await require('../scope').reportsOf(p.employee_id)).includes(p.manager_id)) throw new Bad('That manager reports to this employee. Fix the reporting lines on their People page.', 409);
+        set.manager_id = p.manager_id; set.manager_name = m.name;
+      } else if (p.manager_name) set.manager_name = p.manager_name; // requests sent before the picker
       const keys = Object.keys(set); // fixed whitelist
       if (keys.length) {
         await c.query(`UPDATE employees SET ${keys.map((k, i) => `${k}=$${i + 2}`).join(', ')}, updated_at=now() WHERE id=$1`, [p.employee_id, ...keys.map(k => set[k])]);

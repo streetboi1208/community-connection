@@ -13,6 +13,7 @@ const P = require('../puzzles');
 const C = require('../content');
 const Terms = require('../terms');
 const Push = require('../push');
+const Managers = require('../managers');
 const r = express.Router();
 const SIZES = ['XS', 'S', 'M', 'L', 'XL', '2XL', '3XL'];
 
@@ -28,7 +29,8 @@ r.get('/me', async (req, res) => {
   if (!req.user) return res.json({ user: null });
   const p = await one(
     `SELECT e.id, e.first_name, e.last_name, e.username, e.roles, e.market_id, m.name AS market, b.name AS branch,
-            d.name AS department, e.branch_id, e.department_id, e.emp_no, e.manager_name, e.info_confirmed_at,
+            d.name AS department, e.branch_id, e.department_id, e.emp_no, e.manager_name, e.manager_id, e.info_confirmed_at,
+            COALESCE((SELECT mm.first_name || ' ' || mm.last_name FROM employees mm WHERE mm.id=e.manager_id), e.manager_name) AS manager,
             e.title, e.officer, e.culture_committee, e.phone, e.personal_email, e.text_consent_at, e.shirt_size, e.must_change,
             EXISTS (SELECT 1 FROM profile_photos pp WHERE pp.employee_id=e.id) AS has_photo
        FROM employees e JOIN markets m ON m.id=e.market_id
@@ -57,7 +59,7 @@ r.get('/me', async (req, res) => {
 async function checkinState(employeeId) {
   const months = Number(await setting('profile_check_months', 12));
   const pending = await one(
-    `SELECT r.id, r.created_at, r.title, r.manager_name, r.note, b.name AS branch, d.name AS department
+    `SELECT r.id, r.created_at, r.title, COALESCE((SELECT mm.first_name || ' ' || mm.last_name FROM employees mm WHERE mm.id=r.manager_id), r.manager_name) AS manager_name, r.note, b.name AS branch, d.name AS department
        FROM profile_requests r LEFT JOIN branches b ON b.id=r.branch_id LEFT JOIN departments d ON d.id=r.department_id
       WHERE r.employee_id=$1 AND r.status='pending'`, [employeeId]);
   let due = false;
@@ -86,6 +88,11 @@ r.post('/me/password', async (req, res) => {
 });
 
 r.use(A.requireUser);
+
+// The manager list for the profile change form: active managers only (src/managers.js), searchable by name, branch or department.
+r.get('/managers', async (req, res) => {
+  res.json({ rows: await Managers.list({ exclude: req.user.id }) });
+});
 
 // ---------- terms and disclosures ----------
 r.get('/terms', async (req, res) => {
@@ -322,27 +329,38 @@ r.post('/me/confirm', async (req, res) => {
 // The employee suggests corrections; nothing changes until an admin approves.
 r.post('/me/change-request', async (req, res) => {
   const b = req.body || {};
-  const cur = await one('SELECT branch_id, department_id, title, manager_name FROM employees WHERE id=$1', [req.user.id]);
+  const cur = await one('SELECT branch_id, department_id, title, manager_id FROM employees WHERE id=$1', [req.user.id]);
   const branchId = b.branch_id ? int(b.branch_id, 'Branch', { min: 1 }) : null;
   const deptId = b.department_id ? int(b.department_id, 'Department', { min: 1 }) : null;
   if (branchId && !(await one('SELECT id FROM branches WHERE id=$1', [branchId]))) throw new Bad('Branch not found.');
   if (deptId && !(await one('SELECT id FROM departments WHERE id=$1', [deptId]))) throw new Bad('Department not found.');
   const title = str(b.title, 'Title', { max: 80, required: false }) || null;
-  const manager = str(b.manager_name, 'Manager', { max: 120, required: false }) || null;
-  const note = str(b.note, 'Note', { max: 500, required: false }) || null;
+  // Managers are picked from the list (src/managers.js), never typed. "My manager isn't listed" needs a note with their name.
+  const managerId = b.manager_id ? int(b.manager_id, 'Manager', { min: 1 }) : null;
+  let manager = null;
+  if (managerId) {
+    if (managerId === req.user.id) throw new Bad("You can't pick yourself as your manager.");
+    manager = await Managers.isManager(managerId);
+    if (!manager) throw new Bad('Pick your manager from the list.');
+  }
+  let note = str(b.note, 'Note', { max: 500, required: false }) || null;
+  // An older copy of the app may still send a typed name: keep it for the reviewer as a note, never as the manager.
+  const typed = str(b.manager_name, 'Manager', { max: 120, required: false });
+  if (typed && !managerId) note = [`Manager not in the list: ${typed}`, note].filter(Boolean).join('. ').slice(0, 500);
+  if ((bool(b.manager_not_listed) || b.manager_not_listed === 'on') && !managerId && !note) throw new Bad("Tell us your manager's name in the note so an admin can add them.");
   const req0 = {
     branch_id: branchId && branchId !== cur.branch_id ? branchId : null,
     department_id: deptId && deptId !== cur.department_id ? deptId : null,
     title: title && title !== cur.title ? title : null,
-    manager_name: manager && manager !== cur.manager_name ? manager : null
+    manager_id: managerId && managerId !== cur.manager_id ? managerId : null
   };
   if (!Object.values(req0).some(Boolean) && !note) throw new Bad('Change at least one detail, or tell us what is wrong in the note.');
   if (await one(`SELECT id FROM profile_requests WHERE employee_id=$1 AND status='pending'`, [req.user.id])) {
     throw new Bad('You already have a change waiting for review.', 409);
   }
   const row = await one(
-    `INSERT INTO profile_requests (employee_id, branch_id, department_id, title, manager_name, note) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,
-    [req.user.id, req0.branch_id, req0.department_id, req0.title, req0.manager_name, note]);
+    `INSERT INTO profile_requests (employee_id, branch_id, department_id, title, manager_id, manager_name, note) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
+    [req.user.id, req0.branch_id, req0.department_id, req0.title, req0.manager_id, req0.manager_id ? manager.name : null, note]);
   await q('UPDATE employees SET info_confirmed_at=now() WHERE id=$1', [req.user.id]);
   await audit(req.user.id, 'profile.change_requested', `profile_request:${row.id}`, { ...req0, note });
   res.json({ ok: true, id: row.id });

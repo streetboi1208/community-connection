@@ -1306,7 +1306,7 @@
     main.innerHTML = `<h1>${esc(p.first_name + ' ' + p.last_name)}</h1>
       <div class="detail even"><div class="panel"><h2>About You</h2>
         <dl class="facts"><dt>${I.org}Market</dt><dd>${esc(p.market)}</dd><dt>${I.pin}Branch</dt><dd>${esc(p.branch || '—')}</dd><dt>${I.people}Department</dt><dd>${esc(p.department || '—')}</dd>
-        <dt>${I.star}Title</dt><dd>${esc(p.title || '—')}</dd><dt>${I.user}Manager</dt><dd>${esc(p.manager_name || '—')}</dd>
+        <dt>${I.star}Title</dt><dd>${esc(p.title || '—')}</dd><dt>${I.user}Manager</dt><dd>${esc(p.manager || p.manager_name || '—')}</dd>
         <dt>${I.list}Employee #</dt><dd>${esc(p.emp_no)}</dd>
         <dt>${I.user}Username</dt><dd>${esc(p.username)}</dd>${p.roles.length ? `<dt>${I.star}Roles</dt><dd>${p.roles.map(r => ROLE[r]).join(', ')}</dd>` : ''}</dl>
         ${S.checkin && S.checkin.pending ? `<div class="note"><span class="pill warn">Waiting for review</span> You asked for a change on ${new Date(S.checkin.pending.created_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}. An admin will update your profile once it's approved.</div>`
@@ -1407,10 +1407,58 @@
     $('#rpr').addEventListener('click', () => window.print());
   }
 
+  // ================= manager picker =================
+  // Managers are picked, never typed (Eddie, Dec 13 2026). rows = the manager list (src/managers.js): id, name, title, branch, department, market.
+  // Writes the chosen id into a hidden input. opts.everyone: a second list an admin can search (any active person).
+  function managerPicker(box, rows, { selected = null, selectedName = '', everyone = null, notListed = false, clearable = false, label = 'Manager', onNotListed = null } = {}) {
+    const uid = 'mp' + Math.random().toString(36).slice(2, 7);
+    const sub = x => [x.title, x.branch, x.department, x.market].filter(Boolean).join(' · ');
+    let pool = rows; let cur = selected ? (rows.concat(everyone || []).find(x => x.id === selected) || { id: selected, name: selectedName }) : null;
+    box.classList.add('field', 'mpick');
+    box.innerHTML = `<label for="${uid}q">${esc(label)}</label><input type="hidden" name="manager_id">
+      <div class="mpsel" hidden><div class="grow"><b data-n></b><small class="muted" data-s></small></div><button class="btn ghost sm" type="button" data-chg>Change</button>${clearable ? '<button class="btn ghost sm" type="button" data-clr>Clear</button>' : ''}</div>
+      <div data-find>${rows.length || everyone ? `<input class="input" id="${uid}q" type="search" autocomplete="off" placeholder="Search by name, branch or department" aria-controls="${uid}l">
+        <div class="mplist" id="${uid}l" role="listbox" aria-label="${esc(label)} list"></div>`
+        : '<p class="muted" style="margin:0">The manager list isn\'t set up yet.</p>'}
+        ${everyone ? `<label class="toggle"><input type="checkbox" data-all><span class="sw"></span><small>Search everyone, not just managers</small></label>` : ''}</div>
+      ${notListed ? `<label class="toggle"><input type="checkbox" name="manager_not_listed" data-nl ${rows.length ? '' : 'checked'}><span class="sw"></span><small>My manager isn't listed</small></label>` : ''}`;
+    const hid = box.querySelector('[name=manager_id]'), sel = box.querySelector('.mpsel'), find = box.querySelector('[data-find]');
+    const qi = box.querySelector('input[type=search]'), list = box.querySelector('.mplist'), nl = box.querySelector('[data-nl]');
+    const draw = () => {
+      if (!list) return;
+      const words = qi.value.toLowerCase().split(/\s+/).filter(Boolean);
+      const hits = pool.filter(x => words.every(w => (x.name + ' ' + sub(x)).toLowerCase().includes(w)));
+      list.innerHTML = hits.slice(0, 8).map(x => `<button type="button" role="option" class="mprow" data-id="${x.id}"><b>${esc(x.name)}</b><small class="muted">${esc(sub(x))}</small></button>`).join('')
+        + (hits.length > 8 ? `<small class="muted">${hits.length - 8} more. Keep typing to narrow it down.</small>` : '')
+        + (!hits.length ? `<small class="muted">No ${pool === rows ? 'managers' : 'one'} match "${esc(qi.value)}".</small>` : '');
+    };
+    const show = () => {
+      hid.value = cur ? cur.id : '';
+      sel.hidden = !cur; find.hidden = !!cur || !!(nl && nl.checked);
+      if (cur) { sel.querySelector('[data-n]').textContent = cur.name; sel.querySelector('[data-s]').textContent = sub(cur); }
+      if (nl && cur) nl.checked = false;
+    };
+    if (list) {
+      qi.addEventListener('input', draw);
+      qi.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); const b = list.querySelector('.mprow'); if (b) b.click(); } });
+      list.addEventListener('click', e => {
+        const b = e.target.closest('[data-id]'); if (!b) return;
+        cur = pool.find(x => x.id === Number(b.dataset.id)); show(); sel.querySelector('[data-chg]').focus();
+      });
+    }
+    sel.querySelector('[data-chg]').addEventListener('click', () => { cur = null; show(); if (qi) { qi.value = ''; draw(); qi.focus(); } });
+    if (sel.querySelector('[data-clr]')) sel.querySelector('[data-clr]').addEventListener('click', () => { cur = null; show(); if (qi) { qi.value = ''; draw(); } });
+    if (box.querySelector('[data-all]')) box.querySelector('[data-all]').addEventListener('change', e => { pool = e.target.checked ? everyone : rows; draw(); });
+    if (nl) nl.addEventListener('change', () => { if (nl.checked) cur = null; show(); if (onNotListed) onNotListed(nl.checked); });
+    draw(); show();
+    if (nl && onNotListed && nl.checked) onNotListed(true);
+    return { value: () => (hid.value ? Number(hid.value) : null) };
+  }
+
   // ================= profile check-in =================
   // Once or twice a year: confirm work details, or send corrections for an admin to approve.
   async function checkinModal(startWithForm) {
-    const { user: p } = await get('/me');
+    const [{ user: p }, { rows: managers }] = await Promise.all([get('/me'), get('/managers').catch(() => ({ rows: [] }))]);
     const wrap = document.createElement('div');
     wrap.className = 'ccmodal';
     wrap.setAttribute('role', 'dialog'); wrap.setAttribute('aria-modal', 'true'); wrap.setAttribute('aria-labelledby', 'ciT');
@@ -1423,7 +1471,7 @@
     const facts = () => {
       wrap.innerHTML = `<div class="ccbox"><div class="eyebrow">Quick check</div><h2 id="ciT">Is Your Info Still Right?</h2>
         <p class="muted" style="margin:0">We ask ${S.checkin && S.checkin.months === 6 ? 'twice a year' : 'once a year'} so events and reports stay accurate.</p>
-        <dl class="cifacts">${row('Name', p.first_name + ' ' + p.last_name)}${row('Employee #', p.emp_no)}${row('Market', p.market)}${row('Branch', p.branch)}${row('Department', p.department)}${row('Title', p.title)}${row('Manager', p.manager_name)}</dl>
+        <dl class="cifacts">${row('Name', p.first_name + ' ' + p.last_name)}${row('Employee #', p.emp_no)}${row('Market', p.market)}${row('Branch', p.branch)}${row('Department', p.department)}${row('Title', p.title)}${row('Manager', p.manager || p.manager_name)}</dl>
         <button class="btn red" id="ciYes">Yes, it's correct</button><button class="btn ghost" id="ciNo">Something's wrong</button></div>`;
       $('#ciYes').addEventListener('click', async () => {
         try { await api('POST', '/me/confirm'); S.checkin = { ...S.checkin, due: false }; close(); toast('Thanks! You\'re all set.'); } catch (err) { toast(err.message); }
@@ -1438,10 +1486,12 @@
         <div class="field"><label for="ciB">Branch</label><select class="input" id="ciB" name="branch_id"><option value="">Not set</option>${brs}</select></div>
         <div class="field"><label for="ciD">Department</label><select class="input" id="ciD" name="department_id"><option value="">Not set</option>${S.meta.departments.map(d => `<option value="${d.id}" ${d.id === p.department_id ? 'selected' : ''}>${esc(d.name)}</option>`).join('')}</select></div>
         <div class="field"><label for="ciTi">Title</label><input class="input" id="ciTi" name="title" maxlength="80" value="${esc(p.title || '')}"></div>
-        <div class="field"><label for="ciM">Manager</label><input class="input" id="ciM" name="manager_name" maxlength="120" value="${esc(p.manager_name || '')}"></div>
+        <div id="ciM"></div>
         <div class="field"><label for="ciN">Anything else? (optional)</label><textarea class="input" id="ciN" name="note" maxlength="500" rows="2" placeholder="Name spelling, market, anything we missed"></textarea></div>
         <p class="err" id="ciE" hidden></p>
         <button class="btn red" type="submit">Send for review</button>${startWithForm ? '<button class="btn ghost" type="button" id="ciX">Cancel</button>' : '<button class="btn ghost" type="button" id="ciBack">Back</button>'}</form>`;
+      managerPicker($('#ciM'), managers, { selected: p.manager_id, selectedName: p.manager || '', notListed: true,
+        onNotListed: on => { const n = $('#ciN'); n.placeholder = on ? "Your manager's full name and branch" : 'Name spelling, market, anything we missed'; if (on) n.focus(); } });
       if ($('#ciBack')) $('#ciBack').addEventListener('click', facts);
       if ($('#ciX')) $('#ciX').addEventListener('click', close);
       $('#cif').addEventListener('submit', async e => {
@@ -1781,11 +1831,12 @@
           <div class="field"><label>Branch</label><select class="input" name="branch_id"><option value="">—</option>${brs.map(b => `<option value="${b.id}" ${b.id === p.branch_id ? 'selected' : ''}>${esc(b.name)}</option>`).join('')}</select></div>
           <div class="field"><label>Department</label><select class="input" name="department_id"><option value="">—</option>${S.meta.departments.map(dd => `<option value="${dd.id}" ${dd.id === p.department_id ? 'selected' : ''}>${esc(dd.name)}</option>`).join('')}</select></div>
           <div class="field"><label>Title</label><input class="input" name="title" value="${esc(p.title || '')}"></div>
-          <div class="field"><label>Manager (as HR wrote it)</label><input class="input" name="manager_name" maxlength="120" value="${esc(p.manager_name || '')}"></div>
-          ${org ? `<div class="field span"><label for="pmgr">Reports to</label><select class="input" id="pmgr" name="manager_id"><option value="">Nobody linked</option>${org.people.filter(x => x.id !== p.id).map(x => `<option value="${x.id}" ${x.id === p.manager_id ? 'selected' : ''}>${esc(x.name)}${x.dept ? ` (${esc(x.dept)})` : ''}</option>`).join('')}</select><small>Managers can ask ${esc(S.asst ? S.asst.name : 'the AI assistant')} about the people who report to them, and only them.</small></div>` : ''}
+          ${org ? `<div class="span"><div id="pmgr"></div><small class="muted">${p.manager_name && p.manager_name !== p.manager_link ? `HR roster says: ${esc(p.manager_name)}. ` : ''}Managers see their own team's volunteering and can ask ${esc(S.asst ? S.asst.name : 'the AI assistant')} about the people who report to them, and only them.</small></div>`
+            : `<div class="field"><label>Manager</label><input class="input" value="${esc(p.manager_link || p.manager_name || '')}" disabled></div>`}
         </div>
         <small class="muted">Info last confirmed by employee: ${p.info_confirmed_at ? new Date(p.info_confirmed_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : 'never'}</small>
         <label class="toggle"><input type="checkbox" name="officer" ${p.officer ? 'checked' : ''}><span class="sw"></span><small>Bank officer</small></label>
+        ${can('people.edit') ? `<label class="toggle"><input type="checkbox" name="is_manager" ${p.is_manager || p.direct_reports ? 'checked' : ''} ${p.direct_reports ? 'disabled' : ''}><span class="sw"></span><small>Manager: employees can pick ${esc(p.first_name)} as their manager${p.direct_reports ? ` (automatic: ${p.direct_reports} ${p.direct_reports === 1 ? 'person reports' : 'people report'} to ${esc(p.first_name)})` : ''}</small></label>` : ''}
         ${isAdmin ? `<label class="toggle"><input type="checkbox" name="executive" ${p.executive || p.exec_by_title ? 'checked' : ''} ${p.exec_by_title ? 'disabled' : ''}><span class="sw"></span><small>Executive: sees hours for every market on Home${p.exec_by_title ? ` (automatic from officer title ${esc(p.officer_title)})` : ''}</small></label>` : ''}
         <label class="toggle"><input type="checkbox" name="active" ${p.active ? 'checked' : ''}><span class="sw"></span><small>Active employee (turning off signs them out)</small></label>
         ${isAdmin ? `<fieldset style="border:0;padding:0;margin:0"><legend class="flabel">Roles</legend>${Object.entries(ROLE).map(([k, l]) => `<label class="toggle"><input type="checkbox" name="role" value="${k}" ${p.roles.includes(k) ? 'checked' : ''}><span class="sw"></span><small>${l}</small></label>`).join('')}<small class="muted">Market admins manage only the market on this person's profile.</small></fieldset>` : ''}
@@ -1811,10 +1862,13 @@
             <div class="field" style="align-self:end"><button class="btn ghost" type="submit">${I.plus}Add board seat</button></div></form><p class="err" id="pse" hidden></p></div>` : ''}
         <div class="panel"><h2>Hours</h2>${hours.length ? `<div class="tablewrap"><table class="stbl tight"><tbody>${hours.map(h => `<tr><td>${fmtDate(h.date, { month: 'short', day: 'numeric', year: 'numeric' })}</td><td>${esc(h.what || '')}</td><td class="num">${hrs(h.minutes)}</td><td>${STATUS[h.status]}</td></tr>`).join('')}</tbody></table></div>` : '<p class="muted" style="margin:0">None yet.</p>'}</div>
       </div></div>`;
+    if (org) managerPicker($('#pmgr'), (org.managers || []).filter(x => x.id !== p.id), { label: 'Reports to', selected: p.manager_id, selectedName: p.manager_link || '', clearable: true,
+      everyone: org.people.filter(x => x.id !== p.id).map(x => ({ ...x, department: x.dept })) });
     $('#ef').addEventListener('submit', async e => {
       e.preventDefault();
       const f = e.target;
-      const body = { first_name: f.first_name.value, last_name: f.last_name.value, title: f.title.value, manager_name: f.manager_name.value, officer: f.officer.checked, active: f.active.checked,
+      const body = { first_name: f.first_name.value, last_name: f.last_name.value, title: f.title.value, officer: f.officer.checked, active: f.active.checked,
+        ...(f.is_manager && !f.is_manager.disabled ? { is_manager: f.is_manager.checked } : {}),
         ...(f.executive && !f.executive.disabled ? { executive: f.executive.checked } : {}),
         branch_id: f.branch_id.value || null, department_id: f.department_id.value || null,
         ...(f.manager_id ? { manager_id: f.manager_id.value ? Number(f.manager_id.value) : null } : {}) };
@@ -1974,7 +2028,7 @@
       path: '/admin/import/roster', template: 'roster',
       intro: `<h2>Employee Profiles (HR Roster)</h2>
         <p class="muted" style="margin:0">Load every employee, including people who never use the app, so participation % is true. People are matched by employee number. Re-import any time to update titles, branches and who has left.</p>
-        <p style="margin:0"><b>Columns:</b> emp_no, first_name, last_name (or one "name" column), work_email, market, branch, department, title, officer, hire_date, active, manager, culture_committee, previous_id. Employee number and name are required. Market can be left blank when the branch sets it. Common HR headings like "Employee ID" or "Job Title" also work.</p>
+        <p style="margin:0"><b>Columns:</b> emp_no, first_name, last_name (or one "name" column), work_email, market, branch, department, title, officer, hire_date, active, manager, manager_emp_no, is_manager (yes/no), culture_committee, previous_id. Employee number and name are required. Market can be left blank when the branch sets it. Common HR headings like "Employee ID" or "Job Title" also work.</p>
         <p class="muted" style="margin:0">People already in the app from Galaxy (numbers starting with G-) are linked to their real employee number by name, so their volunteer history stays with them. Use previous_id when two people share a name.</p>`,
       options: `<label class="toggle"><input type="checkbox" data-opt="deactivateMissing"><span class="sw"></span><small>This is the full roster: mark anyone not in the file as a former employee (they keep their hours; demo sign-ins are not touched)</small></label>`,
       render: (r, done) => {
@@ -2663,10 +2717,11 @@
     const sorted = d.depts.slice().sort((a, b) => path(a).localeCompare(path(b)));
     main.innerHTML = `<a class="back" href="#/admin">${I.left}Admin Desk</a><h1>Departments and Managers</h1>
       <p class="muted" style="max-width:70ch">This decides whose volunteer details each person can ask ${esc(S.asst ? S.asst.name : 'the AI assistant')} about. Everyone: only themselves and their own rank. Managers: the people who report to them. Bank officers: everyone in their department and the departments under it. Culture Committee: their department, but not other committee members. Administrators and executives: the whole bank.</p>
-      <div class="xneed"><a><b>${st.active}</b><small>Active people</small></a><a><b>${st.linked}</b><small>Linked to a manager</small></a><a class="${st.unlinked ? '' : 'zero'}"><b>${st.unlinked}</b><small>Manager name not matched</small></a><a class="${st.no_dept ? '' : 'zero'}"><b>${st.no_dept}</b><small>No department</small></a></div>
+      <div class="xneed"><a><b>${st.active}</b><small>Active people</small></a><a><b>${st.linked}</b><small>Linked to a manager</small></a><a class="${d.managers.length ? '' : 'zero'}"><b>${d.managers.length}</b><small>On the manager list</small></a><a class="${st.unlinked ? '' : 'zero'}"><b>${st.unlinked}</b><small>Manager name not matched</small></a><a class="${st.no_dept ? '' : 'zero'}"><b>${st.no_dept}</b><small>No department</small></a></div>
       <div class="formgrid">
       <div class="panel"><h2>Managers</h2>
         <p class="muted" style="margin:0 0 8px">Best: import the HR roster with a <code>manager_emp_no</code> column (Data imports). You can also set "Reports to" on anyone's People page, or match the manager names already on file.</p>
+        <p class="muted" style="margin:0 0 8px">Employees pick their manager from a list when they update their profile. Someone is on the list when at least one active person reports to them, or when "Manager" is turned on for them on their People page (or <code>is_manager</code> is yes in the HR roster).</p>
         ${d.canManage ? '<button class="btn ghost" id="olink" type="button">Match manager names now</button><p class="muted" id="olinkOut" hidden></p>' : ''}
         ${d.unlinked.length ? `<h3 style="margin:12px 0 4px">Names That Don't Match Anyone</h3><div class="list">${d.unlinked.map(u => `<div class="row"><div class="grow">${esc(u.name)}</div><small class="muted">${u.n} ${u.n === 1 ? 'person' : 'people'}</small></div>`).join('')}</div>` : ''}</div>
       ${d.canManage ? `<form class="panel" id="oscope"><h2>Check Someone</h2><div class="field"><label for="osp">Person</label><select class="input" id="osp">${d.people.map(x => `<option value="${x.id}">${esc(x.name)}${x.dept ? ` (${esc(x.dept)})` : ''}</option>`).join('')}</select></div>
