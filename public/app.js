@@ -1368,14 +1368,14 @@
         <p class="muted" style="margin:0">CNB reaches everyone by text and email about events you signed up for and program news, never work. Messages go out 8 AM to 5 PM on weekdays; the only exception is a day-of update from an event you're at.</p>
         <div class="field"><label for="pp">Mobile number</label><input class="input" id="pp" name="phone" type="tel" value="${esc(p.phone || '')}" autocomplete="tel"><small>Only admins see it. Never shown to coworkers.</small></div>
         <div class="note"><b>Texts</b> ${p.text_consent_at ? 'are on, like they are for everyone.' : p.phone ? 'are off because this number replied STOP. Text START to the CNB number to turn them back on.' : 'go to the mobile number above.'} Message and data rates may apply. Reply HELP for help or STOP to stop texts; the Community Connection team is told so someone can follow up.</div>
-        <div id="emailpref" hidden></div>
+        <div class="note"><b>Email</b> goes to your CNB work email from the Culture Committee (culture@cnbtx.com). These are bank work emails, so they're always on.</div>
         <div class="field"><label>App notifications on this device</label><div class="btnrow" id="pushRow"><span class="muted">Checking…</span></div></div>
         ${p.personal_email ? `<div class="field"><label>Personal email</label><p style="margin:0">${esc(p.personal_email)} <button class="btn ghost sm" type="button" id="rmPe">Remove</button></p><small>We no longer collect personal email. You can remove the one on file.</small></div>` : ''}
         <div class="field"><label for="ps">Shirt size</label><select class="input" id="ps" name="shirt_size"><option value="">Not set</option>${S.meta.sizes.map(z => `<option ${p.shirt_size === z ? 'selected' : ''}>${z}</option>`).join('')}</select></div>
         <p class="err" id="pre" hidden></p>
         <button class="btn red" type="submit">Save</button></form></div>
       <div class="panel" id="seats"></div>`;
-    boardSeats(); emailPrefs(); pushRow();
+    boardSeats(); pushRow();
     $('#so').addEventListener('click', signOut);
     if ($('#fixInfo')) $('#fixInfo').addEventListener('click', () => checkinModal(true));
     if ($('#rmPe')) $('#rmPe').addEventListener('click', async () => { try { await api('PATCH', '/me', { personal_email: '' }); S.me = null; toast('Removed.'); route(); } catch (err) { toast(err.message); } });
@@ -2967,7 +2967,7 @@
     if (sv.configured) return `${esc(sv.providerLabel)} is connected. Administrators can send a test to their own work email to check that it arrives. Sending to employees turns on when an administrator sets <code>MAIL_LIVE</code> to <code>true</code> in Render.`;
     return `You can write and save drafts now. Nothing is sent until IT finishes the email setup for ${esc(sv.from)} and an administrator adds the service keys in Render${sv.missing.length ? ` (still missing: ${sv.missing.map(k => `<code>${esc(k)}</code>`).join(', ')})` : ''}. Keys are never shown here.`;
   }
-  const reachLine = r => `<b>${r.reach}</b> of ${r.total} ${r.total === 1 ? 'person' : 'people'} can get this email${r.noEmail ? ` · ${r.noEmail} have no CNB work email on file` : ''}${r.optedOut ? ` · ${r.optedOut} stopped these emails` : ''}${r.otherDomain ? ` · ${r.otherDomain} have a non-CNB address (skipped)` : ''}`;
+  const reachLine = r => `<b>${r.reach}</b> of ${r.total} ${r.total === 1 ? 'person' : 'people'} can get this email${r.noEmail ? ` · ${r.noEmail} have no CNB work email on file` : ''}${r.otherDomain ? ` · ${r.otherDomain} have a non-CNB address (skipped)` : ''}`;
 
   async function vAdminEmail() {
     const d = await get('/admin/email');
@@ -3072,7 +3072,7 @@
     });
   }
 
-  // Profile: turn Community Connection emails on or off.
+  // Profile: app notifications on this device.
   async function pushRow() {
     const box = $('#pushRow'); if (!box) return;
     if (!pushSupported()) { box.innerHTML = `<small class="muted">${isIOS() && !standalone() ? 'On iPhone, add the app to your Home Screen first (Share, then Add to Home Screen), then turn them on here.' : "This browser doesn't support app notifications."}</small>`; return; }
@@ -3085,17 +3085,6 @@
     if ($('#pOff')) $('#pOff').addEventListener('click', async () => { await pushOff(); pushRow(); });
     if ($('#pTest')) $('#pTest').addEventListener('click', async () => { try { const r = await api('POST', '/push/test'); toast(r.delivered ? 'Sent. It should pop up in a moment.' : 'Not delivered. Try turning notifications off and on.'); } catch (err) { toast(err.message); } });
   }
-  async function emailPrefs() {
-    const box = $('#emailpref'); if (!box) return;
-    const p = await get('/email-prefs').catch(() => null);
-    if (!p || !p.hasWorkEmail) return;
-    box.hidden = false;
-    box.innerHTML = `<label class="toggle" style="align-items:flex-start"><input type="checkbox" id="emon" ${p.on ? 'checked' : ''}><span class="sw"></span><small><b>Email</b> to my CNB work email from ${esc(p.from)} (on for everyone). Turn off to opt out.</small></label>`;
-    $('#emon').addEventListener('change', async e => {
-      try { await api('PUT', '/email-prefs', { on: e.target.checked }); toast(e.target.checked ? 'Emails are on.' : 'Emails are off.'); } catch (err) { e.target.checked = !e.target.checked; toast(err.message); }
-    });
-  }
-
   // ================= photo gallery (live) =================
   // Kept simple (Eddie, Dec 13 2026): albums grouped by month in a tight photo grid; the date and photo count sit on a
   // navy bar inside each cover. No event names (they may be wrong).

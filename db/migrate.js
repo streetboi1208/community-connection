@@ -584,6 +584,15 @@ async function migrate() {
     revoked_at timestamptz)`);
   // Names can't be hidden on "Who's going" (Eddie, Nov 15 2026): turn back on anyone who switched the old setting off.
   await pool.query(`UPDATE employees SET show_name=true WHERE NOT show_name`);
+  // Employees can't opt out of Community Connection emails (Eddie, Dec 14 2026): they come from the bank's own
+  // mailbox (culture@cnbtx.com) through bank-owned software to CNB work email. Clear any old opt-out and keep an
+  // audit row per person with the date they had opted out. Texts are separate and stay opt-out-able (sms_optouts).
+  await pool.query(`WITH old AS (SELECT id, email_optout_at FROM employees WHERE email_optout_at IS NOT NULL FOR UPDATE),
+      cleared AS (UPDATE employees e SET email_optout_at=NULL FROM old WHERE e.id=old.id RETURNING e.id)
+    INSERT INTO audit_log (actor_id, action, target, detail)
+    SELECT NULL, 'email.optout.cleared', 'employee:' || old.id,
+      jsonb_build_object('opted_out_at', old.email_optout_at, 'reason', 'CNB work emails cannot be turned off (Eddie, Dec 14 2026)')
+    FROM old JOIN cleared ON cleared.id=old.id`);
   // Terms revision allowing employees to share event photos with family and friends (Dec 13 2026).
   await require('../src/terms').migratePhotoSharing(pool);
   // Feature modules (tickets, raffles, rewards store...) create their own tables. See src/modules/index.js.

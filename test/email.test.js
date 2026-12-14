@@ -14,9 +14,10 @@ test('the author writes plain text; HTML in it is shown as text, links must be h
   assert.ok(h.includes('<strong>Bold</strong>'));
   assert.ok(h.includes('<a href="https://wearecnb.com/x"'), 'trailing period stays outside the link');
   assert.ok(!h.includes('href="http://bad') && !h.includes('href="javascript'));
-  const r = M.render({ subject: 'Hello {first_name}', body: 'Hi {first_name}' }, { firstName: 'Ana', unsubUrl: 'https://x.test/email/stop?t=abc' });
+  const r = M.render({ subject: 'Hello {first_name}', body: 'Hi {first_name}' }, { firstName: 'Ana' });
   assert.equal(r.subject, 'Hello Ana');
-  assert.ok(r.html.includes('Hi Ana') && r.html.includes('Stop these emails') && r.text.includes('https://x.test/email/stop?t=abc'));
+  assert.ok(r.html.includes('Hi Ana'));
+  assert.ok(!/stop these emails|unsubscribe|email\/stop/i.test(r.html + r.text), 'work emails have no opt-out link');
 });
 
 test('service status: drafts only until the keys are set, live only with MAIL_LIVE=true; work email domains only', () => {
@@ -25,7 +26,7 @@ test('service status: drafts only until the keys are set, live only with MAIL_LI
   process.env.MAIL_PROVIDER = 'graph'; process.env.GRAPH_TENANT_ID = 't';
   assert.deepEqual(M.config().missing, ['GRAPH_CLIENT_ID', 'GRAPH_CLIENT_SECRET', 'PUBLIC_BASE_URL']);
   process.env.GRAPH_CLIENT_ID = 'c'; process.env.GRAPH_CLIENT_SECRET = 'secret-value';
-  assert.equal(M.config().configured, false, 'no stop link without the site address');
+  assert.equal(M.config().configured, false, 'no app button without the site address');
   process.env.PUBLIC_BASE_URL = 'https://wearecnb.test';
   assert.equal(M.config().configured, true); assert.equal(M.config().live, false);
   process.env.MAIL_LIVE = 'true'; assert.equal(M.config().live, true);
@@ -115,7 +116,7 @@ test('permissions: employees can\'t see it; the Culture Committee writes drafts;
 
 test('reach counts: CNB work email only; personal and missing emails are counted, never used', async () => {
   const r = (await admin.get('/api/admin/email')).data;
-  assert.deepEqual(r.everyone, { total: 6, reach: 4, noEmail: 1, otherDomain: 1, optedOut: 0 });
+  assert.deepEqual(r.everyone, { total: 6, reach: 4, noEmail: 1, otherDomain: 1 });
   assert.equal(r.service.configured, false);
   const lub = await admin.post('/api/admin/email/reach', { audience: { markets: [(await one(`SELECT id FROM markets WHERE name='Lubbock'`)).id] } });
   assert.equal(lub.data.reach, 1);
@@ -136,62 +137,64 @@ test('drafts are held until the service is set up and turned on', async () => {
   assert.equal((await one(`SELECT status FROM email_messages WHERE id=$1`, [id])).status, 'draft');
 });
 
-test('sending: one email per person, opted-out people skipped, log keeps ids not addresses, sent drafts are locked', async () => {
+test('sending: one email per person, everyone with a CNB work email gets it (no opt-out), log keeps ids not addresses, sent drafts are locked', async () => {
   sent.length = 0;
   process.env.MAIL_LIVE = 'true';
   const lou = await one(`SELECT id FROM employees WHERE username='lou.lbk'`);
+  // Employees can't turn work emails off: the old Profile switch is gone, and a leftover opt-out flag is ignored.
   const louC = await new Client().login('lou.lbk');
-  assert.equal((await louC.put('/api/email-prefs', { on: false })).status, 200);
-  assert.equal((await admin.post(`/api/admin/email/${id}/send`, { expected: 4 })).status, 409, 'count changed after an opt-out');
+  assert.equal((await louC.put('/api/email-prefs', { on: false })).status, 404);
+  await q(`UPDATE employees SET email_optout_at=now() WHERE id=$1`, [lou.id]);
   fail = to => to === 'cal@cnbtx.com';
-  const r = await admin.post(`/api/admin/email/${id}/send`, { expected: 3 });
-  assert.equal(r.status, 200); assert.equal(r.data.people, 3);
+  const r = await admin.post(`/api/admin/email/${id}/send`, { expected: 4 });
+  assert.equal(r.status, 200); assert.equal(r.data.people, 4);
   for (let i = 0; i < 50 && (await one(`SELECT status FROM email_messages WHERE id=$1`, [id])).status !== 'sent'; i++) await new Promise(res => setTimeout(res, 100));
   fail = null;
-  assert.deepEqual(sent.map(s => s.to).sort(), ['ana.admin@cnbtx.com', 'eli@cnbtx.com']);
-  assert.ok(sent.every(s => /\/email\/stop\?t=[A-Za-z0-9_-]{20,}/.test(s.html)), 'each email has a personal stop link');
+  assert.deepEqual(sent.map(s => s.to).sort(), ['ana.admin@cnbtx.com', 'eli@cnbtx.com', 'lou@cnbtx.com']);
+  assert.ok(sent.every(s => !/email\/stop|Stop these emails/.test(s.html)), 'no opt-out link in work emails');
   const rows = await many(`SELECT employee_id, status, error FROM email_recipients WHERE message_id=$1 ORDER BY employee_id`, [id]);
-  assert.equal(rows.length, 3);
+  assert.equal(rows.length, 4);
   assert.equal(rows.find(x => x.status === 'failed').error.includes('ErrorAccessDenied'), true);
-  assert.ok(!rows.some(x => x.employee_id === lou.id));
+  assert.equal(rows.find(x => x.employee_id === lou.id).status, 'sent');
   const cols = (await many(`SELECT column_name FROM information_schema.columns WHERE table_name='email_recipients'`)).map(x => x.column_name);
   assert.ok(!cols.some(c => /mail|address/.test(c)), 'no address column in the send log');
   const a = await one(`SELECT detail FROM audit_log WHERE action='email.sent'`);
-  assert.equal(a.detail.people, 3); assert.ok(!JSON.stringify(a.detail).includes('@'));
+  assert.equal(a.detail.people, 4); assert.ok(!JSON.stringify(a.detail).includes('@'));
   const d = (await admin.get(`/api/admin/email/${id}`)).data.message;
-  assert.deepEqual([d.status, d.n_sent, d.n_failed], ['sent', 2, 1]);
+  assert.deepEqual([d.status, d.n_sent, d.n_failed], ['sent', 3, 1]);
   assert.equal((await admin.put(`/api/admin/email/${id}`, draft)).status, 409);
   assert.equal((await admin.del(`/api/admin/email/${id}`)).status, 409);
-  assert.equal((await admin.post(`/api/admin/email/${id}/send`, { expected: 3 })).status, 409);
+  assert.equal((await admin.post(`/api/admin/email/${id}/send`, { expected: 4 })).status, 409);
 });
 
-test('stop link: opening it changes nothing (link scanners); pressing the button stops emails; turning back on in Profile', async () => {
-  const eli = await one(`SELECT id, email_token FROM employees WHERE username='eli.emp'`);
-  assert.ok(eli.email_token);
+test('old stop links from earlier emails explain work emails stay on and change nothing; migration clears old opt-outs with an audit row', async () => {
+  const eli = await one(`SELECT id FROM employees WHERE username='eli.emp'`);
+  await q(`UPDATE employees SET email_token='old-token-from-an-earlier-email-1234' WHERE id=$1`, [eli.id]);
   const anon = new Client();
-  const g = await anon.get('/email/stop?t=' + eli.email_token);
-  assert.equal(g.status, 200); assert.ok(g.data.includes('Stop Community Connection emails?'));
-  assert.equal((await one(`SELECT email_optout_at FROM employees WHERE id=$1`, [eli.id])).email_optout_at, null);
-  assert.equal((await anon.get('/email/stop?t=nope-not-a-real-token-at-all')).status, 404);
-  const p = await anon.req('POST', '/email/stop', 't=' + eli.email_token, true);
+  const g = await anon.get('/email/stop?t=old-token-from-an-earlier-email-1234');
+  assert.equal(g.status, 200); assert.ok(g.data.includes("can't be turned off"));
+  const p = await anon.req('POST', '/email/stop', 't=old-token-from-an-earlier-email-1234', true);
   assert.equal(p.status, 200);
-  assert.ok((await one(`SELECT email_optout_at FROM employees WHERE id=$1`, [eli.id])).email_optout_at);
-  assert.equal((await worker.get('/api/email-prefs')).data.on, false);
-  await worker.put('/api/email-prefs', { on: true });
-  assert.equal((await worker.get('/api/email-prefs')).data.on, true);
-  assert.ok(await one(`SELECT 1 FROM audit_log WHERE action='email.optout' AND detail->>'source'='link'`));
+  assert.equal((await one(`SELECT email_optout_at FROM employees WHERE id=$1`, [eli.id])).email_optout_at, null);
+  assert.equal((await worker.get('/api/email-prefs')).status, 404);
+  // Deploy migration: anyone who had opted out is opted back in, with the old date kept in the audit log.
+  await q(`UPDATE employees SET email_optout_at='2026-12-12T15:00:00Z' WHERE id=$1`, [eli.id]);
+  await migrate();
+  assert.equal((await one(`SELECT email_optout_at FROM employees WHERE id=$1`, [eli.id])).email_optout_at, null);
+  const a = await one(`SELECT actor_id, detail FROM audit_log WHERE action='email.optout.cleared' AND target=$1`, ['employee:' + eli.id]);
+  assert.ok(a && a.actor_id === null && a.detail.opted_out_at.startsWith('2026-12-12'));
 });
 
-test('Postmark: same rules, sends with the server token and an unsubscribe header', async () => {
+test('Postmark: same rules, sends with the server token on the transactional stream, no unsubscribe header', async () => {
   clearEnv();
   Object.assign(process.env, { MAIL_PROVIDER: 'postmark', POSTMARK_SERVER_TOKEN: 'pm-token', MAIL_LIVE: 'true', PUBLIC_BASE_URL: 'https://wearecnb.test' });
   const calls = [];
   M._setFetch(async (url, opt) => { calls.push({ url, opt }); return { ok: true, status: 200, json: async () => ({ ErrorCode: 0, MessageID: 'pm-1' }) }; });
-  const r = await M.deliver('eli@cnbtx.com', { subject: 's', html: '<p>h</p>', text: 't', unsubUrl: 'https://wearecnb.test/email/stop?t=x' });
+  const r = await M.deliver('eli@cnbtx.com', { subject: 's', html: '<p>h</p>', text: 't' });
   assert.equal(r.id, 'pm-1');
   const b = JSON.parse(calls[0].opt.body);
   assert.equal(calls[0].opt.headers['X-Postmark-Server-Token'], 'pm-token');
-  assert.equal(b.From, 'CNB Culture Committee <culture@cnbtx.com>'); assert.equal(b.MessageStream, 'broadcast');
-  assert.equal(b.Headers[0].Name, 'List-Unsubscribe');
+  assert.equal(b.From, 'CNB Culture Committee <culture@cnbtx.com>'); assert.equal(b.MessageStream, 'outbound');
+  assert.equal(b.Headers, undefined);
   await assert.rejects(M.deliver('someone@gmail.com', { subject: 's', html: 'h', text: 't' }), /not a CNB work email/);
 });

@@ -74,7 +74,7 @@ r.get('/admin/resumes', async (req, res) => {
   const year = Number(today().slice(0, 4));
   const people = await many(`SELECT e.id, e.first_name, e.last_name, COALESCE(e.officer_title, e.title) AS title, mk.name AS market, e.market_id,
       d.name AS department, e.department_id, b.name AS branch, e.manager_id,
-      (e.work_email IS NOT NULL) AS has_work_email, (e.email_optout_at IS NOT NULL) AS email_off,
+      (e.work_email IS NOT NULL) AS has_work_email,
       EXISTS (SELECT 1 FROM employees x WHERE x.manager_id=e.id AND x.active AND x.id<>e.id) AS supervisor,
       round(COALESCE(sum(h.minutes), 0)/60.0, 2)::float AS hours,
       round(COALESCE(sum(h.minutes) FILTER (WHERE h.date >= make_date($1, 1, 1)), 0)/60.0, 2)::float AS year_hours

@@ -1,12 +1,12 @@
 'use strict';
 // Email from the bank.
 //   /api/admin/email   writers (Culture Committee, Marketing) save drafts; Administrators send
-//   /api/email-prefs   an employee turns Community Connection emails on or off
-//   /email/stop        the "stop these emails" link (no sign-in; the link carries a personal token)
+//   /email/stop        old "stop these emails" links in emails already sent; now only explains that work
+//                      emails can't be turned off (Eddie, Dec 14 2026). Nothing is recorded.
 const express = require('express');
 const { q, one, many, audit } = require('../db');
 const A = require('../auth');
-const { Bad, int, str, bool } = require('../util');
+const { Bad, int, str } = require('../util');
 const M = require('../mail');
 // Contact details may be encrypted (data-protection change). Work either way.
 const pii = (() => { try { return require('../pii'); } catch { return { decrypt: v => v }; } })();
@@ -36,8 +36,7 @@ const adm = express.Router();
 adm.get('/', write, async (req, res) => {
   const rows = await many(`${withNames} ORDER BY COALESCE(m.sent_at, m.updated_at) DESC LIMIT 100`);
   const everyone = M.counts(await M.resolveAudience({}));
-  const optouts = await one(`SELECT count(*)::int AS n FROM employees WHERE active AND email_optout_at IS NOT NULL`);
-  res.json({ service: M.publicConfig(), everyone, optouts: optouts.n, rows, canSend: A.can(req.user, 'email.send') });
+  res.json({ service: M.publicConfig(), everyone, rows, canSend: A.can(req.user, 'email.send') });
 });
 
 adm.get('/options', write, async (req, res) => {
@@ -59,7 +58,7 @@ adm.get('/:id', write, async (req, res) => {
   const failures = await many(`SELECT e.first_name || ' ' || e.last_name AS who, r.error FROM email_recipients r JOIN employees e ON e.id=r.employee_id
      WHERE r.message_id=$1 AND r.status='failed' ORDER BY r.id LIMIT 50`, [m.id]);
   const preview = M.render({ subject: m.subject, body: m.body, button: { label: m.button_label, url: m.button_url } },
-    { firstName: req.user.first_name || 'there', unsubUrl: M.unsubUrl('example') || '#' });
+    { firstName: req.user.first_name || 'there' });
   const attachment = m.attachment ? { kind: m.attachment, label: M.ATTACHMENTS[m.attachment], period: m.attach_period } : null;
   res.json({ message: m, reach, failures, attachment, preview: preview.html, service: M.publicConfig(), canSend: A.can(req.user, 'email.send') });
 });
@@ -105,15 +104,14 @@ adm.post('/:id/test', send, async (req, res) => {
   const to = pii.decrypt(me.work_email);
   if (!to || !M.allowed(to, c.domains)) throw new Bad('Your profile has no CNB work email, so there\'s nowhere to send a test.');
   testLog.set(req.user.id, [...recent, Date.now()]);
-  const url = M.unsubUrl(await M.unsubToken(req.user.id));
-  const msg = M.render({ subject: '[Test] ' + m.subject, body: m.body, button: { label: m.button_label, url: m.button_url } }, { firstName: me.first_name, unsubUrl: url });
+  const msg = M.render({ subject: '[Test] ' + m.subject, body: m.body, button: { label: m.button_label, url: m.button_url } }, { firstName: me.first_name });
   let attachments = [], note = '';
   if (m.attachment) {
     try { attachments = await M.attachmentFor(m.attachment, m.attach_period, req.user.id); note = ' It has your own PDF attached, so you can see what each person gets.'; }
     catch { note = ' No PDF is attached to the test because no one reports to you; each supervisor gets their own team overview.'; }
   }
   try {
-    await M.deliver(to, { ...msg, unsubUrl: url, attachments });
+    await M.deliver(to, { ...msg, attachments });
   } catch (e) {
     await audit(req.user.id, 'email.test.failed', `email:${id}`, { error: String(e.message).slice(0, 200) });
     throw new Bad(e.message, 502);
@@ -142,21 +140,6 @@ adm.post('/:id/send', send, async (req, res) => {
   res.json({ ok: true, people: reach.reach.length, minutes: Math.ceil(reach.reach.length / c.perMin) });
 });
 
-// ---------- employees ----------
-const emp = express.Router();
-emp.use(A.requireUser);
-emp.get('/', async (req, res) => {
-  const r = await one(`SELECT work_email IS NOT NULL AS has_work_email, email_optout_at FROM employees WHERE id=$1`, [req.user.id]);
-  res.json({ hasWorkEmail: r.has_work_email, on: !r.email_optout_at, from: M.config().from });
-});
-emp.put('/', async (req, res) => {
-  const on = bool(req.body && req.body.on);
-  const r = await q(`UPDATE employees SET email_optout_at = CASE WHEN $2 THEN NULL ELSE COALESCE(email_optout_at, now()) END WHERE id=$1`, [req.user.id, on]);
-  if (!r.rowCount) throw new Bad('Not found.', 404);
-  await audit(req.user.id, on ? 'email.optin' : 'email.optout', `employee:${req.user.id}`, { source: 'profile' });
-  res.json({ ok: true });
-});
-
 // ---------- the stop-these-emails link (public) ----------
 const pub = express.Router();
 pub.use(express.urlencoded({ extended: false, limit: '4kb' }));
@@ -164,23 +147,15 @@ const page = (title, inner) => `<!DOCTYPE html><html lang="en"><head><meta chars
 <title>${title}</title><style>body{margin:0;font-family:Arial,Helvetica,sans-serif;background:#f3f4f6;color:#1f2933}header{background:#0B2341;color:#fff;padding:16px 20px;font-weight:bold}
 main{max-width:520px;margin:24px auto;background:#fff;border-radius:8px;padding:24px}button{background:#CC0000;color:#fff;border:0;border-radius:6px;padding:12px 20px;font-size:16px;font-weight:bold;cursor:pointer}</style></head>
 <body><header>CNB Community Connection</header><main>${inner}</main></body></html>`;
-const tokenOk = t => typeof t === 'string' && /^[A-Za-z0-9_-]{20,64}$/.test(t);
-pub.get('/stop', async (req, res) => {
+// Emails sent before Dec 14 2026 carried a personal "stop these emails" link. Those links still open, but CNB work
+// emails can't be turned off, so the page explains that and changes nothing (GET or POST, including one-click
+// List-Unsubscribe from older emails).
+const noOptOut = (req, res) => {
   res.set('Cache-Control', 'no-store').set('Referrer-Policy', 'no-referrer');
-  const t = req.query.t;
-  const who = tokenOk(t) ? await one(`SELECT id, email_optout_at FROM employees WHERE email_token=$1`, [t]) : null;
-  if (!who) return res.status(404).send(page('Link not recognized', '<h1>That link didn\'t work</h1><p>Sign in to Community Connection and turn emails off under Profile.</p>'));
-  if (who.email_optout_at) return res.send(page('Emails stopped', '<h1>You\'re all set</h1><p>Community Connection emails are already off for you. You can turn them back on under Profile in the app.</p>'));
-  res.send(page('Stop these emails', `<h1>Stop Community Connection emails?</h1><p>You won't get emails from the Culture Committee through Community Connection. You can turn them back on under Profile in the app.</p>
-    <form method="post" action="/email/stop"><input type="hidden" name="t" value="${t}"><button type="submit">Stop these emails</button></form>`));
-});
-pub.post('/stop', async (req, res) => {
-  res.set('Cache-Control', 'no-store');
-  const t = (req.body && req.body.t) || req.query.t; // body for the button; query for one-click List-Unsubscribe
-  const who = tokenOk(t) ? await one(`UPDATE employees SET email_optout_at = COALESCE(email_optout_at, now()) WHERE email_token=$1 RETURNING id`, [t]) : null;
-  if (!who) return res.status(404).send(page('Link not recognized', '<h1>That link didn\'t work</h1><p>Sign in to Community Connection and turn emails off under Profile.</p>'));
-  await audit(who.id, 'email.optout', `employee:${who.id}`, { source: 'link' });
-  res.send(page('Emails stopped', '<h1>Done</h1><p>You won\'t get Community Connection emails anymore. You can turn them back on under Profile in the app.</p>'));
-});
+  res.send(page('Work emails', `<h1>These are CNB work emails</h1><p>Community Connection emails come from the bank's own mailbox to your CNB work email, like other bank emails, so they can't be turned off.</p>
+    <p>Questions? Reach out to the Culture Committee at culture@cnbtx.com.</p>`));
+};
+pub.get('/stop', noOptOut);
+pub.post('/stop', noOptOut);
 
-module.exports = { adm, emp, pub };
+module.exports = { adm, pub };
