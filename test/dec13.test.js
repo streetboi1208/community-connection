@@ -42,11 +42,18 @@ async function emp(username, roles, market, extra = {}) {
     VALUES ($1,$2,'Tester',$3,$4,$5,false,$6,$7) RETURNING id`, ['T-' + username, username.split('.')[0], market, username, hashPassword(PW), roles, extra.officer_title || null])).id;
 }
 const setS = (k, v) => q(`INSERT INTO settings (key, value) VALUES ($1,$2) ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value`, [k, JSON.stringify(v)]);
+// A published event album with n photos (the gallery has no built-in albums any more).
+async function mkAlbum(title, n) {
+  const a = await one(`INSERT INTO photo_albums (title, event_date, market_id, status) VALUES ($1, CURRENT_DATE - 5, $2, 'published') RETURNING id`, [title, M['Permian Basin']]);
+  const ids = [];
+  for (let i = 0; i < n; i++) ids.push((await one(`INSERT INTO photos (album_id, sha, full_jpg, thumb_jpg, bytes) VALUES ($1,$2,$3,$3,10) RETURNING id`, [a.id, title + i, Buffer.from(JPG, 'base64')])).id);
+  return { id: 'u-' + a.id, photoIds: ids };
+}
 const daysAgo = n => new Date(Date.now() - n * 86400000).toISOString().slice(0, 10);
 
 test.before(async () => {
   await migrate();
-  await q(`TRUNCATE hours_photos, board_hours, board_seats, hours, push_subscriptions, push_log, push_campaigns, terms_responses, sms_messages, sms_broadcasts,
+  await q(`TRUNCATE gallery_meta, photo_albums, hours_photos, board_hours, board_seats, hours, push_subscriptions, push_log, push_campaigns, terms_responses, sms_messages, sms_broadcasts,
     signups, shifts, opportunities, sessions, audit_log, employees RESTART IDENTITY CASCADE`);
   for (const m of (await q('SELECT id, name FROM markets')).rows) M[m.name] = m.id;
   ids.admin = await emp('ada.admin', ['admin'], M['Permian Basin']);
@@ -130,7 +137,8 @@ test('Home: everyone sees their market and all of CNB; executives also see every
   assert.ok((await l.get('/api/home')).data.markets);
 });
 
-test('gallery is live: built-in albums and published uploads, signed-in only', async () => {
+test('gallery is live: published albums, signed-in only', async () => {
+  await mkAlbum('Food bank sort', 2);
   const e = await new Client().login('eli.emp');
   const r = await e.get('/api/gallery');
   assert.equal(r.status, 200);
@@ -257,9 +265,10 @@ test('gallery: cover + description by Marketing; employees share photos that wai
   const mktId = await emp('mo.mkt', ['mkt'], M['Permian Basin']);
   const mkt = await new Client().login('mo.mkt');
   const e = await new Client().login('eli.emp');
+  const made = await mkAlbum('Park cleanup day', 4);
   const { albums } = (await e.get('/api/gallery')).data;
-  assert.ok(albums.length, 'built-in albums present');
-  const a = albums[0];
+  const a = albums.find(x => x.id === made.id);
+  assert.ok(a, 'published album listed');
   // Employees can view but not edit.
   assert.equal((await e.get('/api/gallery/' + a.id)).data.canEdit, false);
   assert.equal((await e.req('PUT', '/api/gallery/' + a.id, { description: 'x' })).status, 403);
@@ -270,7 +279,7 @@ test('gallery: cover + description by Marketing; employees share photos that wai
   assert.equal(r.data.album.description, 'We sorted food.', 'cover-only update keeps the description');
   assert.equal(r.data.album.cover, 2);
   const list = (await e.get('/api/gallery')).data.albums.find(x => x.id === a.id);
-  assert.match(list.cover, /003t\.jpg$/);
+  assert.equal(list.cover, `/api/photos/${made.photoIds[2]}?size=t`);
   r = await mkt.req('PUT', '/api/gallery/' + a.id, { title: 'Fixed name' });
   assert.equal(r.data.album.title, 'Fixed name'); assert.equal(r.data.album.description, 'We sorted food.');
   assert.equal((await e.get('/api/gallery')).data.albums.find(x => x.id === a.id).title, 'Fixed name');
