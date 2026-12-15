@@ -6,7 +6,7 @@
   const st = { q: '', poll: null, drag: null, stockEdit: false };
   // Board styles live here so this feature stays in its own files.
   const css = document.createElement('style');
-  css.textContent = `.gvboard{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(220px,1fr);gap:12px;overflow-x:auto;padding-bottom:8px;align-items:start}\n.gvcol{background:var(--surface-2,#f3f4f6);border:2px solid transparent;border-radius:14px;padding:10px;display:flex;flex-direction:column;gap:6px;min-height:160px}\n.gvcol.over{border-color:var(--navy);background:#fff}\n.gvcol.out .gvhead b{color:var(--red)}\n.gvhead{display:flex;align-items:center;gap:8px}.gvhead b{flex:1;font-size:1.05rem}\n.gvleft{font-weight:700;font-size:.85rem;padding:2px 8px;border-radius:99px;background:#fff}.gvleft.low{background:#fff3cd}.gvleft.zero{background:var(--red);color:#fff}\n.gvlist{display:flex;flex-direction:column;gap:6px;margin-top:4px}\n.gvcard{background:#fff;border:1px solid var(--line);border-radius:10px;padding:8px 10px;display:flex;flex-direction:column;gap:4px;cursor:grab}\n.gvcard.given{opacity:.7;cursor:default}.gvcard.dragging{opacity:.4}\n.gvcard[hidden]{display:none}\n.gvrow{display:flex;gap:6px;flex-wrap:wrap;align-items:center}.gvrow select{width:auto;padding:2px 6px;font-size:.85rem}\n.gvempty{padding:12px 0;text-align:center}`;
+  css.textContent = `.gvboard{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(220px,1fr);gap:12px;overflow-x:auto;padding-bottom:8px;align-items:start}\n.gvcol{background:var(--surface-2,#f3f4f6);border:2px solid transparent;border-radius:14px;padding:10px;display:flex;flex-direction:column;gap:6px;min-height:160px}\n.gvcol.over{border-color:var(--navy);background:#fff}\n.gvcol.out .gvhead b{color:var(--red)}\n.gvhead{display:flex;align-items:center;gap:8px}.gvhead b{flex:1;font-size:1.05rem}\n.gvleft{font-weight:700;font-size:.85rem;padding:2px 8px;border-radius:99px;background:#fff}.gvleft.low{background:#fff3cd}.gvleft.zero{background:var(--red);color:#fff}\n.gvlist{display:flex;flex-direction:column;gap:6px;margin-top:4px}\n.gvcard{background:#fff;border:1px solid var(--line);border-radius:10px;padding:8px 10px;display:flex;flex-direction:column;gap:4px;cursor:grab}\n.gvcard.given{opacity:.7;cursor:default}.gvcard.dragging{opacity:.4}\n.gvcard[hidden]{display:none}\n.gvrow{display:flex;gap:6px;flex-wrap:wrap;align-items:center}.gvrow select{width:auto;padding:2px 6px;font-size:.85rem}\n.gvempty{padding:12px 0;text-align:center}\n.clubgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:10px}\n.clubplate{position:relative;display:flex;flex-direction:column;gap:2px;padding:12px 14px 12px 18px;border-radius:12px;background:#fff;border:1px solid var(--line);overflow:hidden;min-width:0}\n.clubplate::before{content:'';position:absolute;left:0;top:0;bottom:0;width:5px;background:var(--navy)}\n.clubplate b{font-size:1.02rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}\n.clubplate small{color:var(--muted);font-size:.8rem}\n.clubplate .x{align-self:flex-start;order:-1;background:var(--red);color:#fff;font-size:.68rem;font-weight:700;padding:1px 8px;border-radius:99px;margin-bottom:2px}\n.cyr{font-style:normal;font-weight:700;color:var(--navy);background:#eef0f6;border-radius:99px;padding:0 7px;font-size:.75rem}`;
   document.head.appendChild(css);
 
   async function vList() {
@@ -101,18 +101,29 @@
     P.addEventListener('drop', e => { const col = e.target.closest('.gvcol'); if (!col || st.drag === null) return; e.preventDefault(); const emp = st.drag; st.drag = null; col.classList.remove('over'); const p = st.d.people.find(x => x.id === emp); if ((p.has_shirt ? '__has' : p.size || '') === col.dataset.drop) return; move(emp, col.dataset.drop); });
   }
 
-  // Employee page: who made the club. Names and market only (no sizes, hours or stock).
-  async function vClub() {
-    const { get, esc, main } = C();
+  // Employee page: the 50-Hour Club wall of fame (Eddie, Dec 15 2026). Each person is recognized once a year, with the
+  // year they made it, and stays on the wall for good. Names, market and the day they made it (no hours, no sizes).
+  const ordn = n => n + (['th', 'st', 'nd', 'rd'][(n % 100 > 10 && n % 100 < 14) ? 0 : n % 10] || 'th');
+  async function vClub(yr) {
+    const { get, esc, main, band } = C();
     stopPoll();
-    const d = await get('/club');
-    const byMkt = {};
-    d.people.forEach(p => (byMkt[p.market] = byMkt[p.market] || []).push(p));
-    main.innerHTML = `<a class="back" href="#/leaders">${C().I.left}Leaderboard</a><h1>${esc(d.title)}</h1>
-      <p class="muted">Everyone with ${d.min_hours}+ volunteer hours this year earns a 50-Hour Club shirt. Thank you for showing up for our communities.</p>
-      ${d.meIn ? '<div class="note ok"><b>You made it!</b> The Culture Committee will get your shirt to you.</div>' : ''}
-      <div class="panel"><h2>${d.people.length} ${d.people.length === 1 ? 'Member' : 'Members'} So Far</h2>
-      ${Object.keys(byMkt).sort().map(m => `<h3 style="margin:12px 0 6px">${esc(m)}</h3><div style="display:flex;flex-wrap:wrap;gap:6px">${byMkt[m].map(p => `<span class="xchip${p.me ? ' n' : ''}">${esc(p.name)}</span>`).join('')}</div>`).join('') || '<p class="muted">No one yet this year. Be the first!</p>'}</div>`;
+    const d = await get('/club/wall');
+    const yrs = d.years.map(y => y.year);
+    const pick = yr === 'all' ? 'all' : yrs.includes(Number(yr)) ? Number(yr) : (yrs[0] || d.year);
+    const since = d.allTime.length ? Math.min(...d.allTime.map(x => x.since)) : null;
+    const chip = (v, l) => `<a class="xchip${String(pick) === String(v) ? ' n' : ''}" style="text-decoration:none" href="#/club/${v}" aria-current="${String(pick) === String(v)}">${l}</a>`;
+    const Y = d.years.find(y => y.year === pick);
+    const plate = (name, line, badge) => `<div class="clubplate">${badge ? `<span class="x">${badge}</span>` : ''}<b>${esc(name)}</b><small>${line}</small></div>`;
+    const grid = pick === 'all'
+      ? d.allTime.map(p => plate(p.name, p.years.map(y => `<i class="cyr">${y}</i>`).join(' '), p.years.length > 1 ? `${p.years.length} years` : '')).join('')
+      : (Y ? Y.members.map(m => plate(m.name, `${esc(m.market || '')}${m.joined_on ? ' · made it ' + C().fmtDate(m.joined_on, { month: 'short', day: 'numeric' }) : ''}`, m.times > 1 ? `★ ${ordn(m.times)} year` : '')).join('') : '');
+    main.innerHTML = `<a class="back" href="#/leaders">${C().I.left}Leaderboard</a>`
+      + band(`<h1>The 50-Hour Club</h1><p>Give ${d.min_hours} volunteer hours in a year and your name goes on the wall with the year you made it. It stays here for good.</p>`)
+      + `<section class="xsec">${d.me.includes(d.year) ? `<div class="note ok"><b>You made it in ${d.year}!</b> The Culture Committee will get your shirt to you.</div>` : d.me.length ? `<div class="note ok">You're on the wall for ${d.me.join(', ')}. Thank you!</div>` : ''}
+      <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:4px 0 12px">${yrs.map(y => chip(y, y)).join('')}${yrs.length > 1 ? chip('all', 'All years') : ''}<span style="flex:1"></span>
+        <a class="btn sm ghost" href="/stage?show=club" target="_blank" rel="noopener">Show on a TV</a></div>
+      <div class="panel"><h2>${pick === 'all' ? `${d.total} ${d.total === 1 ? 'Member' : 'Members'}${since ? ' Since ' + since : ''}` : `${Y ? Y.members.length : 0} ${Y && Y.members.length === 1 ? 'Member' : 'Members'} in ${pick}`}</h2>
+        ${grid ? `<div class="clubgrid">${grid}</div>` : `<p class="muted">No one yet${pick === d.year ? ' this year. Be the first!' : '.'}</p>`}</div></section>`;
   }
   // A link to the club on the Leaderboard page.
   function after(hash) {
@@ -127,7 +138,7 @@
   window.CC_MODS.push({
     name: 'giveaways',
     after,
-    routes: [[/^#\/club$/, vClub], [/^#\/admin\/giveaways$/, vList], [/^#\/admin\/giveaways\/(\d+)$/, id => vBoard(Number(id))]],
+    routes: [[/^#\/club$/, () => vClub()], [/^#\/club\/(all|\d{4})$/, y => vClub(y)], [/^#\/admin\/giveaways$/, vList], [/^#\/admin\/giveaways\/(\d+)$/, id => vBoard(Number(id))]],
     tools: () => [['giveaways.manage', '#/admin/giveaways', 'shirt', 'Giveaways (50-Hour Club Shirts)']]
   });
 })();

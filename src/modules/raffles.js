@@ -139,6 +139,27 @@ r.get('/raffle', signedIn, async (req, res) => {
   res.json({ raffle: { ...shape(live, w.map(x => ({ ...x, employee_id: null }))), eligible, myEntries: mine ? mine.n : 0, iWon: w.some(x => x.employee_id === req.user.id) } });
 });
 
+// ================= presenting (TV, Zoom screen share) =================
+// The drawing screen at /stage?show=raffle. The live raffle, its winners so far and a shuffled sample of names for the
+// spinning reel. No one's entry count is shown on a shared screen. With no live raffle, it shows the next one up and the
+// last finished drawing's winners.
+async function stage() {
+  const live = await one(RAFFLE_SQL + ` WHERE r.status='live'`);
+  const pub = (x, w) => { const s = shape(x, w); s.winners = s.winners.map(({ employee_id, entries, pool, people, drawn_by, ...v }) => v); return s; };
+  if (!live) {
+    const next = await one(RAFFLE_SQL + ` WHERE r.status='upcoming' ORDER BY r.created_at LIMIT 1`);
+    const last = await one(RAFFLE_SQL + ` WHERE r.status='closed' ORDER BY r.closed_at DESC LIMIT 1`);
+    return { raffle: null, next: next ? pub(next) : null, last: last ? pub(last, await winnersOf(last.id)) : null };
+  }
+  const w = await winnersOf(live.id);
+  const won = new Set(w.map(x => x.employee_id));
+  const drum = (await entries(live)).filter(p => !won.has(p.id));
+  const names = drum.map(p => p.name);
+  for (let i = names.length - 1; i > 0; i--) { const j = crypto.randomInt(0, i + 1); [names[i], names[j]] = [names[j], names[i]]; }
+  return { raffle: pub(live, w), entries: drum.reduce((a, p) => a + p.n, 0), people: drum.length, names: names.slice(0, 80) };
+}
+r.get('/raffle/stage', manage, async (req, res) => res.json({ ...(await stage()), canDraw: true }));
+
 // ================= admin =================
 r.get('/admin/raffles', manage, async (req, res) => {
   const rows = await many(RAFFLE_SQL + ` ORDER BY CASE r.status WHEN 'live' THEN 0 WHEN 'upcoming' THEN 1 ELSE 2 END, COALESCE(r.closed_at, r.created_at) DESC LIMIT 200`);
@@ -276,4 +297,4 @@ r.get('/admin/raffles/:id/export', manage, async (req, res) => {
   res.type('text/csv').set('Content-Disposition', `attachment; filename="${x.title.replace(/\W+/g, '-').toLowerCase()}-winners.csv"`).send(pre + csv);
 });
 
-module.exports = { name, migrate, router: r, perms, entries, RULES };
+module.exports = { name, migrate, router: r, perms, entries, RULES, stage };

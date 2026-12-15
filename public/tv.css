@@ -40,3 +40,6 @@ body{font-family:Montserrat,system-ui,sans-serif;color:#fff}
 .tvpair button{font:inherit;font-weight:700;font-size:1.05rem;padding:14px;border-radius:12px;border:0;background:#cc0000;color:#fff;cursor:pointer}
 .tvpair .err{background:rgba(204,0,0,.25);border:1px solid #cc0000;border-radius:10px;padding:10px 12px}
 .tvphotos{height:540px;flex:none;grid-template-rows:repeat(2,minmax(0,1fr))}.tvphotos img{min-height:0;min-width:0;display:block}
+.tvclubh{display:flex;align-items:flex-end;gap:30px;margin-bottom:30px}.tvclubh b{font-family:Oswald,sans-serif;font-size:7rem;line-height:.85;color:#ffd27a}.tvclubh span{font-size:2.4rem;padding-bottom:8px}
+.tvclub{display:grid;grid-template-columns:repeat(4,1fr);gap:16px}.tvclub div{position:relative;background:rgba(255,255,255,.1);border-left:7px solid #ffd27a;border-radius:16px;padding:20px 24px;font-family:Oswald,sans-serif;font-weight:600;font-size:2.3rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tvclub i{display:block;font-style:normal;font-family:Montserrat,sans-serif;font-size:1.1rem;font-weight:700;color:#ffd27a;letter-spacing:.03em}
