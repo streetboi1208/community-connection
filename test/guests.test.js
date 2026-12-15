@@ -169,3 +169,20 @@ test('admin volunteering vs events view and event résumé', async () => {
   assert.equal(one1.events[0].what, 'Chamber dinner');
   assert.deepEqual(one1.guests.map(g => [g.name, g.hours]), [['Al Tester', 3.5]]);
 });
+
+test('shirt sizes: 4XL for everyone, youth sizes for guests only, and the latest size is remembered', async () => {
+  const meta = (await C.fay.get('/api/meta')).data;
+  assert.ok(meta.sizes.includes('4XL'));
+  assert.ok(!meta.sizes.some(z => /Youth/.test(z)), 'employees pick adult sizes');
+  assert.ok(meta.guestSizes.includes('Youth M') && meta.guestSizes.includes('4XL'));
+  const o = await opp('Shirt sizes day', addD(today(), 12));
+  const sid = (await C.fay.get('/api/opps/' + o.data.id)).data.shifts[0].id;
+  const bad = await C.fay.post(`/api/opps/${o.data.id}/signup`, { shiftIds: [sid], shirt_size: 'Youth M', guests: [] });
+  assert.equal(bad.status, 400, 'no youth sizes for employees');
+  const ok = await C.fay.post(`/api/opps/${o.data.id}/signup`, { shiftIds: [sid], shirt_size: '4XL', guests: [{ name: 'Kid Tester', size: 'Youth S' }] });
+  assert.equal(ok.status, 200);
+  assert.equal((await one('SELECT shirt_size FROM employees WHERE id=$1', [ids.fay])).shirt_size, '4XL', 'the new size replaces the old one');
+  const kid = (await C.fay.get('/api/my-guests')).data.guests.find(g => g.name === 'Kid Tester');
+  assert.equal(kid.shirt_size, 'Youth S');
+  assert.equal((await C.fay.put('/api/my-guests/' + kid.id, { shirt_size: 'Youth M' })).status, 200);
+});

@@ -19,6 +19,9 @@
   const fmtT = t => { if (!t) return ''; const [h, m] = t.split(':').map(Number); return `${(h % 12) || 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`; };
   const hrs = m => n1(m / 60);
   const ROLE = { admin: 'Administrator', mkt: 'Marketing', comp: 'Compliance', ccm: 'Culture Committee', mkta: 'Market admin', it: 'IT help desk' };
+  // What each role does, shown next to the role switches on a person's page (Eddie, Dec 15 2026).
+  const ROLE_ABOUT = { admin: 'Everything, including App Usage and settings', mkt: 'Ticketed events, photos, videos and swag. No volunteer, CNB or off-the-clock events, and no shirt hand-outs',
+    comp: 'Reports and reviews. No App Usage report', ccm: 'Kiosk, sign-up lists, 50-Hour Club shirts and the committee hub', mkta: 'Events, volunteer opportunities, people and hours for their own market', it: 'Find people and reset sign-ins' };
   const OT = { community: 'Volunteer (nonprofit)', bank: 'CNB internal event', social: 'Off the clock' };
   const STATUS = { pending: '<span class="pill warn">Pending</span>', approved: '<span class="pill ok">Approved</span>', rejected: '<span class="pill">Not approved</span>' };
 
@@ -491,7 +494,7 @@
           <div title="Community hours × $${h.impactRate} per hour"><b>${Math.round(h.cnbHours).toLocaleString('en-US')}</b><small>All of CNB in ${h.year}</small><small class="xval">${compact(h.cnbImpact)} value</small></div></div>`)
       + quickRow()
       + `<div class="xacts"><a class="btn red" href="#/volunteer">${I.heart}Find a way to help</a><a class="btn xout" href="#/log">${I.plus}Log hours</a></div>
-      ${h.boards ? `<a class="mrow xboardrow" href="#/log/board">${ic('org')}<span class="grow"><b>Log board hours</b><small>Board meetings and service for your ${h.boards > 1 ? h.boards + ' boards' : 'board'}. No photo needed.</small></span>${I.right}</a>` : ''}
+      ${h.boards ? `<a class="mrow xboardrow" href="#/boards">${ic('org')}<span class="grow"><b>Board Service</b><small>Log hours, see your seats and what counts for your ${h.boards > 1 ? h.boards + ' boards' : 'board'}. No photo needed.</small></span>${I.right}</a>` : ''}
       ${h.markets ? marketBreakdown(h) : ''}
       ${pushCard()}
       ${S.me.mfa && S.me.mfa.pending ? `<a class="mrow" href="#/2step"><span class="pill warn">Admin tools off</span><span class="grow">Finish two-step sign-in to use your admin tools</span>${I.right}</a>` : ''}
@@ -1129,7 +1132,7 @@
     const inst = canInstall() ? `<div class="xlist"><button data-install>${ic('download')}<span class="xtx"><b>Install the app</b><small>Add Community Connection to your home screen</small></span>${chev()}</button></div>` : '';
     // Find Opportunities, Games, My Activity and the assistant are already in the tab bar, so they aren't repeated here.
     const body = (S.dash ? group('Reports', [['#/dashboard', 'Dashboard and TV Mode', '', 'chart']]) : '')
-      + group('Volunteer', [['#/log', 'Log Outside Volunteering', '', 'plus'], ['#/resume', 'Volunteer Résumé', '', 'doc'], ['#/guests', 'My Guests', '', 'people'], ...(can('team.view') ? [['#/team', 'My team\'s volunteering', '', 'people']] : [])])
+      + group('Volunteer', [['#/log', 'Log Outside Volunteering', '', 'plus'], ['#/resume', 'Volunteer Résumé', '', 'doc'], ['#/guests', 'My Guests', '', 'people'], ['#/boards', 'Board Service', '', 'org'], ...(can('team.view') ? [['#/team', 'My team\'s volunteering', '', 'people']] : [])])
       + group('Play and Learn', [[live('rewards') || '#/points', 'Points and Rewards', '', 'star'], pv('training', 'Training', '', 'book'), pv('leaders', 'Leaderboard and Badges', '', 'trophy')])
       + group('Community', [pv('events', 'Events and Tickets', '', 'ticket'), ['#/culture', 'Culture Days Calendar', '', 'cal'], ['#/gallery', 'Photo Gallery', '', 'camera'], ['#/videos', 'Videos', 'Beyond the Bank and CNB Videos', 'play'],
         pv('inbox', 'Notifications', '', 'bell'), ...(isCommittee() ? [['#/committee', 'Culture Committee Meetings', '', 'cal'], ['#/cc/report', 'My Committee Report Card', '', 'doc']] : []), pv('cc', 'Culture Committee Hub', '', 'people'), ...(S.me.officer ? [pv('swag', 'Marketing Swag', '', 'shirt')] : [])]);
@@ -1201,8 +1204,15 @@
     const GS = window.CC_GUESTS;
     if (GS && maxG) await GS.load();
     const gOpts = { sizes: !!o.collect_shirts, ages: ((d.requirements && d.requirements.age_groups) || []).map(x => x.label) };
-    const guestRows = () => (GS ? GS.chips(vg, vg.length < maxG) : '') + vg.map((g, i) => `<div class="vgrow">${GS ? GS.nameHtml(g, i) : `<input class="input" data-vgn="${i}" value="${esc(g.name)}" placeholder="Guest ${i + 1} full name" aria-label="Guest ${i + 1} full name" maxlength="80">`}${o.collect_shirts ? `<select class="input" data-vgs="${i}" aria-label="Guest ${i + 1} shirt size" style="width:auto"><option value="">Shirt size</option>${S.meta.sizes.map(z => `<option ${g.size === z ? 'selected' : ''}>${z}</option>`).join('')}</select>` : ''}${MODS().map(m => (m.guestFields ? m.guestFields(d, g, i) : '')).join('')}<button type="button" class="btn sm ghost" data-vgrm="${i}" aria-label="Remove guest ${i + 1}">${I.x || '✕'}</button></div>`).join('')
+    const guestRows = () => (GS ? GS.chips(vg, vg.length < maxG) : '') + vg.map((g, i) => `<div class="vgrow">${GS ? GS.nameHtml(g, i) : `<input class="input" data-vgn="${i}" value="${esc(g.name)}" placeholder="Guest ${i + 1} full name" aria-label="Guest ${i + 1} full name" maxlength="80">`}${o.collect_shirts ? `<select class="input" data-vgs="${i}" aria-label="Guest ${i + 1} shirt size" style="width:auto"><option value="">Shirt size</option>${guestSizeOpts(g.size)}</select>${GS ? GS.sizeAsk(g) : ''}` : ''}${MODS().map(m => (m.guestFields ? m.guestFields(d, g, i) : '')).join('')}<button type="button" class="btn sm ghost" data-vgrm="${i}" aria-label="Remove guest ${i + 1}">${I.x || '✕'}</button></div>`).join('')
       + (vg.length < maxG ? `<button type="button" class="btn sm ghost" id="vgAdd" style="align-self:flex-start">${I.plus} ${GS && GS.list && GS.list.length ? 'Add someone new' : 'Add a guest'}</button>` : `<small class="muted">Up to ${maxG} guest${maxG > 1 ? 's' : ''} for this one.</small>`);
+    // Guests can be kids: youth sizes first, then adult sizes (youth sizes are never offered to employees).
+    const gsz = S.meta.guestSizes || S.meta.sizes;
+    const guestSizeOpts = cur => `<optgroup label="Youth">${gsz.filter(z => /^Youth/.test(z)).map(z => `<option ${cur === z ? 'selected' : ''}>${z}</option>`).join('')}</optgroup><optgroup label="Adult">${gsz.filter(z => !/^Youth/.test(z)).map(z => `<option ${cur === z ? 'selected' : ''}>${z}</option>`).join('')}</optgroup>`;
+    // Your shirt size: the one you picked last time is filled in, with "Same size?" so you can confirm or change it.
+    const mySize = S.me.shirt_size && S.meta.sizes.includes(S.me.shirt_size) ? S.me.shirt_size : '';
+    const sizeField = () => `<div class="field"><label for="sz">Your shirt size</label>${mySize ? `<div class="szq" id="szq"><span>Same size as last time: <b>${esc(mySize)}</b>?</span><button type="button" class="btn sm red" id="szYes" aria-pressed="true">Yes, ${esc(mySize)}</button><button type="button" class="btn sm ghost" id="szChg">No, change it</button></div>` : ''}
+        <select class="input" id="sz" name="shirt_size" required ${mySize ? 'hidden' : ''}><option value="">Pick a size</option>${S.meta.sizes.map(z => `<option ${mySize === z ? 'selected' : ''}>${z}</option>`).join('')}</select>${mySize ? '' : '<small class="muted">We\'ll remember it for next time.</small>'}</div>`;
     const guestNote = g => g && g.length ? `<br><small class="sub">With ${g.map(x => esc(x.name)).join(', ')}</small>` : '';
     main.innerHTML = `<a class="back" href="#/volunteer">${I.left}All opportunities</a>
       <div class="detail"><div class="panel">
@@ -1220,7 +1230,7 @@
             : s.my_wait ? `<span class="pill warn">#${s.my_place} on waitlist</span> <button type="button" class="btn sm ghost" data-leave="${s.my_wait}">Leave</button>`
             : s.filled >= s.capacity ? `Full · join waitlist${s.waiting ? ` (${s.waiting} waiting)` : ''}` : `${s.capacity - s.filled} of ${s.capacity} open`}</span></label>`).join('')}
         ${shifts.some(s => !s.my_signup && !s.my_wait && s.filled >= s.capacity) ? '<small class="muted">Full shifts have a waitlist. If a spot opens, the next person in line moves up automatically and sees it in My activity.</small>' : ''}
-        ${o.collect_shirts && open.length ? `<div class="field"><label for="sz">Shirt size</label><select class="input" id="sz" name="shirt_size" required><option value="">Pick a size</option>${S.meta.sizes.map(z => `<option ${S.me.shirt_size === z ? 'selected' : ''}>${z}</option>`).join('')}</select></div>` : ''}
+        ${o.collect_shirts && open.length ? sizeField() : ''}
         ${maxG && open.length ? `<div class="field"><span class="flabel">Bringing anyone? <span class="muted" style="font-weight:500">(family or friends, not employees)</span></span><div class="vglist" id="vgl">${guestRows()}</div>
           <small class="muted">Guests join you on every shift you pick and take a spot each.${o.collect_shirts ? ' Each guest needs a shirt size.' : ''} Guests don't earn points. Anyone under 18 needs a parent or guardian with them.</small></div>` : ''}
         <p class="err" id="se" hidden></p>
@@ -1236,16 +1246,18 @@
         MODS().forEach(m => m.signupBody && Object.assign(body, m.signupBody(f, d)));
         const r = await api('POST', `/opps/${id}/signup`, body);
         S.vg = null;
+        if (body.shirt_size && body.shirt_size !== S.me.shirt_size) S.me.shirt_size = body.shirt_size;
         const w = (r.waitlisted || []).length, a = (r.added || []).length;
         if (GS && vg.length) await GS.load(true);
         toast(a && w ? `Signed up for ${a} shift${a > 1 ? 's' : ''} and waitlisted for ${w}.` : w ? "You're on the waitlist. We'll move you up if a spot opens." : "You're signed up. Thank you!"); vOpp(id);
       } catch (err) { if (GS && GS.showConflict(err, () => vg, () => { $('#vgl').innerHTML = guestRows(); })) $('#vgl').scrollIntoView({ block: 'center' }); showErr($('#se'), err); }
     });
+    if ($('#szChg')) $('#szChg').addEventListener('click', () => { $('#szq').hidden = true; const z = $('#sz'); z.hidden = false; z.focus(); });
     const vgl = $('#vgl');
     if (vgl) {
       vgl.addEventListener('input', e => { const t = e.target; if (t.dataset.vgn) vg[t.dataset.vgn].name = t.value; });
       vgl.addEventListener('change', e => {
-        const t = e.target; if (t.dataset.vgs) vg[t.dataset.vgs].size = t.value;
+        const t = e.target; if (t.dataset.vgs) { const g = vg[t.dataset.vgs]; g.size = t.value; if (g._lastSize) vgl.innerHTML = guestRows(); }
         // Extra guest fields from feature modules: data-vgx="key|index" (checkboxes save true/false).
         if (t.dataset.vgx) { const [k, i] = t.dataset.vgx.split('|'); vg[i][k] = t.type === 'checkbox' ? t.checked : t.value; if (t.dataset.vgredraw) vgl.innerHTML = guestRows(); }
       });
@@ -1387,13 +1399,13 @@
   async function vLogBoard(seatId) {
     const { seats } = await get('/my-boards');
     if (!seats.length) {
-      main.innerHTML = `<a class="back" href="#/log">${I.left}Log hours</a><div class="panel" style="max-width:640px"><h1>Board Service</h1>
-        <p style="margin:0">You're not listed on a board yet. Add your board seat on your profile; once a coordinator approves it, you can log board hours here.</p>
-        <a class="btn red" href="#/profile">Add a board seat</a></div>`;
+      main.innerHTML = `<a class="back" href="#/boards">${I.left}Board Service</a><div class="panel" style="max-width:640px"><h1>Board Service</h1>
+        <p style="margin:0">You're not listed on a board yet. Add your board seat on Board Service; once a coordinator approves it, you can log board hours here.</p>
+        <a class="btn red" href="#/boards">Add a board seat</a></div>`;
       return;
     }
     const pick = Number(seatId) || (seats.length === 1 ? seats[0].id : null);
-    main.innerHTML = `<a class="back" href="#/activity">${I.left}My activity</a>
+    main.innerHTML = `<a class="back" href="#/boards">${I.left}Board Service</a>
       <div class="xseg" role="tablist"><a role="tab" aria-selected="false" href="#/log">Volunteering</a><a role="tab" aria-selected="true" href="#/log/board">Board service</a></div>
       <form class="panel" id="bhf" style="max-width:640px"><h1>Log Board Hours</h1>
       <p class="muted" style="margin:0">Board meetings, committee work and other service for a board you're on. No photo needed. A coordinator confirms it before it counts.</p>
@@ -1406,10 +1418,10 @@
         <div class="field span"><label for="bht">What it was for (optional)</label><input class="input" id="bht" name="details" maxlength="300" placeholder="Monthly board meeting"></div>
       </div>
       <p class="err" id="bhe" hidden></p>
-      <div class="btnrow"><button class="btn red" type="submit">Log board hours</button><a class="btn ghost" href="#/activity">Cancel</a></div></form>`;
+      <div class="btnrow"><button class="btn red" type="submit">Log board hours</button><a class="btn ghost" href="#/boards">Cancel</a></div></form>`;
     $('#bhf').addEventListener('submit', async e => {
       e.preventDefault();
-      try { await api('POST', '/board-hours', formData(e.target)); toast('Board hours logged. A coordinator will confirm them.'); go('#/activity'); } catch (err) { showErr($('#bhe'), err); }
+      try { await api('POST', '/board-hours', formData(e.target)); toast('Board hours logged. A coordinator will confirm them.'); go('#/boards'); } catch (err) { showErr($('#bhe'), err); }
     });
   }
 
@@ -1435,8 +1447,8 @@
         <div class="field"><label for="ps">Shirt size</label><select class="input" id="ps" name="shirt_size"><option value="">Not set</option>${S.meta.sizes.map(z => `<option ${p.shirt_size === z ? 'selected' : ''}>${z}</option>`).join('')}</select></div>
         <p class="err" id="pre" hidden></p>
         <button class="btn red" type="submit">Save</button></form></div>
-      <div class="panel" id="seats"></div>`;
-    boardSeats(); pushRow();
+      <a class="mrow" href="#/boards">${ic('org')}<span class="grow"><b>Board Service</b><small>Nonprofit boards and committees you serve on, and your board hours</small></span>${I.right}</a>`;
+    pushRow();
     $('#so').addEventListener('click', signOut);
     if ($('#fixInfo')) $('#fixInfo').addEventListener('click', () => checkinModal(true));
     if ($('#rmPe')) $('#rmPe').addEventListener('click', async () => { try { await api('PATCH', '/me', { personal_email: '' }); S.me = null; toast('Removed.'); route(); } catch (err) { toast(err.message); } });
@@ -1476,7 +1488,7 @@
     box.innerHTML = `<div class="btnrow" style="justify-content:space-between"><h2>Board and Committee Seats</h2>${edit ? '' : '<button class="btn sm ghost" id="bsa" type="button">Add a seat</button>'}</div>
       <p class="muted" style="margin:0">Nonprofit boards, committees and advisory roles you serve on. A coordinator reviews each one; approved seats show on your volunteer résumé and in CRA reports.</p>
       ${edit === 'new' ? form({}) : ''}
-      ${rows.some(x => x.status === 'approved' && x.is_current) ? `<div class="note ok"><span class="pill ok">Board member</span> Log your board meetings any time from Home or with <b>Log hours</b> below. No photo needed.</div>` : ''}
+      ${rows.some(x => x.status === 'approved' && x.is_current) ? `<div class="note ok"><span class="pill ok">Board member</span> Log your board meetings any time with <b>Log hours</b> below. No photo needed.</div>` : ''}
       ${rows.length ? `<div class="list">${rows.map(x => edit === x.id ? form(x) : `<div class="row"><div class="grow"><h3>${esc(x.title)}, ${esc(x.org_name)}</h3><small class="muted">${when(x)}</small><br>${ST[x.status]}${x.cra_lmi && x.cra_finance ? ' <span class="pill">CRA</span>' : ''}${x.decision_note ? `<br><small class="muted">${esc(x.decision_note)}</small>` : ''}</div>
         ${edit ? '' : `${x.status === 'approved' && x.is_current ? `<a class="btn sm red" href="#/log/board/${x.id}">Log hours</a>` : ''}<button class="btn sm ghost" data-ed="${x.id}" type="button">Edit</button><button class="iconbtn" data-del="${x.id}" type="button" title="Remove">${I.x}</button>`}</div>`).join('')}</div>` : (edit ? '' : '<p class="muted">None added yet. On a nonprofit board? Add it here; once a coordinator approves it, you can log board hours in a couple of taps.</p>')}`;
     const f = $('#bsf');
@@ -1625,7 +1637,7 @@
   // (so the help desk still sees "Reset a password" where an Administrator sees "People").
   const TOOL_GROUPS = ['Events and Volunteering', 'People', 'Rewards and Recognition', 'Photos and Games', 'Messages', 'Culture Committee', 'Reports', 'Other Tools', 'Settings and Security'];
   const TOOL_GROUP_OF = {
-    '#/admin/tickets': 0, '#/admin/nonprofits': 0, '#/admin/attendance': 0, '#/admin/giveaways': 0,
+    '#/admin/tickets': 0, '#/admin/boards': 0, '#/admin/nonprofits': 0, '#/admin/attendance': 0, '#/admin/giveaways': 0,
     '#/admin/training': 2, '#/admin/store': 2, '#/admin/raffle': 2, '#/leaders': 2,
     '#/calendar': 0, '#/admin/guests': 1, '#/admin/signins': 1, '#/admin/resumes': 6, '#/admin/engagement': 6
   };
@@ -1637,8 +1649,8 @@
       ['opps.create', '#/admin/opp/new', 'plus', can('opps.createVolunteer') ? 'New Opportunity or Event' : 'New Event', 0],
       ['rosters.view', '#/admin/opps', 'list', 'Opportunities and Sign-Ups', 0, 'Rosters, attendance and the kiosk'],
       ['kiosk.run', '#/admin/opps', 'ipad', 'Opportunities and Sign-Ups', 0, 'Open the kiosk from any event'],
-      ['hours.approve', '#/admin/approvals', 'check', 'Approvals', 1, 'Hours, profile changes, board seats, terms'],
-      ['people.edit', '#/admin/approvals', 'check', 'Approvals', 1, 'Profile changes, board seats, terms'],
+      ['hours.approve', '#/admin/approvals', 'check', 'Approvals', 1, 'Volunteer hours, profile changes, terms'],
+      ['people.edit', '#/admin/approvals', 'check', 'Approvals', 1, 'Profile changes, terms'],
       ['people.view', '#/admin/people', 'user', 'People', 1, 'Reset a password or View as from a person'],
       ['accounts.reset', '#/admin/people', 'key', 'Reset a Password', 1],
       ['settings.edit', '#/admin/org', 'org', 'Departments and Managers', 1],
@@ -1672,7 +1684,7 @@
       return `<section class="xsec"><div class="xgrp">${g}</div><div class="xlist">${rows.map(row).join('')}</div></section>`;
     }).join('')}</div>`;
   }
-  const NEED = [['hours', 'Hours to Approve'], ['profiles', 'Profile Changes'], ['seats', 'Board Seats'], ['terms', 'Declined Terms'], ['photos', 'Photos to Approve', '#/admin/photos'], ['videos', 'Videos to Approve', '#/admin/videos'], ['content', 'Content to Review', '#/admin/content']];
+  const NEED = [['hours', 'Hours to Approve'], ['profiles', 'Profile Changes'], ['board', 'Board Seats and Hours', '#/admin/boards'], ['terms', 'Declined Terms'], ['photos', 'Photos to Approve', '#/admin/photos'], ['videos', 'Videos to Approve', '#/admin/videos'], ['content', 'Content to Review', '#/admin/content']];
   const waitingTotal = () => (S.sum ? NEED.reduce((a, [k]) => a + (S.sum[k] || 0), 0) : 0);
   const needTiles = sum => { const n = NEED.filter(([k]) => sum[k]);/* only what is actually waiting */ return n.length ? `<div class="xneed">${n.map(([k, l, href]) => `<a href="${href || '#/admin/approvals'}" class="${sum[k] ? '' : 'zero'}"><b>${sum[k]}</b><small>${l}</small></a>`).join('')}</div>` : ''; };
   // Home section for people with a role: what's waiting, then their first few tools.
@@ -1843,16 +1855,7 @@
         ${h.photos && h.photos.length ? `<div class="hpgrid">${h.photos.map((pid, i) => `<a class="hp" href="/api/hours/${h.id}/photos/${pid}" target="_blank" rel="noopener"><img src="/api/hours/${h.id}/photos/${pid}?size=t" alt="Proof photo ${i + 1}" loading="lazy"></a>`).join('')}</div>`
           : h.no_photo_reason ? `<div class="note"><span class="pill warn">No photo</span> <b>Why:</b> ${esc(h.no_photo_reason)}</div>` : '<p class="muted" style="margin:0"><span class="pill warn">No photo</span> Logged before photos were required.</p>'}
         <div class="btnrow"><button class="btn sm red" data-ok>Approve</button><input class="input" style="flex:1;min-width:160px" placeholder="Reason (needed to decline)" maxlength="300" data-note><button class="btn sm ghost" data-no>Decline</button></div></div>`).join('') : '<div class="panel empty">All caught up. Nothing waiting.</div>'}` : ''}
-      ${can('hours.approve') && board.length ? `<h2>Board Hours</h2><p class="muted" style="margin:0">Board members logging service for an approved board seat. No photo needed.</p>
-      ${board.map(h => `<div class="panel" data-bh="${h.id}"><div class="btnrow" style="justify-content:space-between"><b>${esc(h.first_name + ' ' + h.last_name)}</b><small class="muted">${esc(h.branch || '')} · ${esc(h.market)}</small></div>
-        <div>${fmtDate(h.date, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })} · <b>${hrs(h.minutes)} hours</b> · ${esc(h.title)}, ${esc(h.org_name)}</div>
-        <p class="muted" style="margin:0">${esc(h.details || '')}</p>
-        <div class="btnrow"><button class="btn sm red" data-ok>Approve</button><input class="input" style="flex:1;min-width:160px" placeholder="Reason (needed to decline)" maxlength="300" data-note><button class="btn sm ghost" data-no>Decline</button></div></div>`).join('')}` : ''}
-      ${can('hours.approve') ? `<h2>Board Seats</h2><p class="muted" style="margin:0">Nonprofit boards and committees employees serve on. Approved seats go on the CRA board seat export.</p>
-      ${bs.rows.length ? bs.rows.map(x => `<div class="panel" data-bs="${x.id}"><div class="btnrow" style="justify-content:space-between"><b>${esc(x.first_name + ' ' + x.last_name)}</b><small class="muted">${esc(x.branch || '')} · ${esc(x.market)}</small></div>
-        <div><b>${esc(x.title)}</b>, ${esc(x.org_name)} · ${fmtDate(x.start_date, { month: 'short', year: 'numeric' })} – ${x.is_current ? 'present' : fmtDate(x.end_date, { month: 'short', year: 'numeric' })}</div>
-        <p class="muted" style="margin:0">${esc(x.description || '')}</p>${craPills(x) ? `<div>${craPills(x)}</div>` : ''}
-        <div class="btnrow"><button class="btn sm red" data-ok>Approve</button><input class="input" style="flex:1;min-width:160px" placeholder="Reason (needed to decline)" maxlength="300" data-note><button class="btn sm ghost" data-no>Decline</button></div></div>`).join('') : '<div class="panel empty">No board seats waiting.</div>'}` : ''}`;
+      ${can('hours.approve') && (board.length || bs.rows.length) ? `<a class="mrow" href="#/admin/boards">${ic('org')}<span class="grow"><b>Board Service</b><small>${board.length + bs.rows.length} board seat${board.length + bs.rows.length === 1 ? '' : 's'} and board hour entr${board.length + bs.rows.length === 1 ? 'y' : 'ies'} waiting. Board items are reviewed together on Board Service.</small></span>${I.right}</a>` : ''}`;
     main.querySelectorAll('[data-td]').forEach(p => p.querySelector('[data-ok]').addEventListener('click', async () => {
       try { await api('POST', `/admin/terms/declined/${p.dataset.td}/followed-up`, { note: p.querySelector('[data-note]').value }); toast('Marked. They still need to sign in and agree.'); vApprovals(); } catch (err) { toast(err.message); }
     }));
@@ -1962,7 +1965,7 @@
         ${can('people.edit') ? `<label class="toggle"><input type="checkbox" name="is_manager" ${p.is_manager || p.direct_reports ? 'checked' : ''} ${p.direct_reports ? 'disabled' : ''}><span class="sw"></span><small>Manager: employees can pick ${esc(p.first_name)} as their manager${p.direct_reports ? ` (automatic: ${p.direct_reports} ${p.direct_reports === 1 ? 'person reports' : 'people report'} to ${esc(p.first_name)})` : ''}</small></label>` : ''}
         ${isAdmin ? `<label class="toggle"><input type="checkbox" name="executive" ${p.executive || p.exec_by_title ? 'checked' : ''} ${p.exec_by_title ? 'disabled' : ''}><span class="sw"></span><small>Executive: sees hours for every market on Home${p.exec_by_title ? ` (automatic from officer title ${esc(p.officer_title)})` : ''}</small></label>` : ''}
         <label class="toggle"><input type="checkbox" name="active" ${p.active ? 'checked' : ''}><span class="sw"></span><small>Active employee (turning off signs them out)</small></label>
-        ${isAdmin ? `<fieldset style="border:0;padding:0;margin:0"><legend class="flabel">Roles</legend>${Object.entries(ROLE).map(([k, l]) => `<label class="toggle"><input type="checkbox" name="role" value="${k}" ${p.roles.includes(k) ? 'checked' : ''}><span class="sw"></span><small>${l}</small></label>`).join('')}<small class="muted">Market admins manage only the market on this person's profile.</small></fieldset>` : ''}
+        ${isAdmin ? `<fieldset style="border:0;padding:0;margin:0"><legend class="flabel">Roles</legend>${Object.entries(ROLE).map(([k, l]) => `<label class="toggle"><input type="checkbox" name="role" value="${k}" ${p.roles.includes(k) ? 'checked' : ''}><span class="sw"></span><small><b>${l}</b> · ${ROLE_ABOUT[k]}</small></label>`).join('')}<small class="muted">Market admins manage only the market on this person's profile.</small></fieldset>` : ''}
         ${isAdmin && (p.phone || p.personal_email || p.work_email) ? `<div id="ctc"><small class="muted">Work email: ${esc(p.work_email || '—')} · Mobile: ${esc(p.phone || '—')}${p.personal_email ? ` · Personal email: ${esc(p.personal_email)}` : ''}</small> <button class="btn ghost sm" type="button" id="ctcShow">Show (logged)</button></div>` : ''}
         <p class="err" id="ee" hidden></p><button class="btn red" type="submit">Save</button></form>
       <div style="display:flex;flex-direction:column;gap:16px">
@@ -1977,7 +1980,7 @@
           <div class="field span"><label>Organization</label><input class="input" name="org_name" maxlength="120" required></div></div>
           <p class="err" id="ahe" hidden></p><button class="btn ghost" type="submit">Add approved hours</button></form>` : ''}
         ${can('hours.approve') ? `<div class="panel" id="pseats"><h2>Board Seats</h2>
-          <p class="muted" style="margin:0">Mark someone as a board member by adding their seat here (approved right away). They can then log board hours, tied to that board, from Home.</p>
+          <p class="muted" style="margin:0">Mark someone as a board member by adding their seat here (approved right away). They can then log board hours, tied to that board, from Board Service. <a href="#/admin/boards">All board members</a></p>
           ${seats.length ? `<div class="list">${seats.map(x => `<div class="row"><div class="grow"><b>${esc(x.title)}, ${esc(x.org_name)}</b><br><small class="muted">${fmtDate(x.start_date, { month: 'short', year: 'numeric' })} – ${x.is_current ? 'present' : fmtDate(x.end_date, { month: 'short', year: 'numeric' })}</small> ${STATUS[x.status] || ''}${x.status === 'approved' && x.is_current ? ' <span class="pill ok">Board member</span>' : ''}</div>${x.is_current ? `<button class="btn ghost sm" type="button" data-endseat="${x.id}">Ended</button>` : ''}</div>`).join('')}</div>` : ''}
           <form id="psf" class="formgrid"><div class="field"><label for="pso">Organization</label><input class="input" id="pso" name="org_name" maxlength="120" required></div>
             <div class="field"><label for="pst">Title</label><input class="input" id="pst" name="title" maxlength="80" placeholder="Board member, treasurer…" required></div>
@@ -3446,7 +3449,7 @@
   // Live features that grew out of the preview (tickets, raffles, rewards store...) are in public/mods/*.js, served as /mods.js.
   // They register routes, links and tools on window.CC_MODS and use these shared helpers.
   window.CC = { S, I, $, main, esc, can, roles, hasAdmin, api, get, go, toast, ask, trapFocus, formData, showErr, download, band, ic, chev, stub,
-    fmtDate, fmtT, n1, n2, money, compact, d8, tbl, route };
+    fmtDate, fmtT, n1, n2, money, compact, d8, tbl, route, boardSeats, hrs };
   // ---------- start ----------
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
   route();

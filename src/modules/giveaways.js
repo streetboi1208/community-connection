@@ -2,15 +2,17 @@
 // Giveaway boards (Eddie, Dec 13 2026): e.g. the 50-hour club shirt giveaway. Employees with 50+ approved volunteer
 // hours in the year qualify automatically. Admins set shirt stock by size, drop each person into a size bucket, and
 // mark shirts handed out. The board keeps a live count of what's left per size and refuses to over-assign a size.
-// Who: Administrators and Marketing (swag back office). Employees only see the names at #/club (no sizes).
+// Who: Administrators and the Culture Committee, who hand out the shirts (Eddie, Dec 15 2026: not Marketing).
+// Employees only see the names at #/club (no sizes).
 const express = require('express');
 const { q, one, many, tx, audit } = require('../db');
 const { Bad, str, int, today, toCsv } = require('../util');
 
 const name = 'giveaways';
 // Shirts come in women's and men's cuts (Eddie, Dec 13 2026).
-const BASE = ['XS', 'S', 'M', 'L', 'XL', '2XL', '3XL'];
-const SIZES = [...BASE.map(z => "Women's " + z), ...BASE.map(z => "Men's " + z)];
+const BASE = ['XS', 'S', 'M', 'L', 'XL', '2XL', '3XL'];  // sizes that existed before 4XL
+const CUT = require('../sizes').ADULT;               // XS to 4XL (4XL added Dec 15 2026)
+const SIZES = [...CUT.map(z => "Women's " + z), ...CUT.map(z => "Men's " + z)];
 // Eddie's shirt count on hand, Dec 13 2026. New boards start with it; edit under "Set stock".
 const START_STOCK = { "Women's XS": 5, "Women's S": 2, "Women's M": 2, "Women's L": 3, "Women's XL": 3, "Women's 2XL": 1,
   "Men's S": 3, "Men's M": 2, "Men's L": 7, "Men's XL": 3, "Men's 2XL": 2 };
@@ -50,9 +52,15 @@ async function migrate(pool) {
     await pool.query(`DELETE FROM giveaway_stock s WHERE s.giveaway_id=$1 AND s.size = ANY($2::text[])
       AND NOT EXISTS (SELECT 1 FROM giveaway_people p WHERE p.giveaway_id=s.giveaway_id AND p.size=s.size)`, [g.id, BASE]);
   }
+  // 4XL (Dec 15 2026): add the new sizes to boards that don't have them (0 on hand) and keep sizes in order.
+  for (const [i, z] of SIZES.entries()) {
+    await pool.query(`INSERT INTO giveaway_stock (giveaway_id, size, qty, sort) SELECT g.id, $1, 0, $2 FROM giveaways g
+      WHERE EXISTS (SELECT 1 FROM giveaway_stock s WHERE s.giveaway_id=g.id AND s.size LIKE 'Men''s %') ON CONFLICT DO NOTHING`, [z, 100 + i]);
+    await pool.query(`UPDATE giveaway_stock SET sort=$2 WHERE size=$1 AND sort <> $2`, [z, 100 + i]);
+  }
 }
 
-const allowed = user => !!user && ((user.roles || []).includes('admin') || (user.roles || []).includes('mkt'));
+const allowed = user => !!user && ((user.roles || []).includes('admin') || (user.roles || []).includes('ccm'));
 async function perms(user) { return allowed(user) ? ['giveaways.manage'] : []; }
 const r = express.Router();
 
@@ -75,7 +83,7 @@ r.get('/club', async (req, res) => {
 
 const gate = (req, res, next) => {
   if (!req.user) return res.status(401).json({ error: 'Please sign in.' });
-  if (!allowed(req.user)) return res.status(403).json({ error: 'Administrators and Marketing run giveaways.' });
+  if (!allowed(req.user)) return res.status(403).json({ error: 'Administrators and the Culture Committee run giveaways.' });
   next();
 };
 r.use('/giveaways', gate);

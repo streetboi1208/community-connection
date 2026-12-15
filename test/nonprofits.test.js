@@ -77,7 +77,7 @@ test('logo upload: images only, shown to signed-in employees', async () => {
 });
 
 test('the opportunity form links to the directory record and impact adds up', async () => {
-  const pick = (await C.mo.get('/api/nonprofits/pick')).data.nonprofits.find(n => n.id === npId);
+  const pick = (await C.max.get('/api/nonprofits/pick')).data.nonprofits.find(n => n.id === npId);
   assert.equal(pick.address, '1601 Westcliff Dr, Midland, TX 79703');
   const s = await C.ada.post('/api/admin/opps', { otype: 'community', market_id: pb, title: 'Mobile pantry', nonprofit: 'West Texas Food Bank', location: 'West Texas Food Bank',
     address: pick.address, cra_lmi: true, cra_finance: true, shifts: [{ date: '2026-01-15', start: '09:00', end: '11:00', capacity: 10 }] });

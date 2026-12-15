@@ -20,6 +20,7 @@ test.before(async () => {
   const db = { one };
   ids.ada = await addPerson(db, 'G-0', 'ada.admin', { roles: ['admin'] });
   ids.mia = await addPerson(db, 'G-1', 'mia.mkt', { roles: ['mkt'] });
+  ids.cal = await addPerson(db, 'G-7', 'cal.ccm', { roles: ['ccm'] });
   ids.eve = await addPerson(db, 'G-2', 'eve.emp', {});
   for (const [no, u, hrs, size] of [['G-3', 'al.v', 60, 'M'], ['G-4', 'bo.v', 50, 'M'], ['G-5', 'cy.v', 51, null], ['G-6', 'di.v', 49.75, 'L']]) {
     ids[u] = await addPerson(db, no, u, {});
@@ -29,17 +30,18 @@ test.before(async () => {
   await q(`INSERT INTO hours (employee_id, source, date, minutes, status) VALUES ($1,'admin',$2,600,'pending')`, [ids['di.v'], `${Y}-07-01`]);
   server = createApp().listen(0); await new Promise(r => server.once('listening', r));
   base = `http://127.0.0.1:${server.address().port}`;
-  for (const u of ['ada.admin', 'mia.mkt', 'eve.emp']) C[u.split('.')[0]] = await new Client().login(u);
+  for (const u of ['ada.admin', 'mia.mkt', 'eve.emp', 'cal.ccm']) C[u.split('.')[0]] = await new Client().login(u);
 });
 test.after(async () => { server.close(); await pool.end(); });
 
-test('admins and Marketing run it; 50+ approved hours qualify', async () => {
+test('admins and the Culture Committee run it (not Marketing); 50+ approved hours qualify', async () => {
   assert.equal((await C.eve.get('/api/giveaways')).status, 403);
-  const r = await C.mia.post('/api/giveaways', { title: '2026 50-Hour Club shirts', year: Y, min_hours: 50 });
+  assert.equal((await C.mia.get('/api/giveaways')).status, 403, 'Marketing does not hand out shirts');
+  const r = await C.cal.post('/api/giveaways', { title: '2026 50-Hour Club shirts', year: Y, min_hours: 50 });
   assert.equal(r.status, 200); ids.g = r.data.id;
   const d = (await C.ada.get('/api/giveaways/' + ids.g)).data;
   assert.deepEqual(d.people.map(p => p.id).sort(), [ids['al.v'], ids['bo.v'], ids['cy.v']].sort(), '49.75 h and pending hours do not count');
-  assert.equal(d.sizes.length, 14, "women's and men's cuts"); assert.equal(d.totals.stock, 33, "starts with Eddie's Dec 13 count");
+  assert.equal(d.sizes.length, 16, "women's and men's cuts, XS to 4XL"); assert.ok(d.sizes.some(s => s.size === "Men's 4XL")); assert.equal(d.totals.stock, 33, "starts with Eddie's Dec 13 count");
   assert.equal(d.sizes.find(s => s.size === "Women's XS").qty, 5); assert.equal(d.sizes.find(s => s.size === "Men's L").qty, 7);
 });
 

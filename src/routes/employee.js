@@ -15,7 +15,7 @@ const Terms = require('../terms');
 const Push = require('../push');
 const Managers = require('../managers');
 const r = express.Router();
-const SIZES = ['XS', 'S', 'M', 'L', 'XL', '2XL', '3XL'];
+const { ADULT: SIZES, GUEST: GUEST_SIZES } = require('../sizes');
 
 // ---------- session ----------
 r.post('/login', A.login);
@@ -382,7 +382,7 @@ r.get('/meta', async (req, res) => {
     many('SELECT id, name FROM departments ORDER BY name'),
     many('SELECT id, name, market_id FROM nonprofits ORDER BY name')
   ]);
-  res.json({ markets, branches, departments, nonprofits, sizes: SIZES, impactRate: Number(await setting('impact_rate', 34.99)), today: today() });
+  res.json({ markets, branches, departments, nonprofits, sizes: SIZES, guestSizes: GUEST_SIZES, impactRate: Number(await setting('impact_rate', 34.99)), today: today() });
 });
 
 // ---------- home ----------
@@ -504,7 +504,7 @@ r.post('/opps/:id/signup', async (req, res) => {
   const guests = rawGuests.map((g, i) => {
     const name = String(g?.name ?? '').trim().replace(/\s+/g, ' ').slice(0, 80);
     if (!/\S+ \S+/.test(name)) throw new Bad(`Add guest ${i + 1}'s first and last name.`);
-    const gs = o.collect_shirts && g?.size ? oneOf(g.size, 'Shirt size', SIZES) : null;
+    const gs = o.collect_shirts && g?.size ? oneOf(g.size, 'Shirt size', GUEST_SIZES) : null;
     if (o.collect_shirts && !gs) throw new Bad(`Pick a shirt size for ${name}.`);
     return gs ? { name, size: gs } : { name };
   });
@@ -534,7 +534,8 @@ r.post('/opps/:id/signup', async (req, res) => {
     }
     return out;
   });
-  if (size) await q('UPDATE employees SET shirt_size=COALESCE(shirt_size,$2) WHERE id=$1', [req.user.id, size]);
+  // The size they just picked becomes their saved size, so next time the form asks "Same size?" (Eddie, Dec 15 2026).
+  if (size) await q('UPDATE employees SET shirt_size=$2 WHERE id=$1', [req.user.id, size]);
   await audit(req.user.id, 'signup.add', `opp:${oppId}`, { shifts: added, waitlisted: waited, guests: guests.length });
   for (const m of mods) if (m.afterSignup) await m.afterSignup({ oppId, body: req.body || {}, guests, user: req.user, added, waited });
   res.json({ ok: true, added, waitlisted: waited });

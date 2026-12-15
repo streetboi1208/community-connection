@@ -1,5 +1,6 @@
 /* Find Me: "Photos of You" by face matching, plus face groups for admins. Server: src/modules/findme.js.
-   #/findme          employee: terms and consent, selfie, Photos of You, turn off and delete
+   #/findme          employee: terms and consent, selfie, Photos of You. No turn-off or delete button (Eddie, Dec 15 2026):
+                     changes are handled by hand. An employee with a concern tells HR or the team; an Administrator acts on it.
    #/admin/faces     Marketing and Administrators: find faces in albums, name the groups
    #/admin/findme    Administrators: switches, consent basis, strictness, consent records, delete everything, log
    Face detection and the 128-number face templates are made here in the browser with face-api.js (served from our own
@@ -196,6 +197,7 @@
       <div class="fm-step"><h2>Your Find Me Settings</h2>
         <p style="margin:0 0 6px">${d.consent.basis === 'in_app' ? `You agreed on ${esc(fmtDate(d.consent.at))}.` : `On since ${esc(fmtDate(d.consent.at))}${d.consent.basisDoc ? `, under ${esc(d.consent.basisDoc)}` : ''}.`} Using Find Me keeps your face data; after 12 months without use it's deleted.</p>
         <p class="muted" style="margin:0 0 10px">${d.samples} face sample${d.samples === 1 ? '' : 's'} saved (up to ${d.maxSamples}).</p>
+        <p class="muted" style="margin:0 0 10px">Questions or concerns about Find Me? Talk to HR or the Community Connection team and we'll take care of it with you.</p>
         <div class="btnrow">${d.samples ? '<button class="btn ghost sm" id="fmNew" type="button">Take a new selfie</button>' : ''}<button class="btn ghost sm" id="fmTerms" type="button">Read the terms</button></div>
         <div id="fmTermsBox"></div></div></div>`;
     const by = id => document.getElementById(id);
