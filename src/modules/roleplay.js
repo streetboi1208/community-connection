@@ -22,6 +22,7 @@ const { Bad, str, int, bool, today, toCsv } = require('../util');
 const H = require('../assistant');
 const P = require('../points');
 const RV = require('./reviews');
+const TTS = require('../tts');
 
 const name = 'roleplay';
 const LIMITS = { say: 400, perDay: 8, maxTurns: 20, keepDays: 180 };
@@ -80,6 +81,9 @@ async function migrate(pool) {
     entries int NOT NULL DEFAULT 0,
     at timestamptz NOT NULL DEFAULT now(),
     PRIMARY KEY (scenario_id, employee_id))`);
+  // Natural voice for the customer (Dec 15 2026). Not part of the approved content, so changing it needs no new sign-off.
+  await pool.query(`ALTER TABLE roleplay_scenarios ADD COLUMN IF NOT EXISTS voice text`);
+  await TTS.migrate(pool);
   await seedSample(pool);
 }
 
@@ -152,7 +156,7 @@ P.addSource && P.addSource(async ({ ids, from, to }) => {
 
 // ---------- helpers ----------
 const inAud = (s, p) => s.aud === 'All' || s.aud === `m:${p.market_id}` || s.aud === `d:${p.department_id}`;
-const COLS = `s.id, s.title, s.dept_id, COALESCE(d.name, s.dept_label) AS dept_name, s.dept_label, s.aud, s.persona, s.general, s.dept, s.never, s.pts, s.pass, s.raffle, s.max_turns,
+const COLS = `s.id, s.title, s.dept_id, COALESCE(d.name, s.dept_label) AS dept_name, s.dept_label, s.aud, s.persona, s.general, s.dept, s.never, s.pts, s.pass, s.raffle, s.max_turns, s.voice,
   s.sample, s.status, s.dv_name, s.dv_title, s.dv_at, s.cr, s.cr_at, s.published_at, s.updated_at,
   (SELECT first_name || ' ' || last_name FROM employees WHERE id=s.cr_by) AS cr_who,
   (SELECT first_name || ' ' || last_name FROM employees WHERE id=s.dv_rec_by) AS dv_rec_who`;
@@ -351,7 +355,7 @@ async function scenarioFor(req, id) {
 }
 function shapeSession(x, s, { review: rv = false } = {}) {
   return {
-    id: x.id, scenario: { id: s.id, title: s.title, persona: { name: s.persona.name, about: s.persona.about, mood: s.persona.mood }, dept: s.dept_name, pass: s.pass, pts: Number(s.pts), raffle: s.raffle, sample: s.sample, dv: !!s.dv_at },
+    id: x.id, scenario: { id: s.id, title: s.title, persona: { name: s.persona.name, about: s.persona.about, mood: s.persona.mood }, dept: s.dept_name, pass: s.pass, pts: Number(s.pts), raffle: s.raffle, sample: s.sample, dv: !!s.dv_at, voice: TTS.voiceOf(s.voice) ? s.voice : TTS.DEFAULT_VOICE },
     path: x.path, pathLabel: x.path === 'dept' ? `${s.dept_name} steps` : 'Get the customer to the right team',
     screen: x.path === 'dept' ? (s.persona.screen || '') : '', practice: x.practice, status: x.status, ended: x.ended,
     turns: x.cleared ? [] : [{ who: 'cust', text: s.persona.opening }, ...x.turns], cleared: x.cleared,
@@ -421,6 +425,40 @@ r.post('/roleplay/sessions/:sid/say', signedIn, async (req, res) => {
   res.json({ reply, ended, turnsLeft: Math.max(0, s.max_turns - turns.filter(t => t.who === 'emp').length) });
 });
 
+// ---------- natural voices (src/tts.js) ----------
+// Which voices exist and whether natural voices work right now (if not, the app uses the device's own voice).
+r.get('/roleplay/voices', signedIn, async (req, res) => {
+  const why = await TTS.unavailable();
+  res.json({ natural: !why, voices: TTS.publicVoices(), default: TTS.DEFAULT_VOICE });
+});
+// Speaks one of the customer's lines from your own conversation. Only the customer's (fictional) words can be spoken,
+// so this can't be used to read out anything else. A per-person daily limit keeps a stuck Play button from running up cost.
+const spoken = new Map();
+const SPEAK_PER_DAY = 300;
+function speakQuota(uid) {
+  const day = new Date().toISOString().slice(0, 10);
+  const k = uid + '|' + day;
+  if (spoken.size > 5000) spoken.clear();
+  const n = (spoken.get(k) || 0) + 1; spoken.set(k, n);
+  return n <= SPEAK_PER_DAY;
+}
+async function sendAudio(res, text, voice) {
+  const why = await TTS.unavailable();
+  if (why) throw new Bad(why, 409);
+  let buf;
+  try { buf = await TTS.synth(text, voice); } catch (e) { throw new Bad('The natural voice is not answering right now. Your device voice will be used instead.', 409); }
+  res.set('Content-Type', 'audio/mpeg').set('Cache-Control', 'private, max-age=3600').send(buf);
+}
+r.get('/roleplay/sessions/:sid/speak/:i', signedIn, async (req, res) => {
+  const { x, s } = await mySession(req);
+  const sh = shapeSession(x, s);
+  const t = sh.turns[int(req.params.i, 'line', { min: 0, max: 100 })];
+  if (!t || t.who !== 'cust') throw new Bad('Only the customer\'s lines can be spoken.', 404);
+  if (!speakQuota(req.user.id)) throw new Bad('That\'s a lot of listening for one day. The device voice will be used until tomorrow.', 429);
+  const voice = TTS.voiceOf(req.query.voice) ? req.query.voice : sh.scenario.voice;
+  await sendAudio(res, t.text, voice);
+});
+
 r.post('/roleplay/sessions/:sid/finish', signedIn, async (req, res) => {
   const { x, s } = await mySession(req);
   if (x.status === 'graded') return res.json(shapeSession(x, s));
@@ -482,7 +520,7 @@ r.get('/admin/roleplay', review, async (req, res) => {
     WHERE started_at >= (date_trunc('month', now() AT TIME ZONE 'America/Chicago') AT TIME ZONE 'America/Chicago')`);
   const c = await H.config();
   res.json({ scenarios: list.map(s => ({ ...adminShape(s), stats: stats.get(s.id) || null })), spend, cap: c.cap, allSpend: (await H.monthSpend()).usd,
-    unavailable: await unavailable(), canManage: canManage(req.user), isComp: isComp(req.user) });
+    unavailable: await unavailable(), canManage: canManage(req.user), isComp: isComp(req.user), voice: await TTS.status() });
 });
 r.get('/admin/roleplay/meta', review, async (req, res) => res.json({ departments: await departments(), audiences: await audiences() }));
 r.get('/admin/roleplay/results', review, async (req, res) => {
@@ -512,6 +550,25 @@ r.get('/admin/roleplay/:id', review, async (req, res) => {
   res.json({ scenario: { ...adminShape(s), reviews: { dept: await RV.history('roleplay-dept', s.id), comp: await RV.history('roleplay-comp', s.id) } } });
 });
 
+// Admins and Compliance can hear a voice before picking it for a scenario.
+const PREVIEW_LINE = "Hi, thanks for picking up. My debit card got declined at the grocery store this morning, and I'm honestly a little embarrassed. Can you help me figure out what happened?";
+r.get('/admin/roleplay-voice/preview', review, async (req, res) => {
+  if (!TTS.voiceOf(req.query.voice)) throw new Bad('Pick a voice.');
+  if (!speakQuota(req.user.id)) throw new Bad('Too many previews today.', 429);
+  await sendAudio(res, PREVIEW_LINE, req.query.voice);
+});
+// Natural voices on/off and the monthly character limit (Administrators who manage practice conversations).
+r.put('/admin/roleplay-voice/settings', manage, async (req, res) => {
+  const b = req.body || {};
+  const enabled = bool(b.enabled);
+  const cap = int(b.cap === undefined ? TTS.DEFAULTS.cap : b.cap, 'Monthly character limit', { min: 0, max: 20000000 });
+  for (const [k, v] of [['voice_enabled', enabled], ['voice_cap', cap]]) {
+    await q('INSERT INTO settings (key, value) VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value', [k, JSON.stringify(v)]);
+  }
+  await audit(req.user.id, 'roleplay.voice_settings', 'roleplay', { enabled, cap });
+  res.json(await TTS.status());
+});
+
 function readBody(b) {
   b = b || {};
   const deptId = b.dept_id === null || b.dept_id === '' || b.dept_id === undefined ? null : int(b.dept_id, 'Department', { min: 1 });
@@ -526,14 +583,15 @@ function readBody(b) {
     pts: Math.max(0, Math.min(50, Number(b.pts) || 0)),
     pass: int(b.pass === undefined ? 80 : b.pass, 'Pass score', { min: 1, max: 100 }),
     raffle: bool(b.raffle),
-    max_turns: int(b.max_turns === undefined ? 12 : b.max_turns, 'Most replies', { min: 3, max: LIMITS.maxTurns })
+    max_turns: int(b.max_turns === undefined ? 12 : b.max_turns, 'Most replies', { min: 3, max: LIMITS.maxTurns }),
+    voice: TTS.voiceOf(b.voice) ? b.voice : null
   };
 }
 r.post('/admin/roleplay', manage, async (req, res) => {
   const v = readBody(req.body);
-  const s = await one(`INSERT INTO roleplay_scenarios (title, dept_id, aud, persona, general, dept, never, pts, pass, raffle, max_turns, created_by)
-    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING id`,
-  [v.title, v.dept_id, v.aud, JSON.stringify(v.persona), JSON.stringify(v.general), JSON.stringify(v.dept), JSON.stringify(v.never), v.pts, v.pass, v.raffle, v.max_turns, req.user.id]);
+  const s = await one(`INSERT INTO roleplay_scenarios (title, dept_id, aud, persona, general, dept, never, pts, pass, raffle, max_turns, created_by, voice)
+    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING id`,
+  [v.title, v.dept_id, v.aud, JSON.stringify(v.persona), JSON.stringify(v.general), JSON.stringify(v.dept), JSON.stringify(v.never), v.pts, v.pass, v.raffle, v.max_turns, req.user.id, v.voice]);
   await audit(req.user.id, 'roleplay.create', 'roleplay', { id: s.id, title: v.title });
   res.json({ id: s.id });
 });
@@ -544,9 +602,9 @@ r.put('/admin/roleplay/:id', manage, async (req, res) => {
   const v = readBody(req.body);
   // Any change to what the customer says or what the steps are needs a fresh department validation and Compliance review.
   const changed = contentKey(before) !== contentKey(v);
-  await q(`UPDATE roleplay_scenarios SET title=$2, dept_id=$3, aud=$4, persona=$5, general=$6, dept=$7, never=$8, pts=$9, pass=$10, raffle=$11, max_turns=$12, updated_at=now()
+  await q(`UPDATE roleplay_scenarios SET title=$2, dept_id=$3, aud=$4, persona=$5, general=$6, dept=$7, never=$8, pts=$9, pass=$10, raffle=$11, max_turns=$12, voice=$13, updated_at=now()
     ${changed ? ", dv_name=NULL, dv_title=NULL, dv_at=NULL, dv_rec_by=NULL, cr=false, cr_by=NULL, cr_at=NULL, status='Draft', published_at=NULL" : ''} WHERE id=$1`,
-  [id, v.title, v.dept_id, v.aud, JSON.stringify(v.persona), JSON.stringify(v.general), JSON.stringify(v.dept), JSON.stringify(v.never), v.pts, v.pass, v.raffle, v.max_turns]);
+  [id, v.title, v.dept_id, v.aud, JSON.stringify(v.persona), JSON.stringify(v.general), JSON.stringify(v.dept), JSON.stringify(v.never), v.pts, v.pass, v.raffle, v.max_turns, v.voice]);
   await audit(req.user.id, 'roleplay.edit', 'roleplay', { id, changed, wasPublished: before.status === 'Published' });
   // The people who signed off are asked to look again.
   if (changed) { await RV.outdate('roleplay-dept', id, req.user.id); await RV.outdate('roleplay-comp', id, req.user.id); }

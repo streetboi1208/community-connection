@@ -16,9 +16,9 @@
     return d;
   }
 
-  // Slides from the mockup. Training leaders, Branch challenge, Ticketed events and Raffle join when those modules are live.
+  // Slides from the mockup. Training leaders, Branch challenge and Ticketed events join when those modules are live.
   const SLIDES = [['glance', 'At a glance'], ['week', 'This week'], ['need', 'Volunteers needed'], ['branch', 'Hours by branch'], ['dept', 'Hours by department'],
-    ['top', 'Top volunteers'], ['committee', 'Culture Committee'], ['photos', 'Photo Gallery']];
+    ['top', 'Top volunteers'], ['committee', 'Culture Committee'], ['club', '50-Hour Club'], ['raffle', 'Raffle'], ['photos', 'Photo Gallery']];
   const params = new URLSearchParams(location.search);
   const TVS = { i: 0, paused: false, sec: Number(localStorage.getItem('cc_tv_sec')) || 15, m: params.get('market') || localStorage.getItem('cc_tv_market') || '', timer: null, d: null, armExit: false };
 
@@ -65,7 +65,8 @@
   setInterval(() => { const c = document.getElementById('tvClock'); if (c) c.innerHTML = clock(); }, 20000);
 
   // ---------------- slides ----------------
-  const list = () => SLIDES.filter(x => x[0] !== 'committee' || (TVS.d && TVS.d.committeeOn));
+  // The 50-Hour Club and Raffle slides only show when there's something to show.
+  const list = () => SLIDES.filter(x => (x[0] !== 'committee' || (TVS.d && TVS.d.committeeOn)) && (x[0] !== 'club' || (TVS.d && TVS.d.club && (TVS.d.club.names.length || (TVS.d.club.returning || []).length))) && (x[0] !== 'raffle' || (TVS.d && TVS.d.raffle)));
   const cal = (top, num) => `<div class="tvcal">${top ? `<small>${esc(top)}</small>` : ''}<b>${num}</b></div>`;
   function bars(rows, unit) {
     const max = Math.max(1, ...rows.map(r => r[1]));
@@ -88,6 +89,20 @@
       const c = d.committee;
       if (!c || !c.rows.length) return `<div class="tvempty">No Culture Committee members in ${esc(mk)}.</div>`;
       return `<table class="tvtbl"><thead><tr><th>Member</th>${c.months.map(x => `<th class="n">${x[1]} hrs</th>`).join('')}<th class="n">Events</th><th class="n">Showed up</th></tr></thead><tbody>${c.rows.slice(0, 7).map(x => `<tr><td>${esc(x.name)}</td>${x.h.map(v => `<td class="n">${n1(v)}</td>`).join('')}<td class="n">${x.events}</td><td class="n">${x.pct == null ? '—' : `<span class="tvpct ${x.pct < 75 ? 'low' : ''}">${x.pct}%</span>`}</td></tr>`).join('')}</tbody></table><div class="tvfoot">Last 3 months · ${esc(c.months[2][1])} is month to date</div>`;
+    }
+    if (id === 'club') {
+      // New members this year; returning members are named underneath (their star goes beside their name on the wall).
+      const c = d.club; const shown = c.names.slice(0, 16); const back = c.returning || [];
+      return `<div class="tvclubh"><b>${c.year}</b><span>${c.names.length} new ${c.names.length === 1 ? 'member' : 'members'} gave 50+ volunteer hours this year</span></div>
+        ${shown.length ? `<div class="tvclub">${shown.map(x => `<div>${esc(x.name)}</div>`).join('')}</div>` : ''}
+        <div class="tvfoot">${c.names.length > shown.length ? `And ${c.names.length - shown.length} more. ` : ''}${back.length ? `★ Back again in ${c.year}: ${back.slice(0, 8).map(x => esc(x.name)).join(', ')}${back.length > 8 ? ` and ${back.length - 8} more` : ''}` : 'See the whole wall in the app: Leaderboard, 50-Hour Club'}</div>`;
+    }
+    if (id === 'raffle') {
+      const r = d.raffle;
+      return `<div class="tvraffle"><span>${esc(r.title)} · ${esc(r.range)}</span><b>${esc(r.prize)}</b>
+        <span>${r.draw ? 'Drawing ' + fmtDate(r.draw, { weekday: 'long', month: 'long', day: 'numeric' }) : 'Drawing soon'} · ${r.prizes} ${r.prizes === 1 ? 'winner' : 'winners'}</span></div>
+        <div class="tvk" style="grid-template-columns:repeat(3,1fr);margin-top:40px"><div><b>${r.entries.toLocaleString('en-US')}</b><span>Entries so far</span></div><div><b>${r.people}</b><span>Employees in the drawing</span></div><div class="hot"><b style="font-size:3rem;line-height:1.15">${esc(r.rule)}</b><span>How to earn entries</span></div></div>
+        ${r.winners.length ? `<div class="tvfoot">Winners so far: ${r.winners.map(esc).join(' · ')}</div>` : '<div class="tvfoot">Entries add up automatically in the Community Connection app</div>'}`;
     }
     if (id === 'photos') {
       const a = d.photos;

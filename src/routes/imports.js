@@ -365,6 +365,8 @@ r.post('/sample/clear', admin, async (req, res) => {
     };
     await wipePerson(fict);
     await del(`DELETE FROM hours WHERE details='Sample past volunteering'`);
+    // 50-Hour Club wall: rebuilt from the real hours that remain (src/modules/giveaways.js), so sample people never stay on it.
+    if ((await c.query(`SELECT to_regclass('club_members') AS t`)).rows[0].t) await del('DELETE FROM club_members');
     let fictRemoved = 0;
     await c.query('SAVEPOINT fict');
     try { fictRemoved = await del('DELETE FROM employees WHERE id = ANY($1::int[])', [fict]); await c.query('RELEASE SAVEPOINT fict'); }

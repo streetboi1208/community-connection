@@ -67,7 +67,7 @@ test('each source carries when it was last updated and who last reviewed it (for
   assert.match(s601.updated, /^\d{4}-\d{2}-\d{2}$/);
   assert.match(s601.reviewed, /^\d{4}-\d{2}-\d{2}$/);
   assert.equal(s601.reviewedBy, 'cy Tester');
-  assert.equal(r.sources.find(x => x.id === 'G1').updated, '2026-12-12', 'app guide date from its "Last updated" line');
+  assert.equal(r.sources.find(x => x.id === 'G1').updated, '2026-12-15', 'app guide date from its "Last updated" line');
 });
 
 test('editing a tip sends it back for review; writers can\'t approve their own; no rates', async () => {

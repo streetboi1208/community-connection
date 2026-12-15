@@ -58,6 +58,16 @@ async function migrate(pool) {
       WHERE EXISTS (SELECT 1 FROM giveaway_stock s WHERE s.giveaway_id=g.id AND s.size LIKE 'Men''s %') ON CONFLICT DO NOTHING`, [z, 100 + i]);
     await pool.query(`UPDATE giveaway_stock SET sort=$2 WHERE size=$1 AND sort <> $2`, [z, 100 + i]);
   }
+  // 50-Hour Club wall of fame: one row per person per year they made it. Never deleted.
+  await pool.query(`CREATE TABLE IF NOT EXISTS club_members (
+    employee_id int NOT NULL REFERENCES employees(id),
+    year int NOT NULL,
+    joined_on date NOT NULL,
+    name text NOT NULL,
+    market text,
+    department text,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (employee_id, year))`);
 }
 
 const allowed = user => !!user && ((user.roles || []).includes('admin') || (user.roles || []).includes('ccm'));
@@ -79,6 +89,58 @@ r.get('/club', async (req, res) => {
     ORDER BY e.first_name, e.last_name`, [`${year}-01-01`, `${year}-12-31`, min, g ? g.id : null]);
   res.json({ year, min_hours: min, title: `${year} 50-Hour Club`, meIn: people.some(p => p.id === req.user.id),
     people: people.map(p => ({ name: p.name, market: p.market, me: p.id === req.user.id })) });
+});
+
+// ---------- 50-Hour Club wall of fame (Eddie, Dec 15 2026) ----------
+// People can make the club every year, but each person is recognized once per year: the day their approved volunteer
+// hours for that year reach 50. Each induction is saved for good (name, market and department as they were), so the
+// wall only ever grows, even if hours are edited later or the person leaves CNB.
+const CLUB_HOURS = 50;
+let lastSync = 0;
+async function syncClub(force) {
+  if (!force && Date.now() - lastSync < 30000) return 0;
+  lastSync = Date.now();
+  const r = await q(`WITH d AS (SELECT employee_id, date_part('year', date)::int AS y, date, sum(minutes) AS m FROM hours WHERE status='approved' GROUP BY 1, 2, 3),
+      c AS (SELECT employee_id, y, date, sum(m) OVER (PARTITION BY employee_id, y ORDER BY date) AS cum FROM d),
+      j AS (SELECT employee_id, y, min(date) AS joined FROM c WHERE cum >= $1 * 60 GROUP BY 1, 2)
+    INSERT INTO club_members (employee_id, year, joined_on, name, market, department)
+    SELECT j.employee_id, j.y, j.joined, e.first_name || ' ' || e.last_name, m.name, dp.name
+    FROM j JOIN employees e ON e.id=j.employee_id LEFT JOIN markets m ON m.id=e.market_id LEFT JOIN departments dp ON dp.id=e.department_id
+    WHERE e.emp_no NOT LIKE 'D-%' AND j.y <= $2
+    ON CONFLICT (employee_id, year) DO NOTHING`, [CLUB_HOURS, Number(today().slice(0, 4))]);
+  return r.rowCount;
+}
+// The wall (Eddie, Dec 15 2026): each person is listed once, under the first year they made the club, with a badge
+// beside their name for every later year they made it again. Years are newest first, people in the order they joined.
+async function wall({ market } = {}) {
+  await syncClub();
+  const rows = await many(`SELECT c.employee_id AS id, c.year, to_char(c.joined_on, 'YYYY-MM-DD') AS joined_on, c.market, c.department,
+      COALESCE(NULLIF(trim(e.first_name || ' ' || e.last_name), ''), c.name) AS name
+    FROM club_members c LEFT JOIN employees e ON e.id=c.employee_id
+    WHERE ($1::text IS NULL OR c.market=$1) ORDER BY c.year DESC, c.joined_on, name`, [market || null]);
+  const byPerson = new Map();
+  for (const x of rows) {
+    const p = byPerson.get(x.id) || { id: x.id, name: x.name, market: x.market, years: [] };
+    p.years.push(x.year); byPerson.set(x.id, p);
+  }
+  for (const p of byPerson.values()) p.years.sort((a, b) => a - b);
+  const allTime = [...byPerson.values()].map(p => ({ ...p, since: p.years[0] }))
+    .sort((a, b) => b.years.length - a.years.length || a.since - b.since || a.name.localeCompare(b.name));
+  const yearsList = [...new Set(rows.map(x => x.year))];
+  const years = yearsList.map(y => {
+    const inYear = rows.filter(x => x.year === y);
+    const first = inYear.filter(x => byPerson.get(x.id).years[0] === y);
+    return { year: y, returning: inYear.length - first.length,
+      members: first.map(x => ({ id: x.id, name: x.name, market: x.market, department: x.department, joined_on: x.joined_on,
+        badges: byPerson.get(x.id).years.filter(v => v > y) })) };
+  }).filter(y => y.members.length);
+  return { min_hours: CLUB_HOURS, year: Number(today().slice(0, 4)), years, allTime, total: allTime.length };
+}
+const strip = w => ({ ...w, years: w.years.map(y => ({ ...y, members: y.members.map(({ id, ...m }) => m) })), allTime: w.allTime.map(({ id, ...p }) => p) });
+r.get('/club/wall', async (req, res) => {
+  if (!req.user) return res.status(401).json({ error: 'Please sign in.' });
+  const w = await wall();
+  res.json({ ...strip(w), me: w.allTime.find(p => p.id === req.user.id) ? w.allTime.find(p => p.id === req.user.id).years : [] });
 });
 
 const gate = (req, res, next) => {
@@ -225,4 +287,6 @@ r.get('/giveaways/:id/export.csv', async (req, res) => {
     .send(toCsv(['Name', 'Market', 'Department', 'Hours', 'Culture Committee', 'Shirt', 'Profile size', 'Size', 'Handed out'], d.people.map(p => [p.name, p.market, p.department || '', p.hours, p.cc ? 'Yes' : '', p.has_shirt ? 'Already has one' : p.size ? 'Assigned' : 'Needs one', p.profile_size || '', p.size || '', p.given_on || ''])));
 });
 
-module.exports = { name, migrate, router: r, perms, SIZES, START_STOCK };
+async function tick() { await syncClub(true); }
+
+module.exports = { name, migrate, router: r, perms, tick, SIZES, START_STOCK, wall, strip, syncClub, CLUB_HOURS };
