@@ -26,11 +26,14 @@ async function migrate(pool) {
   await pool.query(`CREATE TABLE IF NOT EXISTS game_entries (
     id serial PRIMARY KEY,
     employee_id int NOT NULL REFERENCES employees(id) ON DELETE CASCADE,
-    source text NOT NULL CHECK (source IN ('daily5','scratch','streak','bingo','live')),
+    source text NOT NULL CHECK (source IN ('daily5','scratch','streak','bingo','live','firstfriday')),
     ref text NOT NULL,
     entries int NOT NULL CHECK (entries BETWEEN 0 AND 20),
     at timestamptz NOT NULL DEFAULT now(),
     UNIQUE (employee_id, source, ref))`);
+  // First Friday (Dec 15 2026) also earns entries.
+  await pool.query(`ALTER TABLE game_entries DROP CONSTRAINT IF EXISTS game_entries_source_check`);
+  await pool.query(`ALTER TABLE game_entries ADD CONSTRAINT game_entries_source_check CHECK (source IN ('daily5','scratch','streak','bingo','live','firstfriday'))`);
   await pool.query(`CREATE TABLE IF NOT EXISTS daily5_days (
     employee_id int NOT NULL REFERENCES employees(id) ON DELETE CASCADE,
     day date NOT NULL,
