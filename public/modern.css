@@ -215,6 +215,8 @@ a.btn,a.back,.mlink{text-decoration:none}
 /* library art for the new games */
 .gart-sunrush{background:url(img/swoosh-soft2.png) no-repeat right -20px bottom -20px/90% auto,var(--navy)}
 .gart .gsun{display:block;width:62%;max-width:120px;aspect-ratio:640/514;background:linear-gradient(180deg,var(--gold, #ffd54a),var(--sun) 55%,#e8730c);-webkit-mask:url(/img/sun-white.png) center/contain no-repeat;mask:url(/img/sun-white.png) center/contain no-repeat}
+/* Brand rule (Eddie, Dec 15 2026): the CNB sun always sits down low, rising from the bottom edge like in the logo. Never centered, circled, flipped or rotated. */
+.gart-sunrush{place-items:end center}.gart-sunrush .gsun{width:58%;margin-bottom:9%}
 .gart-stack{background:url(img/swoosh-soft2.png) no-repeat right -20px bottom -20px/90% auto,var(--red);display:flex;flex-direction:column-reverse;justify-content:center;align-items:center;gap:3px}
 .gart-stack i{display:block;height:14%;border-radius:4px;background:#fff}
 .gart-stack i:nth-child(1){width:46%}.gart-stack i:nth-child(2){width:38%;transform:translateX(6%);background:var(--sun)}.gart-stack i:nth-child(3){width:30%;transform:translateX(-4%)}

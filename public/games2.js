@@ -54,9 +54,10 @@
         x2.fillStyle = g; x2.fillRect(0, 0, c.width, c.height); sunArt = c;
       };
       logo.src = '/img/sun-white.png';
+      // Brand rule: the sun sits on its flat base (the horizon line), never centered or turned. y is the base.
       const drawSun = (x, y, r) => {
-        if (sunArt) { const w = r * 3.8, h = w * sunArt.height / sunArt.width; ctx.drawImage(sunArt, x - w / 2, y - h * 0.6, w, h); return; }
-        ctx.save(); ctx.translate(x, y); ctx.fillStyle = C.sun; ctx.beginPath(); ctx.arc(0, 0, r, 0, 7); ctx.fill(); ctx.restore();
+        if (sunArt) { const w = r * 3.8, h = w * sunArt.height / sunArt.width; ctx.drawImage(sunArt, x - w / 2, y - h, w, h); return; }
+        ctx.save(); ctx.fillStyle = C.sun; ctx.beginPath(); ctx.arc(x, y, r, Math.PI, 0); ctx.closePath(); ctx.fill(); ctx.restore();
       };
       const drawStar = (x, y, r, rot) => {
         ctx.save(); ctx.translate(x, y); ctx.rotate(rot); ctx.fillStyle = C.gold; ctx.strokeStyle = C.sun; ctx.lineWidth = 2 * k; ctx.beginPath();
@@ -82,7 +83,8 @@
         }
         for (const it of items) {
           it.y += it.v * dt; it.rot += dt * 2;
-          if (!it.gone && it.y + it.r * .6 >= by - 8 * k && it.y <= by + 10 * k && Math.abs(it.x - bx) < bw / 2 + it.r * .4) {
+          const low = it.kind === 'sun' ? it.y : it.y + it.r * .6;
+          if (!it.gone && low >= by - 8 * k && low - it.r * .6 <= by + 10 * k && Math.abs(it.x - bx) < bw / 2 + it.r * .4) {
             it.gone = true;
             const d = it.kind === 'sun' ? 2 : it.kind === 'star' ? 5 : -4;
             score = Math.max(0, score + d); if (d > 0) caught++;

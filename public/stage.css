@@ -1,0 +1,73 @@
+/* Presenting screens (/stage): the live raffle drawing and the 50-Hour Club wall of fame.
+   A fixed 1920x1080 stage scaled to the screen, so it looks the same on an office TV and in a Zoom screen share. */
+:root{--navy:#26337a;--deep:#1b2560;--red:#cc0000;--gold:#ffd27a;--sun:#f7a21b}
+*,*::before,*::after{box-sizing:border-box}
+html,body{margin:0;height:100%;background:#0b0f2a;overflow:hidden}
+body{font-family:Montserrat,system-ui,sans-serif;color:#fff}
+.stg{position:absolute;left:50%;top:calc(50% - 28px);width:1920px;height:1080px;transform-origin:center;overflow:hidden;padding:60px 90px 52px;display:flex;flex-direction:column;gap:34px;
+  background:url(/img/swoosh-faint2.png) no-repeat right -80px bottom -40px/1100px auto,linear-gradient(135deg,#26337a,#1b2560)}
+.stg.full{top:50%}
+.sprog{position:absolute;left:0;right:0;top:0;height:8px;background:rgba(255,255,255,.12)}.sprog i{display:block;height:100%;width:0;background:var(--red);animation:sp linear forwards}@keyframes sp{to{width:100%}}
+.shead{display:flex;align-items:center;gap:40px}.shead img{height:80px}.shead .t{flex:1;min-width:0}
+.eb{color:var(--gold);font-family:Oswald,sans-serif;text-transform:uppercase;letter-spacing:.1em;font-size:1.8rem}
+.shead h1{margin:2px 0 0;font-family:Oswald,sans-serif;font-weight:600;font-size:4.6rem;line-height:1.05;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sbig{text-align:right;font-family:Oswald,sans-serif;line-height:1}.sbig b{display:block;font-size:5.4rem;color:var(--gold)}.sbig span{font-size:1.7rem;opacity:.85;text-transform:uppercase;letter-spacing:.08em}
+.sbody{flex:1;min-height:0;display:flex;flex-direction:column}
+.sfoot{font-size:1.5rem;opacity:.75;display:flex;gap:24px;justify-content:space-between}
+.sempty{flex:1;display:grid;place-items:center;text-align:center}.sempty h2{font-family:Oswald,sans-serif;font-size:5rem;margin:0 0 18px;font-weight:600}.sempty p{font-size:2.2rem;opacity:.85;margin:0 auto;max-width:1300px;line-height:1.4}
+/* ---------- raffle ---------- */
+.rgrid{flex:1;min-height:0;display:grid;grid-template-columns:1fr 600px;gap:56px}
+.rleft{display:flex;flex-direction:column;gap:22px;min-width:0}
+.rprize .eb{font-size:1.6rem}.rprize b{display:block;font-family:Oswald,sans-serif;font-weight:600;font-size:4rem;line-height:1.1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.reel{position:relative;height:390px;flex:none;border-radius:32px;background:#fff;overflow:hidden;box-shadow:0 30px 80px rgba(0,0,0,.35);transition:box-shadow .4s}
+.reel::before,.reel::after{content:"";position:absolute;left:0;right:0;height:130px;z-index:2;pointer-events:none}
+.reel::before{top:0;background:linear-gradient(#fff 10%,rgba(255,255,255,.55))}.reel::after{bottom:0;background:linear-gradient(rgba(255,255,255,.55),#fff 90%)}
+.rwin{position:absolute;left:28px;right:28px;top:130px;height:130px;border-top:4px solid var(--red);border-bottom:4px solid var(--red);z-index:1}
+.rwin::before,.rwin::after{content:"";position:absolute;top:50%;margin-top:-26px;border:26px solid transparent}.rwin::before{left:-30px;border-left-color:var(--red)}.rwin::after{right:-30px;border-right-color:var(--red)}
+.rstrip{position:absolute;left:0;right:0;top:0;will-change:transform}
+.rstrip div{height:130px;display:flex;align-items:center;justify-content:center;padding:0 90px;font-family:Oswald,sans-serif;font-weight:600;font-size:4.8rem;color:var(--deep);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rstrip div.idle{color:#9aa0b8;font-size:3.6rem;font-weight:500}
+.reel.won{box-shadow:0 0 0 10px var(--gold),0 30px 80px rgba(0,0,0,.35)}
+.reel.won .rstrip div.w{color:var(--red)}
+.rribbon{position:absolute;top:22px;left:50%;transform:translateX(-50%);z-index:3;background:var(--red);color:#fff;font-family:Oswald,sans-serif;font-weight:600;letter-spacing:.2em;font-size:2.2rem;padding:6px 40px;border-radius:99px;opacity:0;transition:opacity .3s}
+.reel.won .rribbon{opacity:1}
+.rwho{min-height:52px;text-align:center;font-size:2.4rem;opacity:0;transition:opacity .5s}.rwho.on{opacity:1}.rwho b{color:var(--gold)}
+.rbar{display:flex;align-items:center;gap:20px}.rstats{flex:1;min-width:0;display:flex;gap:14px;flex-wrap:nowrap;overflow:hidden}.rstats span{white-space:nowrap}.rstats span{background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.16);border-radius:99px;padding:8px 22px;font-size:1.4rem}.rstats b{font-family:Oswald,sans-serif;font-size:2rem;margin-right:6px}
+.rdraw{flex:none;font:inherit;font-family:Oswald,sans-serif;font-weight:600;letter-spacing:.06em;font-size:2.6rem;color:#fff;background:var(--red);border:0;border-radius:99px;padding:18px 70px;cursor:pointer;box-shadow:0 10px 30px rgba(204,0,0,.45)}
+.rdraw:disabled{opacity:.45;cursor:default;box-shadow:none}.rdraw:focus-visible{outline:5px solid var(--gold);outline-offset:4px}
+.rright{display:flex;flex-direction:column;gap:16px;min-height:0}
+.rright h2{margin:0;font-family:Oswald,sans-serif;font-weight:600;font-size:2.8rem}
+.rlist{display:flex;flex-direction:column;gap:14px;min-height:0;overflow:hidden}
+.rw{display:flex;align-items:center;gap:22px;background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.16);border-radius:22px;padding:18px 24px}
+.rw .n{flex:none;width:68px;height:68px;border-radius:50%;background:var(--gold);color:var(--deep);display:grid;place-items:center;font-family:Oswald,sans-serif;font-weight:700;font-size:2.4rem}
+.rw .g{min-width:0;display:flex;flex-direction:column}.rw .g b{font-family:Oswald,sans-serif;font-weight:600;font-size:2.5rem;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.rw .g span{font-size:1.4rem;opacity:.8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rw.open{background:transparent;border:3px dashed rgba(255,255,255,.28)}.rw.open .n{background:rgba(255,255,255,.14);color:#fff}.rw.open .g b{opacity:.6;font-weight:500}
+.rw.new{animation:pop .7s cubic-bezier(.2,1.6,.4,1)}@keyframes pop{0%{transform:scale(.8);opacity:0}100%{transform:none;opacity:1}}
+.rlist.tight .rw{padding:10px 18px}.rlist.tight .rw .n{width:50px;height:50px;font-size:1.8rem}.rlist.tight .rw .g b{font-size:1.9rem}
+/* ---------- 50-Hour Club ---------- */
+.ctitle{display:flex;align-items:flex-end;gap:34px;margin-bottom:26px}
+.cyear{font-family:Oswald,sans-serif;font-weight:700;font-size:8.4rem;line-height:.85;color:var(--gold)}
+.ctitle .d{flex:1;font-size:2.2rem;line-height:1.3;padding-bottom:6px}.ctitle .d b{font-family:Oswald,sans-serif;font-weight:600;font-size:3.4rem;display:block}
+.ctitle .pg{font-size:1.6rem;opacity:.75;padding-bottom:10px}
+.cgrid{display:grid;grid-template-columns:repeat(4,1fr);grid-auto-rows:136px;gap:18px}
+.plate{position:relative;display:flex;flex-direction:column;justify-content:center;gap:4px;padding:14px 26px 14px 32px;border-radius:18px;min-width:0;
+  background:linear-gradient(135deg,rgba(255,255,255,.14),rgba(255,255,255,.06));border:1px solid rgba(255,255,255,.18);animation:pin .6s both}
+.plate::before{content:"";position:absolute;left:0;top:14px;bottom:14px;width:7px;border-radius:0 6px 6px 0;background:var(--gold)}
+.plate b{font-family:Oswald,sans-serif;font-weight:600;font-size:2.4rem;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding-right:4px}
+.plate span{font-size:1.35rem;opacity:.82;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.plate .x{font-style:normal;background:var(--red);color:#fff;font-weight:700;font-size:1.1rem;padding:2px 12px;border-radius:99px;letter-spacing:.03em;display:inline-block;margin-top:4px}
+@keyframes pin{from{opacity:0;transform:translateY(16px)}to{opacity:1;transform:none}}
+.cgrid.all{grid-template-columns:repeat(3,1fr);grid-auto-rows:104px}
+.yrs{display:flex;gap:8px;flex-wrap:nowrap;overflow:hidden}.yrs i{font-style:normal;font-family:Oswald,sans-serif;font-weight:600;font-size:1.35rem;background:var(--gold);color:var(--deep);border-radius:99px;padding:1px 14px}
+.sdots{display:flex;gap:14px;justify-content:center}.sdots i{width:16px;height:16px;border-radius:50%;background:rgba(255,255,255,.3)}.sdots i.on{background:#fff;width:46px;border-radius:99px}
+/* ---------- controls, confetti ---------- */
+#conf{position:absolute;inset:0;pointer-events:none;z-index:20}
+.sctl{position:fixed;left:0;right:0;bottom:0;height:56px;display:flex;gap:8px;align-items:center;justify-content:center;background:#060918;padding:0 12px;overflow-x:auto;transition:opacity .4s}
+.sctl.hide{opacity:0}.sctl button,.sctl a,.sctl select{font:inherit;font-size:.95rem;color:#fff;background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.2);border-radius:8px;padding:7px 14px;cursor:pointer;text-decoration:none;white-space:nowrap}
+.sctl select option{color:#000}.sctl .red{background:var(--red);border-color:var(--red);font-weight:700}
+.sctl span{opacity:.7;font-size:.85rem;white-space:nowrap}
+.smsg{position:fixed;inset:0;display:grid;place-items:center;background:linear-gradient(135deg,#26337a,#1b2560);padding:24px;text-align:center}
+.smsg div{max-width:560px;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.18);border-radius:24px;padding:36px 40px}
+.smsg img{height:52px}.smsg h1{font-family:Oswald,sans-serif;font-weight:500;font-size:2.2rem;margin:14px 0 8px}.smsg p{opacity:.85;line-height:1.5}.smsg a{color:var(--gold);font-weight:700}
+#sToast{position:fixed;left:50%;bottom:72px;transform:translateX(-50%);background:#fff;color:#1b2560;padding:10px 16px;border-radius:10px;font-weight:600;z-index:300;max-width:90vw}
+@media (prefers-reduced-motion:reduce){.plate,.rw.new{animation:none}.sprog i{animation:none;width:0}}

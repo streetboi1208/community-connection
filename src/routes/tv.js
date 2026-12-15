@@ -149,9 +149,21 @@ tv.get('/data', async (req, res) => {
   if (d.photos) d.photos.photos = d.photos.photos.map(p => ({ src: tvPhoto(p.src) })).filter(p => p.src);
   // A shared screen never gets the dashboard-only detail.
   delete d.participation; delete d.missing;
+  // 50-Hour Club (this year's members, in this market) and the live raffle, for their slides.
+  const G = require('../modules/giveaways');
+  const w = await G.wall({ market: m == null ? null : d.market });
+  const cy = w.years.find(y => y.year === w.year);
+  d.club = { year: w.year, names: cy ? cy.members.map(x => ({ name: x.name, times: x.times })) : [] };
+  const rs = await require('../modules/raffles').stage();
+  d.raffle = rs.raffle ? { title: rs.raffle.title, prize: rs.raffle.prize, range: rs.raffle.range, draw: rs.raffle.draw, rule: rs.raffle.ruleLabel, prizes: rs.raffle.prizes,
+    winners: rs.raffle.winners.map(x => x.name), entries: rs.entries, people: rs.people } : null;
   res.json({ ...d, reveal: rv, committeeOn: committee, markets: req.user && A.marketScope(req.user) ? (await D.markets()).filter(x => x.id === A.marketScope(req.user)) : await D.markets(),
     device: !!req.tvDevice, canToggle: !req.tvDevice && !!(req.user && req.user.roles.includes('admin')) });
 });
+
+// Presenting screens (/stage): the live raffle drawing and the 50-Hour Club wall of fame, watch-only on a paired TV.
+tv.get('/raffle', async (req, res) => res.json({ ...(await require('../modules/raffles').stage()), canDraw: false }));
+tv.get('/club', async (req, res) => { const G = require('../modules/giveaways'); res.json(G.strip(await G.wall())); });
 
 const GDIR = path.join(__dirname, '..', '..', 'gallery', '2026');
 tv.get('/photo/b/:album/:file', (req, res) => {
