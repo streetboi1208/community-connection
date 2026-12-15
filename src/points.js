@@ -47,7 +47,9 @@ function volunteer({ date, minutes, start, end }) {
 }
 
 // Self-logged volunteering and CNB (internal) events earn a flat rate instead of the after/during split.
-function flatRate({ otype, source }) { return otype === 'bank' ? RATE.cnb : source === 'self' ? RATE.self : null; }
+// Time added for a CNB opportunity they signed up for but didn't check into ("Add my time", src/modules/selfcheck.js)
+// keeps the normal rate once approved; only volunteering logged on their own is flat.
+function flatRate({ otype, source, opp_id }) { return otype === 'bank' ? RATE.cnb : source === 'self' && !opp_id ? RATE.self : null; }
 function hoursLine(h) { const p = volunteer(h); const r = flatRate(h); return r == null ? p : { ...p, points: round2(h.minutes / 60 * r) }; }
 
 // One event attendance -> { counted, points, when }.
@@ -72,7 +74,7 @@ function addSource(fn, rule) { if (rule) fn.rule = rule; SOURCES.push(fn); }
 async function ledger({ employeeIds = null, from = '1900-01-01', to = '2999-12-31' } = {}) {
   const ids = employeeIds ? employeeIds.map(Number) : null;
   const vol = await many(
-    `SELECT h.id, h.employee_id, to_char(h.date,'YYYY-MM-DD') AS date, h.minutes, h.otype, h.source,
+    `SELECT h.id, h.employee_id, to_char(h.date,'YYYY-MM-DD') AS date, h.minutes, h.otype, h.source, h.opp_id,
             COALESCE(o.title, h.org_name, 'Volunteering') AS what, n.name AS org,
             to_char(COALESCE(h.start_time, (h.check_in AT TIME ZONE 'America/Chicago')::time, s.start_time),'HH24:MI') AS start,
             to_char(COALESCE(h.end_time, (h.check_out AT TIME ZONE 'America/Chicago')::time, s.end_time),'HH24:MI') AS "end"
