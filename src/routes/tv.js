@@ -153,7 +153,7 @@ tv.get('/data', async (req, res) => {
   const G = require('../modules/giveaways');
   const w = await G.wall({ market: m == null ? null : d.market });
   const cy = w.years.find(y => y.year === w.year);
-  d.club = { year: w.year, names: cy ? cy.members.map(x => ({ name: x.name, times: x.times })) : [] };
+  d.club = { year: w.year, names: cy ? cy.members.map(x => ({ name: x.name })) : [], returning: (w.allTime.filter(p => p.years.includes(w.year) && p.since < w.year)).map(p => ({ name: p.name, since: p.since })) };
   const rs = await require('../modules/raffles').stage();
   d.raffle = rs.raffle ? { title: rs.raffle.title, prize: rs.raffle.prize, range: rs.raffle.range, draw: rs.raffle.draw, rule: rs.raffle.ruleLabel, prizes: rs.raffle.prizes,
     winners: rs.raffle.winners.map(x => x.name), entries: rs.entries, people: rs.people } : null;

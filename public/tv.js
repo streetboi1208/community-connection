@@ -66,7 +66,7 @@
 
   // ---------------- slides ----------------
   // The 50-Hour Club and Raffle slides only show when there's something to show.
-  const list = () => SLIDES.filter(x => (x[0] !== 'committee' || (TVS.d && TVS.d.committeeOn)) && (x[0] !== 'club' || (TVS.d && TVS.d.club && TVS.d.club.names.length)) && (x[0] !== 'raffle' || (TVS.d && TVS.d.raffle)));
+  const list = () => SLIDES.filter(x => (x[0] !== 'committee' || (TVS.d && TVS.d.committeeOn)) && (x[0] !== 'club' || (TVS.d && TVS.d.club && (TVS.d.club.names.length || (TVS.d.club.returning || []).length))) && (x[0] !== 'raffle' || (TVS.d && TVS.d.raffle)));
   const cal = (top, num) => `<div class="tvcal">${top ? `<small>${esc(top)}</small>` : ''}<b>${num}</b></div>`;
   function bars(rows, unit) {
     const max = Math.max(1, ...rows.map(r => r[1]));
@@ -91,11 +91,11 @@
       return `<table class="tvtbl"><thead><tr><th>Member</th>${c.months.map(x => `<th class="n">${x[1]} hrs</th>`).join('')}<th class="n">Events</th><th class="n">Showed up</th></tr></thead><tbody>${c.rows.slice(0, 7).map(x => `<tr><td>${esc(x.name)}</td>${x.h.map(v => `<td class="n">${n1(v)}</td>`).join('')}<td class="n">${x.events}</td><td class="n">${x.pct == null ? '—' : `<span class="tvpct ${x.pct < 75 ? 'low' : ''}">${x.pct}%</span>`}</td></tr>`).join('')}</tbody></table><div class="tvfoot">Last 3 months · ${esc(c.months[2][1])} is month to date</div>`;
     }
     if (id === 'club') {
-      const c = d.club; const shown = c.names.slice(0, 16);
-      const ord = n => n + (['th', 'st', 'nd', 'rd'][(n % 100 > 10 && n % 100 < 14) ? 0 : n % 10] || 'th');
-      return `<div class="tvclubh"><b>${c.year}</b><span>${c.names.length} ${c.names.length === 1 ? 'employee has' : 'employees have'} given 50+ volunteer hours this year</span></div>
-        <div class="tvclub">${shown.map(x => `<div>${x.times > 1 ? `<i>★ ${ord(x.times)} year</i>` : ''}${esc(x.name)}</div>`).join('')}</div>
-        <div class="tvfoot">${c.names.length > shown.length ? `And ${c.names.length - shown.length} more · ` : ''}See the whole wall in the app: Leaderboard, 50-Hour Club</div>`;
+      // New members this year; returning members are named underneath (their star goes beside their name on the wall).
+      const c = d.club; const shown = c.names.slice(0, 16); const back = c.returning || [];
+      return `<div class="tvclubh"><b>${c.year}</b><span>${c.names.length} new ${c.names.length === 1 ? 'member' : 'members'} gave 50+ volunteer hours this year</span></div>
+        ${shown.length ? `<div class="tvclub">${shown.map(x => `<div>${esc(x.name)}</div>`).join('')}</div>` : ''}
+        <div class="tvfoot">${c.names.length > shown.length ? `And ${c.names.length - shown.length} more. ` : ''}${back.length ? `★ Back again in ${c.year}: ${back.slice(0, 8).map(x => esc(x.name)).join(', ')}${back.length > 8 ? ` and ${back.length - 8} more` : ''}` : 'See the whole wall in the app: Leaderboard, 50-Hour Club'}</div>`;
     }
     if (id === 'raffle') {
       const r = d.raffle;

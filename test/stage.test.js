@@ -40,12 +40,14 @@ test('50-Hour Club wall: once per year, the day they crossed 50, names only', as
   const r = await C.eve.get('/api/club/wall');
   assert.equal(r.status, 200);
   const w = r.data;
-  assert.deepEqual(w.years.map(y => y.year), [Y, Y - 1]);
-  const now = w.years[0].members, last = w.years[1].members;
-  assert.deepEqual(now.map(m => m.name), ['al Tester'], 'Eve has 49.75 approved (pending ignored); demo sign-ins never count');
-  assert.equal(now[0].joined_on, `${Y}-02-10`, 'joined the day the year passed 50');
-  assert.equal(now[0].times, 2, 'second year in the club');
+  // Each person once, under their first year; later years are badges. Nobody new in Y yet (Al made it in Y-1 first).
+  assert.deepEqual(w.years.map(y => y.year), [Y - 1]);
+  const last = w.years[0].members;
   assert.deepEqual(last.map(m => m.name).sort(), ['al Tester', 'bo Tester']);
+  const al = last.find(m => m.name === 'al Tester');
+  assert.deepEqual(al.badges, [Y], 'badge for the later year');
+  assert.equal(al.joined_on, `${Y - 1}-04-01`, 'joined the day the year passed 50');
+  assert.deepEqual(last.find(m => m.name === 'bo Tester').badges, []);
   assert.equal(last.find(m => m.name === 'bo Tester').market, 'Lubbock');
   assert.deepEqual(w.allTime[0], { name: 'al Tester', market: 'Permian Basin', years: [Y - 1, Y], since: Y - 1 }, 'most years first; no ids or hours');
   assert.ok(!JSON.stringify(w).includes('"hours"'));
@@ -62,8 +64,10 @@ test('the wall is permanent: later hour changes never take anyone off', async ()
   await q(`UPDATE hours SET status='approved' WHERE employee_id=$1`, [id.emp]);
   await G.syncClub(true); await G.syncClub(true);
   const w2 = (await C.eve.get('/api/club/wall')).data;
-  assert.equal(w2.years[0].members.filter(m => m.name === 'eve Tester').length, 1);
-  assert.equal(w2.years[0].members.find(m => m.name === 'eve Tester').joined_on, `${Y}-01-06`);
+  assert.equal(w2.years[0].year, Y);
+  assert.deepEqual(w2.years[0].members.map(m => m.name), ['eve Tester'], 'Al is not listed again under Y');
+  assert.equal(w2.years[0].returning, 1);
+  assert.equal(w2.years[0].members[0].joined_on, `${Y}-01-06`);
   assert.deepEqual(w2.me, [Y]);
 });
 
@@ -100,7 +104,8 @@ test('raffle drawing screen: managers draw, others are turned away, TVs only wat
   assert.equal(club.status, 200);
   assert.ok(club.data.total >= 3);
   const data = (await tv.get('/api/tv/data?market=all')).data;
-  assert.ok(data.club.names.some(n => n.name === 'al Tester'));
+  assert.ok(data.club.names.some(n => n.name === 'eve Tester'));
+  assert.deepEqual(data.club.returning, [{ name: 'al Tester', since: Y - 1 }]);
   assert.equal(data.raffle.title, 'Holiday Drawing');
   assert.deepEqual(data.raffle.winners, [d.data.winner.name]);
 });

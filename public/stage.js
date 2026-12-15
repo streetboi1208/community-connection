@@ -208,10 +208,10 @@
     }
     clubPages(); clubPaint(); clubArm();
   }
-  // One page per 16 names for each year (newest first), then the all-time list, 15 names a page.
+  // Each person once, under their first year: 12 names a page for each year (newest first), then the all-time list, 15 a page.
   function clubPages() {
     const P = [];
-    for (const y of K.d.years) for (let i = 0; i < y.members.length; i += 16) P.push({ kind: 'year', y, list: y.members.slice(i, i + 16), n: i / 16 + 1, of: Math.ceil(y.members.length / 16) });
+    for (const y of K.d.years) for (let i = 0; i < y.members.length; i += 12) P.push({ kind: 'year', y, list: y.members.slice(i, i + 12), n: i / 12 + 1, of: Math.ceil(y.members.length / 12) });
     const all = K.d.allTime;
     if (K.d.years.length > 1) for (let i = 0; i < all.length; i += 15) P.push({ kind: 'all', list: all.slice(i, i + 15), n: i / 15 + 1, of: Math.ceil(all.length / 15) });
     K.pages = P; if (K.i >= P.length) K.i = 0;
@@ -227,8 +227,8 @@
     if (!p) body = `<div class="sempty"><div><h2>Who will be first?</h2><p>Give ${d.min_hours} volunteer hours in a year and your name goes on this wall, with the year you made it. It stays here for good.</p></div></div>`;
     else if (p.kind === 'year') {
       const total = p.y.members.length;
-      body = `<div class="ctitle"><span class="cyear">${p.y.year}</span><span class="d"><b>${total} ${total === 1 ? 'volunteer' : 'volunteers'} gave ${d.min_hours}+ hours</b>${p.y.year === d.year ? 'and counting. Thank you for showing up for our communities.' : 'Thank you for showing up for our communities.'}</span>${p.of > 1 ? `<span class="pg">Page ${p.n} of ${p.of}</span>` : ''}</div>
-        <div class="cgrid">${p.list.map((m, i) => `<div class="plate" style="animation-delay:${i * 45}ms"><b>${esc(m.name)}</b><span>${esc(m.market || '')}${m.joined_on ? ' · made it ' + day(m.joined_on) : ''}</span>${m.times > 1 ? `<span><i class="x">★ ${ord(m.times)} year in the club</i></span>` : ''}</div>`).join('')}</div>`;
+      body = `<div class="ctitle"><span class="cyear">${p.y.year}</span><span class="d"><b>${total} new ${total === 1 ? 'member' : 'members'} gave ${d.min_hours}+ hours</b>${p.y.year === d.year ? 'and counting. ' : ''}A ★ beside a name is each later year they made it again.</span>${p.of > 1 ? `<span class="pg">Page ${p.n} of ${p.of}</span>` : ''}</div>
+        <div class="cgrid">${p.list.map((m, i) => `<div class="plate" style="animation-delay:${i * 45}ms"><span class="nm"><b>${esc(m.name)}</b>${(m.badges || []).map(y => `<i class="bd" title="Made the club again in ${y}">★ ${y}</i>`).join('')}</span><span>${esc(m.market || '')}${m.joined_on ? ' · made it ' + day(m.joined_on) : ''}</span></div>`).join('')}</div>${p.n === p.of && p.y.returning ? `<div class="cret">★ ${p.y.returning} returning ${p.y.returning === 1 ? 'member' : 'members'} made it again in ${p.y.year}. Their star is beside their name under the year they first joined.</div>` : ''}`;
     } else {
       body = `<div class="ctitle"><span class="cyear" style="font-size:6rem">All years</span><span class="d"><b>Every member, every year they made it</b>Most years first.</span>${p.of > 1 ? `<span class="pg">Page ${p.n} of ${p.of}</span>` : ''}</div>
         <div class="cgrid all">${p.list.map((m, i) => `<div class="plate" style="animation-delay:${i * 45}ms"><b>${esc(m.name)}</b><span class="yrs">${m.years.map(y => `<i>${y}</i>`).join('')}</span></div>`).join('')}</div>`;
