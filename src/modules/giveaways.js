@@ -102,7 +102,8 @@ async function syncClub(force) {
     ON CONFLICT (employee_id, year) DO NOTHING`, [CLUB_HOURS, Number(today().slice(0, 4))]);
   return r.rowCount;
 }
-// The wall: every year's members (newest year first, in the order they joined) and the all-time list.
+// The wall (Eddie, Dec 15 2026): each person is listed once, under the first year they made the club, with a badge
+// beside their name for every later year they made it again. Years are newest first, people in the order they joined.
 async function wall({ market } = {}) {
   await syncClub();
   const rows = await many(`SELECT c.employee_id AS id, c.year, to_char(c.joined_on, 'YYYY-MM-DD') AS joined_on, c.market, c.department,
@@ -114,13 +115,17 @@ async function wall({ market } = {}) {
     const p = byPerson.get(x.id) || { id: x.id, name: x.name, market: x.market, years: [] };
     p.years.push(x.year); byPerson.set(x.id, p);
   }
-  const allTime = [...byPerson.values()].map(p => ({ ...p, years: p.years.sort((a, b) => a - b), since: Math.min(...p.years) }))
+  for (const p of byPerson.values()) p.years.sort((a, b) => a - b);
+  const allTime = [...byPerson.values()].map(p => ({ ...p, since: p.years[0] }))
     .sort((a, b) => b.years.length - a.years.length || a.since - b.since || a.name.localeCompare(b.name));
   const yearsList = [...new Set(rows.map(x => x.year))];
-  const years = yearsList.map(y => ({ year: y, members: rows.filter(x => x.year === y).map(x => {
-    const all = byPerson.get(x.id).years.filter(v => v <= y);
-    return { id: x.id, name: x.name, market: x.market, department: x.department, joined_on: x.joined_on, times: all.length };
-  }) }));
+  const years = yearsList.map(y => {
+    const inYear = rows.filter(x => x.year === y);
+    const first = inYear.filter(x => byPerson.get(x.id).years[0] === y);
+    return { year: y, returning: inYear.length - first.length,
+      members: first.map(x => ({ id: x.id, name: x.name, market: x.market, department: x.department, joined_on: x.joined_on,
+        badges: byPerson.get(x.id).years.filter(v => v > y) })) };
+  }).filter(y => y.members.length);
   return { min_hours: CLUB_HOURS, year: Number(today().slice(0, 4)), years, allTime, total: allTime.length };
 }
 const strip = w => ({ ...w, years: w.years.map(y => ({ ...y, members: y.members.map(({ id, ...m }) => m) })), allTime: w.allTime.map(({ id, ...p }) => p) });
