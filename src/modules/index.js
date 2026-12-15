@@ -44,7 +44,9 @@ function clientBundle() {
 function serveClient(app) {
   app.get('/mods.js', (req, res) => {
     res.type('application/javascript');
-    res.set('Cache-Control', process.env.NODE_ENV === 'production' ? 'public, max-age=3600' : 'no-cache');
+    // no-cache: the browser checks for a newer copy every time (a quick "not changed" when nothing changed), so a new
+    // feature shows on the next open instead of up to an hour later (Dec 15 2026: Shirt Orders didn't show after deploy).
+    res.set('Cache-Control', 'no-cache');
     res.send(clientBundle());
   });
 }
