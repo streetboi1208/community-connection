@@ -165,6 +165,16 @@ test('calendar: links only for my sign-ups; the signed .ics opens without signin
   assert.equal((await fetch(base + tampered)).status, 404);
 });
 
+test('calendar signatures that contain "-" or "_" still verify (base64url)', async () => {
+  let dashed = 0;
+  for (let id = 1; id <= 400; id++) {
+    const t = await SC._sign('s', id);
+    if (/-.*-/.test(t)) dashed++;
+    assert.deepEqual(await SC._verify(t), { kind: 's', id }, t);
+  }
+  assert.ok(dashed > 0, 'some signatures include a dash');
+});
+
 test('admin form saves a pasted map pin and the on/off switch', async () => {
   const adm = await new Client().login('ada.admin');
   const got = (await adm.get(`/api/admin/selfcheck/opp/${opp}`)).data;
