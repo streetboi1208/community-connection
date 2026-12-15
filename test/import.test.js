@@ -297,7 +297,7 @@ test('roster: HR export with no employee numbers matches by work email and clean
   const s = pre.data.summary;
   assert.equal(s.errorCount, 1, JSON.stringify(s.errors)); // the brand-new remote person has no market
   assert.match(s.errors[0].problem, /Market is required/);
-  assert.deepEqual(s.ignoredColumns, ['Primary_Phone', 'Floor']);
+  assert.deepEqual(s.ignoredColumns, ['Primary_Phone']);
   const al = s.sample.find(x => x.name === 'Alesha Echols');
   assert.equal(al.action, 'update', 'matched by work email, keeps employee number 10001'); assert.equal(al.emp_no, '10001'); assert.equal(al.branch, 'Odessa HQ');
   const kay = s.sample.find(x => x.name === 'Kay McDonald');

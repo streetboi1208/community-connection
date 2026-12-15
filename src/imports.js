@@ -13,6 +13,7 @@ const { Bad, parseCsv } = require('./util');
 const { readXlsx } = require('./xlsx');
 const pii = require('./pii');
 const Pts = require('./points');
+const { normFloor } = require('./floors');
 
 const EMPLOYEE_DOMAIN = '@cnbtx.com';
 const MAX_ROWS = 20000;
@@ -50,7 +51,9 @@ const ALIASES = {
   officer_title: ['officer_title', 'officertitle', 'officer_level', 'officer_rank'],
   hire_date: ['hire_date', 'start_date', 'date_of_hire', 'original_hire_date'],
   active: ['active', 'status', 'employment_status', 'is_active'],
-  manager: ['manager', 'manager_name', 'supervisor', 'reports_to'],
+  manager: ['manager', 'manager_name', 'supervisor', 'reports_to', 'supervisor_primary', 'primary_supervisor', 'supervisor_name', 'supervisor_primary_name'],
+  manager_email: ['manager_email', 'supervisor_email', 'manager_work_email', 'supervisor_work_email'],
+  floor: ['floor', 'headquarterfloor', 'headquarter_floor', 'headquarters_floor', 'hq_floor', 'floor_number', 'floor_no'],
   manager_emp_no: ['manager_emp_no', 'manager_id', 'manager_employee_number', 'manager_number', 'supervisor_emp_no', 'supervisor_id', 'reports_to_id'],
   is_manager: ['is_manager', 'people_manager', 'manager_flag', 'supervisor_flag', 'is_supervisor', 'has_direct_reports'],
   parent_department: ['parent_department', 'division', 'department_group', 'parent_dept'],
@@ -159,7 +162,7 @@ const NOT_OFFICER = ['', 'none', 'n/a', 'na', 'no', 'non-officer', 'non officer'
 
 // ================= Roster =================
 const ROSTER_COLS = ['emp_no', 'first_name', 'last_name', 'name', 'work_email', 'market', 'branch', 'department', 'title', 'officer', 'officer_title', 'hire_date',
-  'active', 'manager', 'manager_emp_no', 'is_manager', 'parent_department', 'culture_committee', 'previous_id'];
+  'active', 'manager', 'manager_emp_no', 'is_manager', 'parent_department', 'culture_committee', 'previous_id', 'floor'];
 
 async function previewRoster(c, body) {
   const rows = readTable(body);
@@ -206,6 +209,7 @@ async function previewRoster(c, body) {
       manager_emp_no: at.manager_emp_no !== undefined ? (g('manager_emp_no').replace(/\.0$/, '') || null) : undefined,
       parent_department: at.parent_department !== undefined ? (g('parent_department') || null) : undefined,
       is_manager: at.is_manager !== undefined ? yes(g('is_manager')) : undefined,
+      floor: at.floor !== undefined ? normFloor(g('floor')) : undefined,
       officer: at.officer !== undefined ? yes(g('officer')) : at.officer_title !== undefined ? !!officerTitle : null,
       officer_title: at.officer_title !== undefined ? officerTitle : undefined,
       culture_committee: at.culture_committee !== undefined ? yes(g('culture_committee')) : null,
@@ -315,6 +319,8 @@ async function commitRoster(c, p, { deactivateMissing, actorId, fileName }) {
     await setOfficerTitle(id);
     // HR's "is a manager" column (optional): puts them on the manager list even before their team is linked.
     if (x.is_manager !== undefined) await c.query('UPDATE employees SET is_manager=$2 WHERE id=$1', [id, x.is_manager]);
+    // Headquarters floor (optional column): Midland HQ people only (Eddie, Dec 15 2026); a blank cell clears it, so HR's file stays the source.
+    if (x.floor !== undefined) await c.query(`UPDATE employees e SET floor = CASE WHEN b.name = 'Midland HQ' THEN $2 END FROM employees x LEFT JOIN branches b ON b.id = x.branch_id WHERE e.id=$1 AND x.id=$1`, [id, x.floor]);
     counts[x.action === 'add' ? 'added' : x.action === 'link' ? 'linked' : 'updated']++;
     keep.push(id);
   }
@@ -605,6 +611,7 @@ async function undoBatch(c, id, actorId) {
   if (!b) throw new Bad('Import not found.', 404);
   if (b.undone_at) throw new Bad('That import was already undone.');
   if (b.kind === 'remove_year') throw new Bad('Removing a year can\'t be undone. Upload the year\'s file again instead.');
+  if (b.kind === 'org') { const r = await require('./org-import').undoOrg(c, b); await c.query('UPDATE import_batches SET undone_at=now(), undone_by=$2 WHERE id=$1', [id, actorId]); return r; }
   if (!['history', 'photos'].includes(b.kind)) throw new Bad('Roster imports can\'t be undone. Import a corrected roster instead.');
   const n = {};
   n.hours = (await c.query('DELETE FROM hours WHERE import_batch=$1', [id])).rowCount;
@@ -647,6 +654,6 @@ const TEMPLATES = {
 };
 
 module.exports = {
-  readTable, previewRoster, commitRoster, rosterSummary, previewHistory, commitHistory, historySummary, undoBatch, TEMPLATES,
+  readTable, columns, previewRoster, commitRoster, rosterSummary, previewHistory, commitHistory, historySummary, undoBatch, TEMPLATES,
   normDate, normTime, normHours, splitName, nameKey, properCase, isEmployeeEmail, EMPLOYEE_DOMAIN
 };

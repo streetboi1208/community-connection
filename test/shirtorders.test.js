@@ -106,7 +106,7 @@ test('labels: guests ride on their employee, added names can go "with" someone, 
   assert.deepEqual(lab.shirts.map(x => x.name), ['ada Tester', 'Debra Ortega']);
   assert.ok(!d.labels.some(l => l.name === 'Debra Ortega'), 'Debra is on ada\'s label, not her own');
   const labels = await C.ada.get(base + '/labels?skip=2');
-  assert.equal(labels.status, 200); assert.match(labels.data, /2.3333in/); assert.match(labels.data, /Floor 10/);
+  assert.equal(labels.status, 200); assert.match(labels.data, /2.3333in/); assert.match(labels.data, /10th floor/);
   assert.equal((labels.data.match(/class="lab"><\/div>/g) || []).length, 2, 'two used labels skipped');
   const csv = (await C.ada.get(base + '/export.csv')).data;
   assert.match(csv, /Label for,Branch,Floor,Shirt for,Size/); assert.match(csv, /ada Tester,Midland HQ,10,Debra Ortega,NEEDS SIZE/);

@@ -14,6 +14,8 @@ async function migrate() {
   await pool.query(`ALTER TABLE employees ADD CONSTRAINT roles_valid CHECK (roles <@ ARRAY['admin','mkt','comp','ccm','mkta','it']::text[])`);
   // Profile check-in: manager name, last confirmation, and employee change requests reviewed by an admin.
   await pool.query(`ALTER TABLE employees ADD COLUMN IF NOT EXISTS manager_name text`);
+  // Headquarters floor (HR's file, Dec 15 2026; shirt-order labels add it too).
+  await pool.query(`ALTER TABLE employees ADD COLUMN IF NOT EXISTS floor text`);
   await pool.query(`ALTER TABLE employees ADD COLUMN IF NOT EXISTS info_confirmed_at timestamptz`);
   await pool.query(`CREATE TABLE IF NOT EXISTS profile_requests (
     id serial PRIMARY KEY,
@@ -326,7 +328,7 @@ async function migrate() {
   await pool.query(`CREATE INDEX IF NOT EXISTS board_hours_emp_idx ON board_hours(employee_id, date)`);
   await pool.query(`INSERT INTO settings (key, value) VALUES ('points_board', '"volunteer"') ON CONFLICT DO NOTHING`);
   await pool.query(`ALTER TABLE import_batches DROP CONSTRAINT IF EXISTS import_batches_kind_check`);
-  await pool.query(`ALTER TABLE import_batches ADD CONSTRAINT import_batches_kind_check CHECK (kind IN ('roster','history','photos','profile_photos','sample_clear','remove_year'))`);
+  await pool.query(`ALTER TABLE import_batches ADD CONSTRAINT import_batches_kind_check CHECK (kind IN ('roster','history','photos','profile_photos','sample_clear','remove_year','org'))`);
   await pool.query(`INSERT INTO settings (key, value) VALUES ('points_social', '"event"') ON CONFLICT DO NOTHING`);
   // Data protection (Eddie, Dec 12 2026): contact details encrypted at rest with keyed-hash lookups,
   // two-step sign-in for admin roles, and security alerts. See src/pii.js, src/totp.js, src/security.js.

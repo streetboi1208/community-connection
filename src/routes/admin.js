@@ -3,6 +3,7 @@ const express = require('express');
 const { q, one, many, tx, audit, setting } = require('../db');
 const A = require('../auth');
 const { Bad, str, int, bool, isoDate, hhmm, oneOf, today, parseCsv, toCsv } = require('../util');
+const { normFloor } = require('../floors');
 
 const { promoteWaitlist, SPOTS } = require('../waitlist');
 const pii = require('../pii');
@@ -296,7 +297,7 @@ r.get('/people', A.requirePerm('people.view', 'accounts.reset'), async (req, res
   const args = [mk, s, br, role, status, signin, dept, A.can(req.user, 'people.view') ? hrsF : '', today()];
   const { n } = await one(`SELECT count(*)::int AS n FROM employees e ${where}`, args);
   const rows = await many(
-    `SELECT e.id, e.emp_no, e.first_name, e.last_name, e.username, e.roles, e.active, e.officer, e.title,
+    `SELECT e.id, e.emp_no, e.first_name, e.last_name, e.username, e.roles, e.active, e.officer, e.title, e.floor,
             mk.name AS market, b.name AS branch, d.name AS department,
             (SELECT COALESCE(sum(minutes),0)::int FROM hours WHERE employee_id=e.id AND status='approved' AND date >= date_trunc('year', $9::date)) AS ytd_min
        FROM employees e JOIN markets mk ON mk.id=e.market_id LEFT JOIN branches b ON b.id=e.branch_id LEFT JOIN departments d ON d.id=e.department_id
@@ -316,7 +317,7 @@ r.get('/people/:id', A.requirePerm('people.view', 'accounts.reset'), async (req,
   }
   const e = await one(
     `SELECT e.id, e.emp_no, e.first_name, e.last_name, e.username, e.roles, e.active, e.officer, e.title, e.hire_date,
-            e.market_id, e.branch_id, e.department_id, e.manager_name, e.manager_id, e.is_manager,
+            e.market_id, e.branch_id, e.department_id, e.manager_name, e.manager_id, e.is_manager, e.floor,
             (SELECT count(*)::int FROM employees x WHERE x.manager_id=e.id AND x.active AND x.id<>e.id) AS direct_reports, (SELECT mm.first_name || ' ' || mm.last_name FROM employees mm WHERE mm.id=e.manager_id) AS manager_link, e.info_confirmed_at, e.shirt_size, e.must_change, e.locked_until,
             (e.pass_hash IS NOT NULL) AS has_account, (e.totp_enabled_at IS NOT NULL) AS mfa_enrolled,
             CASE WHEN $2 THEN e.phone END AS phone, CASE WHEN $2 THEN e.personal_email END AS personal_email,
@@ -366,6 +367,8 @@ r.patch('/people/:id', A.requirePerm('people.edit'), async (req, res) => {
   if (b.title !== undefined) set.title = str(b.title, 'Title', { max: 80, required: false });
   if (b.manager_name !== undefined) set.manager_name = str(b.manager_name, 'Manager', { max: 120, required: false }) || null;
   if (b.officer !== undefined) set.officer = bool(b.officer);
+  // Headquarters floor (HR's file loads it; admins can correct it here).
+  if (b.floor !== undefined) set.floor = normFloor(str(b.floor, 'Floor', { max: 20, required: false }));
   if (b.manager_id !== undefined) {
     const mid = b.manager_id ? int(b.manager_id, 'Manager', { min: 1 }) : null;
     if (mid === e.id) throw new Bad('Someone can\'t be their own manager.');
