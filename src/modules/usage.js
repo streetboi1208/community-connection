@@ -3,7 +3,7 @@
 // The browser (public/track.js) sends a visit when a page opens, every 30 seconds while it's on screen, and once
 // more when it closes. Survey pages (/s/ and /hub/s/) never load the tracker, so anonymous surveys stay anonymous.
 // Nothing is recorded while an admin is in View as, so the person being viewed doesn't get their visits.
-// Who sees the report: anyone with reports.hours; market admins only see their own market.
+// Who sees the report: Administrators only (Eddie, Dec 15 2026: not Compliance or Market admins).
 const express = require('express');
 const { q, one, many } = require('../db');
 const A = require('../auth');
@@ -11,8 +11,8 @@ const { isoDate, oneOf, today, toCsv } = require('../util');
 
 const name = 'usage';
 const r = express.Router();
-const perm = A.requirePerm('reports.hours');
-async function perms(user) { return A.can(user, 'reports.hours') ? ['usage.view'] : []; }
+const perm = A.requirePerm('usage.view');
+async function perms(user) { return A.can(user, 'usage.view') ? ['usage.view'] : []; }
 
 async function migrate(pool) {
   // One row per page visit, with the seconds the page was on screen.

@@ -573,3 +573,7 @@ tbody tr.click:hover{background:var(--surface-2)}
 .mpick .mprow:hover,.mpick .mprow:focus-visible{border-color:var(--navy);background:var(--surface-2)}
 .mpick .mprow b{color:var(--navy)}
 .mpick .toggle{margin-top:6px}
+
+/* Shirt size: "Same size as last time?" on sign-up (Dec 15 2026) */
+.szq{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.szq[hidden]{display:none}

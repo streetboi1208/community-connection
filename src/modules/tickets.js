@@ -197,7 +197,7 @@ const signedIn = (req, res, next) => {
   next();
 };
 // Marketing, Market admins (their own market) and Administrators manage ticketed events.
-const canManage = user => A.can(user, 'opps.create');
+const canManage = user => A.can(user, 'tickets.manage');
 const manage = (req, res, next) => signedIn(req, res, () => (canManage(req.user) ? next() : res.status(403).json({ error: "You don't have access to that." })));
 function inScope(user, marketId) {
   const m = A.marketScope(user);

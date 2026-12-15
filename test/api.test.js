@@ -97,11 +97,17 @@ test('employees cannot reach admin pages', async () => {
 });
 
 let oppId, shiftId;
-test('Marketing can create CNB events but not volunteer opportunities', async () => {
+test('Marketing creates ticketed events only: no volunteer, CNB or off-the-clock events', async () => {
   const c = await new Client().login('max.mkt');
   const body = { otype: 'community', market_id: M['Permian Basin'], title: 'Food sort', nonprofit: 'Food Bank', location: 'Warehouse', shifts: [{ date: addDays(3), start: '09:00', end: '12:00', capacity: 1 }] };
   assert.equal((await c.post('/api/admin/opps', body)).status, 403);
-  assert.equal((await c.post('/api/admin/opps', { ...body, otype: 'bank', title: 'Float build' })).status, 200);
+  assert.equal((await c.post('/api/admin/opps', { ...body, otype: 'bank', title: 'Float build' })).status, 403);
+  assert.equal((await c.post('/api/admin/opps', { ...body, otype: 'social', title: 'Happy hour' })).status, 403);
+  assert.equal((await c.get('/api/admin/opps')).status, 403, 'no sign-up lists either');
+  const perms = (await c.get('/api/mods')).data.perms;
+  assert.ok(perms.includes('tickets.manage'), 'ticketed events stay with Marketing');
+  assert.ok(!perms.includes('giveaways.manage'), 'shirt hand-outs belong to the Culture Committee');
+  assert.ok(!perms.includes('usage.view'));
 });
 
 test('Administrator creates an opportunity; sign-up respects capacity', async () => {
@@ -614,11 +620,9 @@ test('app usage: visits and time on screen are recorded and reported', async () 
   const csv = await a.get('/api/admin/reports/usage?format=csv&kind=people');
   assert.match(csv.data, /^Employee,Market,Branch,Department,Visits,Minutes/);
   assert.match(csv.data, /No visits/);
-  // A Lubbock market admin only sees Lubbock.
+  // Administrators only (Eddie, Dec 15 2026): not Market admins or Compliance.
   const lu = await new Client().login('lu.mkta');
-  const lr = await lu.get('/api/admin/reports/usage');
-  assert.equal(lr.status, 200);
-  assert.equal(lr.data.total.visits, 0, 'Permian Basin visits are not shown to a Lubbock market admin');
+  assert.equal((await lu.get('/api/admin/reports/usage')).status, 403);
   assert.equal((await e.get('/api/admin/reports/usage')).status, 403);
   // The full preview loads the tracker; survey paths are skipped by the tracker itself.
   assert.match((await e.get('/preview')).data, /src="\/track\.js"/);

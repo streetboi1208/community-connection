@@ -138,7 +138,7 @@
     function redrawGuests() { const box = document.getElementById('tkGuests'); if (box && t0) box.innerHTML = guestRows(t0); okNow(); }
     if (tg && t0 && window.CC_GUESTS) {
       // Tapping a saved guest fills the first empty name, or adds a seat when there's room.
-      window.CC_GUESTS.wire(tg, { rows: () => st.guests, redraw: redrawGuests, opts: { onInput: okNow },
+      window.CC_GUESTS.wire(tg, { rows: () => st.guests, redraw: redrawGuests, removed: () => vEvents(), opts: { onInput: okNow },
         add: () => { const empty = st.guests.find(x => !x.gid && !x.name.trim()); if (empty) return empty; if (st.guests.length >= Math.min(t0.max_guests, t0.left - 1)) return null; st.guests.push({ name: '' }); setTimeout(() => vEvents(), 0); return st.guests[st.guests.length - 1]; } });
     }
   }

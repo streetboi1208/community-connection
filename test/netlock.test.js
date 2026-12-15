@@ -84,7 +84,7 @@ test('test as if off-network: only that Administrator sees the block, master swi
   // The settings page stays open so the test can be stopped; other people are unaffected; sign-in and Home work.
   assert.equal((await from(C.ada, HOME, 'GET', '/api/admin/netlock')).data.test.on, true);
   assert.equal((await from(C.ada, HOME, 'GET', '/api/me')).status, 200);
-  assert.equal((await from(C.mia, HOME, 'GET', '/api/admin/opps')).status, 200);
+  assert.equal((await from(C.mia, HOME, 'GET', '/api/admin/tickets')).status, 200);
   // Team Hub pages show the friendly page.
   const hub = await from(C.ada, HOME, 'GET', '/hub/');
   assert.equal(hub.status, 403);
@@ -116,8 +116,8 @@ test('saving: addresses checked, cleaned and logged; a range check without savin
 
 test('dry run: nobody is blocked; would-be blocks are logged once per person and section', async () => {
   assert.equal((await save(C.ada, HOME, { enabled: true, dry_run: true })).status, 200);
-  for (let i = 0; i < 3; i++) assert.equal((await from(C.mia, HOME, 'GET', '/api/admin/opps')).status, 200);
-  assert.equal((await from(C.mia, BANK, 'GET', '/api/admin/opps')).status, 200);
+  for (let i = 0; i < 3; i++) assert.equal((await from(C.mia, HOME, 'GET', '/api/admin/tickets')).status, 200);
+  assert.equal((await from(C.mia, BANK, 'GET', '/api/admin/tickets')).status, 200);
   const rows = await many(`SELECT detail FROM audit_log WHERE action='netlock.would_block'`);
   assert.equal(rows.length, 1);
   assert.equal(rows[0].detail.ip, HOME);
@@ -133,15 +133,15 @@ test('lock-out guard: can\'t switch on unless your own address is on the list', 
 });
 
 test('on: blocks chosen sections outside the bank, API and pages; bank addresses and other sections pass', async () => {
-  const b = await from(C.mia, HOME, 'GET', '/api/admin/opps');
+  const b = await from(C.mia, HOME, 'GET', '/api/admin/tickets');
   assert.equal(b.status, 403);
   assert.equal(b.data.networkOnly, true);
   assert.equal(b.data.test, false);
-  assert.equal((await from(C.mia, BANK, 'GET', '/api/admin/opps')).status, 200);
+  assert.equal((await from(C.mia, BANK, 'GET', '/api/admin/tickets')).status, 200);
   assert.deepEqual((await from(C.mia, HOME, 'GET', '/api/netlock')).data.sections.map(x => x.key), ['hub', 'admin']);
   assert.deepEqual((await from(C.mia, BANK, 'GET', '/api/netlock')).data.sections, []);
   // A visitor can't claim a bank address: only the address the proxy added (the last one) counts.
-  assert.equal((await from(C.mia, HOME, 'GET', '/api/admin/opps', null, { spoof: BANK })).status, 403);
+  assert.equal((await from(C.mia, HOME, 'GET', '/api/admin/tickets', null, { spoof: BANK })).status, 403);
   // Not chosen: training and everyday employee screens.
   assert.equal((await from(C.eve, HOME, 'GET', '/api/training')).status, 200);
   assert.equal((await from(C.eve, HOME, 'GET', '/api/me')).status, 200);
@@ -158,15 +158,15 @@ test('from outside while on: settings page open, but it can only switch off or t
   const a = await one(`SELECT message FROM security_alerts WHERE kind='netlock_changed' ORDER BY id DESC LIMIT 1`);
   assert.match(a.message, /from outside the bank network/);
   assert.equal((await one(`SELECT count(*)::int AS n FROM security_alerts WHERE kind='netlock_changed'`)).n, before + 1);
-  assert.equal((await from(C.mia, HOME, 'GET', '/api/admin/opps')).status, 200);
+  assert.equal((await from(C.mia, HOME, 'GET', '/api/admin/tickets')).status, 200);
 });
 
 test('break glass: NETLOCK_FORCE_OFF turns all blocking off', async () => {
   assert.equal((await save(C.ada, BANK, { enabled: true, dry_run: false })).status, 200);
-  assert.equal((await from(C.mia, HOME, 'GET', '/api/admin/opps')).status, 403);
+  assert.equal((await from(C.mia, HOME, 'GET', '/api/admin/tickets')).status, 403);
   process.env.NETLOCK_FORCE_OFF = 'true';
   try {
-    assert.equal((await from(C.mia, HOME, 'GET', '/api/admin/opps')).status, 200);
+    assert.equal((await from(C.mia, HOME, 'GET', '/api/admin/tickets')).status, 200);
     assert.equal((await from(C.ada, BANK, 'GET', '/api/admin/netlock')).data.status, 'force_off');
   } finally { delete process.env.NETLOCK_FORCE_OFF; }
   assert.equal((await save(C.ada, BANK, { enabled: false })).status, 200);

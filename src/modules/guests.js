@@ -17,7 +17,8 @@ const A = require('../auth');
 const { Bad, int, oneOf, today } = require('../util');
 
 const name = 'guests';
-const SIZES = ['XS', 'S', 'M', 'L', 'XL', '2XL', '3XL'];
+// Guests can be kids, so youth sizes are allowed here (never for employees).
+const SIZES = require('../sizes').GUEST;
 const RELATIONSHIPS = ['Spouse or partner', 'Child', 'Grandchild', 'Parent', 'Grandparent', 'Sibling', 'Other family', 'Friend'];
 
 async function migrate(pool) {

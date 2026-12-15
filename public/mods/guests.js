@@ -16,7 +16,16 @@
 .gcard{display:flex;gap:12px;align-items:flex-start;padding:12px 0;border-top:1px solid var(--line)}.gcard:first-child{border-top:0}
 .gcard .gmain{flex:1;min-width:0}.gcard .gacts{display:flex;gap:6px;flex-wrap:wrap}
 .gdup{border:1px solid var(--line);border-radius:10px;padding:10px 12px;display:flex;flex-direction:column;gap:6px}
-.gdup label{display:flex;gap:8px;align-items:center}`;
+.gdup label{display:flex;gap:8px;align-items:center}
+.gpk2{border:1px solid var(--line);border-radius:12px;background:var(--surface);padding:10px 12px;display:flex;flex-direction:column;gap:8px}
+.gpk2 .gpkh{display:flex;align-items:baseline;gap:4px 8px;flex-wrap:wrap}.gpk2 .gpkh b{flex:1}.gpk2 .gpkh small{flex-basis:100%;order:3}.gpk2 .gpkh a{font-size:.85rem}
+.gpkl{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:8px}
+.gopt{display:flex;align-items:center;gap:10px;text-align:left;border:1.5px solid var(--line);background:#fff;border-radius:10px;padding:8px 10px;cursor:pointer;color:var(--fg);font:inherit;min-height:52px}
+.gopt .gav{flex:none;width:32px;height:32px;border-radius:50%;background:#e9ebf2;color:var(--navy,#26337a);display:grid;place-items:center;font-weight:700;font-size:.8rem}
+.gopt .gtx{display:flex;flex-direction:column;min-width:0}.gopt .gtx b{font-size:.92rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.gopt .gtx small{color:var(--muted,#666);font-size:.78rem}
+.gopt[aria-checked="true"]{border-color:var(--red);background:#fff5f5}.gopt[aria-checked="true"] .gav{background:var(--red);color:#fff}
+.gopt:disabled{opacity:.45;cursor:not-allowed}
+.gszq{flex-basis:100%;font-size:.8rem}`;
   document.head.appendChild(css);
 
   // ---------- shared picker ----------
@@ -27,13 +36,24 @@
       return this.list;
     },
     byId(id) { return (this.list || []).find(g => g.id === Number(id)); },
-    // Saved guests the employee can tap to add (leaves out anyone already added).
+    // Everyone the employee has saved, as cards to tick (Eddie, Dec 15 2026: "I need to visibly see where I can select
+    // somebody I already saved"). Ticked = coming with you; tap again to take them off. Typing a new name still works below.
     chips(rows, canAdd) {
       const { esc } = C();
+      const list = this.list || [];
+      if (!list.length) return '<small class="muted">Anyone you add is saved to <a href="#/guests">My Guests</a>, so next time you just tap their name.</small>';
       const taken = new Set(rows.map(g => g.gid).filter(Boolean));
-      const left = (this.list || []).filter(g => !taken.has(g.id));
-      if (!left.length) return '';
-      return `<div class="gpk" role="group" aria-label="Your saved guests"><small class="muted">Tap someone you've brought before:</small>${left.slice(0, 12).map(g => `<button type="button" class="chip" data-gpick="${g.id}" ${canAdd ? '' : 'disabled'}>+ ${esc(g.name)}</button>`).join('')}</div>`;
+      const ini = n => esc(n.split(' ').map(x => x[0]).slice(0, 2).join('').toUpperCase());
+      return `<div class="gpk2" role="group" aria-label="Your saved guests"><div class="gpkh"><b>Your Saved Guests</b><small class="muted">Tap to bring them. Tap again to take them off.</small><a href="#/guests">Manage</a></div>
+        <div class="gpkl">${list.map(g => { const on = taken.has(g.id); const sub = [g.relationship, g.shirt_size ? 'Shirt ' + g.shirt_size : '', g.times ? `Came ${g.times}×` : ''].filter(Boolean).join(' · ');
+          return `<button type="button" class="gopt" role="checkbox" aria-checked="${on}" ${on ? `data-gunpick="${g.id}"` : `data-gpick="${g.id}"`} ${on || canAdd ? '' : 'disabled'}><span class="gav" aria-hidden="true">${on ? '✓' : ini(g.name)}</span><span class="gtx"><b>${esc(g.name)}</b>${sub ? `<small>${esc(sub)}</small>` : ''}</span></button>`; }).join('')}</div>
+        ${canAdd ? '' : '<small class="muted">That\'s the most guests for this one. Take someone off to pick someone else.</small>'}</div>`;
+    },
+    // Under a guest's shirt size: the size saved last time, so they can confirm it's still right.
+    sizeAsk(g) {
+      if (!g._lastSize) return '';
+      const { esc } = C();
+      return g.size === g._lastSize ? `<small class="muted gszq">Same size as last time (${esc(g._lastSize)})? Change it if ${esc(String(g.name || '').split(' ')[0] || 'they')} needs a different one.</small>` : '';
     },
     // The name part of one guest row: the saved person, or a name box with suggestions and "Did you mean".
     nameHtml(g, i, label) {
@@ -57,20 +77,21 @@
     // A saved guest as a row: keeps the event's own fields (shirt size, age group) when they still apply.
     fill(g, s, opts = {}) {
       Object.assign(g, { name: s.name, gid: s.id, new_ok: false, _dym: null });
-      if (opts.sizes && s.shirt_size && !g.size) g.size = s.shirt_size;
+      if (opts.sizes && s.shirt_size && !g.size) { g.size = s.shirt_size; g._lastSize = s.shirt_size; }
       if (opts.ages && s.age_group && !g.age && opts.ages.includes(s.age_group)) g.age = s.age_group;
       return g;
     },
-    clean: rows => rows.map(g => { const o = { ...g }; delete o._dym; return o; }),
+    clean: rows => rows.map(g => { const o = { ...g }; Object.keys(o).forEach(k => { if (k[0] === '_') delete o[k]; }); return o; }),
     // Wires a container that holds guest rows. rows() returns the live array; redraw() repaints the rows;
     // add() makes a new row (or returns null when full).
-    wire(box, { rows, redraw, add, opts = {} }) {
+    wire(box, { rows, redraw, add, removed, opts = {} }) {
       const self = this;
       const set = (i, id) => { const s = self.byId(id); if (s) self.fill(rows()[i], s, opts); redraw(); };
       box.addEventListener('click', e => {
         const b = e.target.closest('button'); if (!b) return;
         const d = b.dataset;
         if (d.gpick) { const row = add(); if (row) { self.fill(row, self.byId(d.gpick), opts); redraw(); } return; }
+        if (d.gunpick) { const i = rows().findIndex(g => g.gid === Number(d.gunpick)); if (i >= 0) { rows().splice(i, 1); (removed || redraw)(); } return; }
         if (d.gsel) { const [i, id] = d.gsel.split('|'); return set(Number(i), id); }
         if (d.gnew) { const g = rows()[Number(d.gnew)]; g.new_ok = true; g._dym = null; const el = box.querySelector(`[data-gdym="${d.gnew}"]`); if (el) el.innerHTML = ''; return; }
         if (d.gclear) { const g = rows()[Number(d.gclear)]; Object.assign(g, { name: '', gid: null, new_ok: false, _dym: null }); redraw(); const inp = box.querySelector(`[data-gn="${d.gclear}"]`); if (inp) inp.focus(); }

@@ -60,7 +60,7 @@ r.get('/opps/:id', A.requirePerm('opps.create', 'rosters.view', 'kiosk.run'), as
 async function saveOpp(req, id) {
   const b = req.body || {};
   const otype = oneOf(b.otype || 'community', 'Type', ['community', 'bank', 'social']);
-  // Marketing creates events only (CNB and off-the-clock), not volunteer opportunities.
+  // Only roles that can create volunteer opportunities post them (Marketing creates ticketed events only).
   if (otype === 'community' && !A.can(req.user, 'opps.createVolunteer')) throw new Bad('Your role can create CNB and off-the-clock events, not volunteer opportunities.', 403);
   const marketId = int(b.market_id, 'Market', { min: 1 });
   assertMarket(req.user, marketId);
@@ -563,9 +563,10 @@ r.get('/summary', async (req, res) => {
   const m = A.marketScope(req.user);
   const out = {};
   if (A.can(req.user, 'hours.approve')) {
-    out.hours = (await one(`SELECT (SELECT count(*) FROM hours h JOIN employees e ON e.id=h.employee_id WHERE h.status='pending' AND ($1::int IS NULL OR e.market_id=$1))::int
-        + (SELECT count(*) FROM board_hours h JOIN employees e ON e.id=h.employee_id WHERE h.status='pending' AND ($1::int IS NULL OR e.market_id=$1))::int AS n`, [m])).n;
-    out.seats = (await one(`SELECT count(*)::int AS n FROM board_seats bs JOIN employees e ON e.id=bs.employee_id WHERE bs.status='pending' AND ($1::int IS NULL OR e.market_id=$1)`, [m])).n;
+    out.hours = (await one(`SELECT count(*)::int AS n FROM hours h JOIN employees e ON e.id=h.employee_id WHERE h.status='pending' AND ($1::int IS NULL OR e.market_id=$1)`, [m])).n;
+    // Board seats and board hours waiting: reviewed together on Board Service (#/admin/boards).
+    out.board = (await one(`SELECT (SELECT count(*) FROM board_hours h JOIN employees e ON e.id=h.employee_id WHERE h.status='pending' AND ($1::int IS NULL OR e.market_id=$1))::int
+        + (SELECT count(*) FROM board_seats bs JOIN employees e ON e.id=bs.employee_id WHERE bs.status='pending' AND ($1::int IS NULL OR e.market_id=$1))::int AS n`, [m])).n;
   }
   if (A.can(req.user, 'people.view')) {
     out.terms = (await require('../terms').declined(m)).length;

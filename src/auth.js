@@ -190,9 +190,11 @@ const can = (user, perm) => {
   const r = user?.roles || [];
   if (r.includes('admin')) return true;
   const P = {
-    'opps.create': ['mkt', 'mkta'],
+    // Marketing creates ticketed events only (Eddie, Dec 15 2026): no volunteer opportunities, no CNB or off-the-clock events.
+    'opps.create': ['mkta'],
     'opps.createVolunteer': ['mkta'],
-    'rosters.view': ['mkt', 'ccm', 'mkta'],
+    'tickets.manage': ['mkt', 'mkta'],
+    'rosters.view': ['ccm', 'mkta'],
     'kiosk.run': ['ccm'],
     'people.view': ['mkta'],
     'accounts.reset': ['mkta', 'it'],   // IT help desk: find people and reset sign-ins, nothing else
@@ -200,6 +202,7 @@ const can = (user, perm) => {
     'hours.approve': ['mkta'],
     'reports.hours': ['comp', 'mkta'],
     'reports.cra': ['comp'],
+    'usage.view': [],           // App usage (who opens which pages): Administrators only, not Compliance (Eddie, Dec 15 2026)
     'roster.import': [],
     'data.import': [],          // real-data import tools and clearing sample data: Administrators only
     'photos.manage': ['mkt'],   // event photo albums: Marketing and Administrators
