@@ -3391,13 +3391,16 @@
     const st = d.stats, set = d.settings;
     const when = x => x ? new Date(x).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '—';
     const REP = { none: 'Once', weekly: 'Every week', monthly: 'Every month' };
-    const KIND = { shift_reminder: 'Shift reminder', campaign: 'Scheduled message', day_of: 'Day-of update' };
+    const KIND = { shift_reminder: 'Shift reminder', board_reminder: 'Board time reminder', campaign: 'Scheduled message', day_of: 'Day-of update' };
     main.innerHTML = `<a class="back" href="#/admin">${I.left}Admin Desk</a><h1>App Notifications</h1>
       <div class="kpis"><div class="kpi"><b>${st.people}</b><span>People with notifications on</span><small>of ${st.employees} employees</small></div><div class="kpi"><b>${st.devices}</b><span>Devices</span></div><div class="kpi"><b>${w.openNow ? 'Open' : 'Closed'}</b><span>Sending window now</span><small>${w.openNow ? 'Until 5 PM Central' : 'Next: ' + when(w.nextOpen)}</small></div></div>
       <div class="note"><b>When anything goes out</b> (texts, notifications, emails): 8 AM to 5 PM Central, Monday to Friday, never on Federal Reserve holidays or the extra closed days below. Shift reminders go about ${set.push_reminder_hours} hours ahead; a weekend or holiday event gets its reminder the business day before, at 3 PM. The only exception is a day-of update an event's organizer sends from the event's sign-up list. iPhones need the app added to the Home Screen (iOS 16.4 or later) to get notifications.</div>
       <form class="panel" id="psf2" style="max-width:560px"><h2>Shift Reminders</h2>
         <label class="toggle"><input type="checkbox" name="push_shift_reminders" ${set.push_shift_reminders ? 'checked' : ''}><span class="sw"></span><small>Remind people before each shift they signed up for</small></label>
         <div class="field"><label for="prh">Hours before</label><input class="input" id="prh" name="push_reminder_hours" type="number" min="1" max="72" value="${set.push_reminder_hours}"><small>Also used for text reminders.</small></div>
+        <h2>Board Time Reminders</h2>
+        <label class="toggle"><input type="checkbox" name="push_board_reminders" ${set.push_board_reminders ? 'checked' : ''}><span class="sw"></span><small>Each month, remind people with a board seat to log last month's board time</small></label>
+        <div class="field"><label for="pbd">Day of the month</label><input class="input" id="pbd" name="push_board_day" type="number" min="1" max="28" value="${set.push_board_day}"><small>Goes out that day during business hours (or the next business day). Skipped if they already logged time for that board last month. Opens the board-hours form for that seat.</small></div>
         <button class="btn red">Save</button></form>
       <form class="panel" id="pcf" style="max-width:640px"><h2>Schedule a Message</h2>
         <p class="muted" style="margin:0">For program news like "New volunteer opportunities are up." Goes to everyone who turned on notifications.</p>
@@ -3422,7 +3425,7 @@
         ${d.log.map(x => `<tr><td>${when(x.at)}</td><td>${KIND[x.kind] || esc(x.kind)}</td><td>${esc(x.title)}</td><td class="num">${x.people}</td><td class="num">${x.delivered}</td></tr>`).join('')}</tbody></table></div>` : '<p class="muted">Nothing sent yet.</p>'}</div>`;
     $('#psf2').addEventListener('submit', async e => {
       e.preventDefault(); const f = e.target;
-      try { await api('PUT', '/admin/push/settings', { push_shift_reminders: f.push_shift_reminders.checked, push_reminder_hours: Number(f.push_reminder_hours.value) }); toast('Saved.'); } catch (err) { toast(err.message); }
+      try { await api('PUT', '/admin/push/settings', { push_shift_reminders: f.push_shift_reminders.checked, push_reminder_hours: Number(f.push_reminder_hours.value), push_board_reminders: f.push_board_reminders.checked, push_board_day: Number(f.push_board_day.value) }); toast('Saved.'); } catch (err) { toast(err.message); }
     });
     $('#pcf').addEventListener('submit', async e => {
       e.preventDefault(); const f = formData(e.target);

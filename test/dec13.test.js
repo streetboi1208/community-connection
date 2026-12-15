@@ -335,3 +335,30 @@ test('gallery: cover + description by Marketing; employees share photos that wai
   assert.equal(mine.length, 2); assert.ok(mine.every(x => x.status === 'approved'));
   assert.ok(mktId);
 });
+
+test('board time: monthly reminder per current seat, skipped if last month is logged, once per month, admin day setting', async () => {
+  const id = await emp('bo.board', [], M['Permian Basin']);
+  await q('UPDATE board_seats SET is_current=false'); // only this test's seats count
+  const seat = (org, status) => one(`INSERT INTO board_seats (employee_id, org_name, title, start_date, status) VALUES ($1,$2,'Member','2026-06-01',$3) RETURNING id`, [id, org, status]);
+  const a = await seat('Food Bank', 'approved'), b = await seat('Library Friends', 'approved'), c = await seat('Pending Board', 'pending');
+  await q(`INSERT INTO board_hours (employee_id, board_seat_id, date, minutes, status) VALUES ($1,$2,'2026-12-10',60,'pending')`, [id, b.id]);
+  await setS('push_board_reminders', true); await setS('push_board_day', 1);
+  const jan4 = new Date('2027-01-04T15:00:00Z'); // Monday 9 AM Central
+  assert.equal(await Push.boardReminders(jan4), 1, 'only the seat with nothing logged in December');
+  const log = await one(`SELECT kind, title FROM push_log WHERE dedupe_key=$1`, [`board:${a.id}:2026-12`]);
+  assert.equal(log.kind, 'board_reminder');
+  assert.ok(!(await one(`SELECT 1 AS x FROM push_log WHERE dedupe_key IN ($1,$2)`, [`board:${b.id}:2026-12`, `board:${c.id}:2026-12`])));
+  assert.equal(await Push.boardReminders(jan4), 0, 'once per month');
+  await setS('push_board_day', 10);
+  assert.equal(await Push.boardReminders(new Date('2027-02-04T15:00:00Z')), 0, 'waits for the set day');
+  assert.equal(await Push.boardReminders(new Date('2027-02-10T15:00:00Z')), 2, 'both seats in February (nothing logged in January)');
+  await setS('push_board_reminders', false);
+  assert.equal(await Push.boardReminders(new Date('2027-03-10T15:00:00Z')), 0, 'switched off');
+  // Admin setting saves.
+  const ad = await new Client().login('ada.admin');
+  const r = await ad.req('PUT', '/api/admin/push/settings', { push_reminder_hours: 24, push_shift_reminders: true, push_board_reminders: true, push_board_day: 5 });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  const s = (await ad.get('/api/admin/push')).data.settings;
+  assert.equal(s.push_board_day, 5); assert.equal(s.push_board_reminders, true);
+  assert.equal((await ad.req('PUT', '/api/admin/push/settings', { push_reminder_hours: 24, push_board_day: 31 })).status, 400);
+});
