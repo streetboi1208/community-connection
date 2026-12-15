@@ -292,16 +292,14 @@ async function secret() {
   }
   return s;
 }
-async function sign(kind, id) {
-  const body = `${kind}${id}`;
-  const mac = crypto.createHmac('sha256', await secret()).update(body).digest('base64url').slice(0, 22);
-  return `${body}-${mac}`;
-}
+async function mac(body) { return crypto.createHmac('sha256', await secret()).update(body).digest('base64url').slice(0, 22); }
+async function sign(kind, id) { const body = `${kind}${id}`; return `${body}-${await mac(body)}`; }
 async function verify(token) {
   const m = String(token || '').match(/^([st])(\d{1,9})-([A-Za-z0-9_-]{22})$/);
   if (!m) return null;
-  const want = (await sign(m[1], m[2])).split('-').pop();
-  const ok = want.length === m[3].length && crypto.timingSafeEqual(Buffer.from(want), Buffer.from(m[3]));
+  // The signature is base64url, so it can itself contain "-": compare it whole, never split the token on "-".
+  const want = await mac(m[1] + m[2]);
+  const ok = crypto.timingSafeEqual(Buffer.from(want), Buffer.from(m[3]));
   return ok ? { kind: m[1], id: Number(m[2]) } : null;
 }
 const icsEsc = s => String(s || '').replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');
