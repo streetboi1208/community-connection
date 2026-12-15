@@ -595,6 +595,16 @@ async function migrate() {
     FROM old JOIN cleared ON cleared.id=old.id`);
   // Terms revision allowing employees to share event photos with family and friends (Dec 13 2026).
   await require('../src/terms').migratePhotoSharing(pool);
+  // Headshot file names Eddie confirmed belong to someone under a married name (Dec 15 2026), remembered as picks for
+  // Admin Desk > Data imports > Profile photos. Added only if the person exists and the name has no pick yet.
+  // Runs once (marker setting), so a pick an admin later clears stays cleared.
+  if (!(await pool.query(`SELECT 1 FROM settings WHERE key='profile_photo_picks_seeded'`)).rowCount) {
+  for (const [file, empNo] of [['morgan janisch', 'W-MLUERA'], ['martha barraza', 'W-MMANRIQUEZ'], ['makenzie bradley', 'W-MPOGUE'], ['kristen phipps', 'W-KSUNDQUIST']]) {
+    await pool.query(`INSERT INTO settings (key, value) SELECT 'profile_photo_picks', jsonb_build_object($1::text, e.id) FROM employees e WHERE e.emp_no=$2
+      ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value || settings.value`, [file, empNo]);
+  }
+  await pool.query(`INSERT INTO settings (key, value) VALUES ('profile_photo_picks_seeded', '"2026-12-15"') ON CONFLICT DO NOTHING`);
+  }
   // Feature modules (tickets, raffles, rewards store...) create their own tables. See src/modules/index.js.
   await require('../src/modules').migrate(pool);
 }

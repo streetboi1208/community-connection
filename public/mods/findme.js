@@ -280,7 +280,7 @@
       <div class="fm-faces">${g.sample.map(f => `<div class="fm-face"><canvas data-photo="${esc(f.photo)}" data-box='${esc(JSON.stringify(f.box))}' width="160" height="160"></canvas><button type="button" data-rmface="${f.id}" title="Not the same person" aria-label="Remove this face">×</button></div>`).join('')}</div>
       <p class="meta">${g.faces} face${g.faces === 1 ? '' : 's'}${g.employee_id ? '' : ` · deleted in ${days(g.expires)} days unless named`}</p>
       ${g.employee_id ? `<p style="margin:0 0 6px"><b>${esc(g.name)}</b></p><button class="linkbtn" type="button" data-unname="${g.id}">Remove name and delete these faces</button>`
-        : `<form class="who" data-name="${g.id}"><input class="input" list="fmPeople" name="who" placeholder="Who is this?" aria-label="Who is this?"><button class="btn red sm" type="submit">Name</button></form>
+        : `${g.suggest ? `<p style="margin:0 0 6px;font-size:.9rem">Looks like <b>${esc(g.suggest.name)}</b> <small class="muted">(from their headshot)</small></p>` : ''}<form class="who" data-name="${g.id}"><input class="input" list="fmPeople" name="who" placeholder="Who is this?" aria-label="Who is this?" value="${g.suggest ? esc(g.suggest.name) : ''}"${g.suggest ? ` data-sid="${g.suggest.employee_id}"` : ''}><button class="btn red sm" type="submit">${g.suggest ? 'Yes, name' : 'Name'}</button></form>
            <p style="margin:6px 0 0"><button class="linkbtn" type="button" data-dismiss="${g.id}">Not an employee: don't keep</button></p>`}</div>`;
     main.innerHTML = `<a class="back" href="#/admin">${I.left}Admin Desk</a>` + band('<h1>Face Groups</h1><p>Find faces in event albums, then name each group. Named people see these photos in Find Me.</p>')
       + `<div class="fm-wrap" style="max-width:1100px">
@@ -314,7 +314,7 @@
     const pick = v => people.find(p => `${p.name}${p.place ? ' (' + p.place + ')' : ''}` === v) || people.filter(p => p.name.toLowerCase() === v.trim().toLowerCase()).slice(0, 2).reduce((a, p, i, l) => (l.length === 1 ? p : a), null);
     main.querySelectorAll('form[data-name]').forEach(f => f.addEventListener('submit', async e => {
       e.preventDefault();
-      const p = pick(f.who.value);
+      const p = (f.who.dataset.sid && people.find(x => String(x.id) === f.who.dataset.sid && x.name === f.who.value)) || pick(f.who.value);
       if (!p) return toast('Pick a name from the list.');
       try { const r = await api('PUT', '/admin/findme/groups/' + f.dataset.name, { employee_id: p.id }); toast(r.merged ? `Added to ${r.name}'s faces.` : `Named ${r.name}.`); vFaces(); } catch (err) { toast(err.message); }
     }));
@@ -409,7 +409,7 @@
           <button class="btn ghost sm" id="fmWipe" type="button">Delete everything</button></div>
         <div class="panel"><h2>How It's Built</h2><p class="muted" style="margin:0">Model: ${esc(d.model)} (open source, MIT license), runs in each person's browser. Selfies and photos are never uploaded for this. Templates are stored encrypted. Face data is deleted after ${Math.round(d.limits.expireDays / 30)} months without use, when someone leaves, or by an admin here.</p></div></div></div>
       <div class="panel"><h2>Consent Records</h2><p class="muted" style="margin-top:0">Who has Find Me on, under what consent, and when it ended. No face data is shown here. Employees can't delete their own face data (personnel policy); delete it here if HR asks.</p>
-        <table class="fm-log"><thead><tr><th>Person</th><th>How</th><th>Since</th><th>Ends</th><th>Ended</th><th></th></tr></thead><tbody>${d.people.map(p => `<tr><td>${esc(p.name)}</td><td>${{ company: 'Named in a face group', paper: 'Paper form (took own selfie)', in_app: 'Agreed in app' }[p.basis] || esc(p.basis)}</td><td>${esc(fmtDate(p.consented_at))}</td><td>${p.withdrawn_at ? '' : esc(fmtDate(p.expires_at))}</td><td>${p.withdrawn_at ? `${esc(fmtDate(p.withdrawn_at))} (${esc(why[p.ended_reason] || p.ended_reason || '')})` : ''}</td><td>${p.withdrawn_at ? '' : `<button class="linkbtn" type="button" data-del="${p.employee_id}" data-name="${esc(p.name)}">Delete face data</button>`}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">None yet.</td></tr>'}</tbody></table></div>
+        <table class="fm-log"><thead><tr><th>Person</th><th>How</th><th>Since</th><th>Ends</th><th>Ended</th><th></th></tr></thead><tbody>${d.people.map(p => `<tr><td>${esc(p.name)}</td><td>${{ company: 'Named in a face group', profile: 'Headshot (profile photo)', paper: 'Paper form (took own selfie)', in_app: 'Agreed in app' }[p.basis] || esc(p.basis)}</td><td>${esc(fmtDate(p.consented_at))}</td><td>${p.withdrawn_at ? '' : esc(fmtDate(p.expires_at))}</td><td>${p.withdrawn_at ? `${esc(fmtDate(p.withdrawn_at))} (${esc(why[p.ended_reason] || p.ended_reason || '')})` : ''}</td><td>${p.withdrawn_at ? '' : `<button class="linkbtn" type="button" data-del="${p.employee_id}" data-name="${esc(p.name)}">Delete face data</button>`}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">None yet.</td></tr>'}</tbody></table></div>
       <div class="panel"><h2>Activity Log</h2><table class="fm-log"><tbody>${d.log.map(x => `<tr><td>${esc(new Date(x.created_at).toLocaleString('en-US', { dateStyle: 'short', timeStyle: 'short' }))}</td><td>${esc(x.who || 'Automatic')}</td><td>${esc(ACT[x.action] || x.action)}</td><td>${detail(x)}</td></tr>`).join('') || '<tr><td class="muted">Nothing yet.</td></tr>'}</tbody></table></div>`;
     const f = document.getElementById('fmSet');
     f.threshold.addEventListener('input', () => { document.getElementById('fmThV').textContent = Number(f.threshold.value).toFixed(2); });
@@ -440,6 +440,15 @@
     }
   }
 
+  // For Admin Desk > Data imports > Profile photos: read the face in a headshot (largest face wins).
+  window.CC_FACES = {
+    async headshot(fileOrUrl, status) {
+      await faceapi(status);
+      const fs = await facesIn(await canvasFrom(fileOrUrl));
+      if (!fs.length) return null;
+      return fs.sort((a, b) => b.px.width * b.px.height - a.px.width * a.px.height)[0].d;
+    }
+  };
   window.CC_MODS.push({
     name: 'findme',
     routes: [[/^#\/findme$/, vFind], [/^#\/admin\/faces$/, vFaces], [/^#\/admin\/findme$/, vAdmin]],

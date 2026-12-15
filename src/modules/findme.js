@@ -62,7 +62,7 @@ async function migrate(pool) {
     withdrawn_at timestamptz,
     ended_reason text)`);
   // basis: 'in_app' = the employee agreed on the Find Me page; 'paper' = they took their own selfie, relying on the paper
-  // form on file; 'company' = an admin named them in a face group,
+  // form on file; 'profile' = their headshot was loaded as their starting face; 'company' = an admin named them in a face group,
   // relying on the consent CNB has on file (settings 'findme'.consent_basis).
   await pool.query(`ALTER TABLE findme_consents ADD COLUMN IF NOT EXISTS basis text NOT NULL DEFAULT 'in_app'`);
   await pool.query(`CREATE INDEX IF NOT EXISTS findme_consents_e ON findme_consents(employee_id, id DESC)`);
@@ -75,6 +75,9 @@ async function migrate(pool) {
     model text NOT NULL,
     created_at timestamptz NOT NULL DEFAULT now())`);
   await pool.query(`CREATE INDEX IF NOT EXISTS findme_samples_e ON findme_samples(employee_id)`);
+  // 'profile' = read from the person's headshot (Admin Desk > Data imports > Profile photos), Eddie Dec 15 2026.
+  await pool.query(`ALTER TABLE findme_samples DROP CONSTRAINT IF EXISTS findme_samples_source_check`);
+  await pool.query(`ALTER TABLE findme_samples ADD CONSTRAINT findme_samples_source_check CHECK (source IN ('selfie','confirmed','profile'))`);
   await pool.query(`CREATE TABLE IF NOT EXISTS findme_matches (
     employee_id int NOT NULL REFERENCES employees(id) ON DELETE CASCADE,
     photo text NOT NULL,
@@ -245,7 +248,7 @@ r.post('/findme/selfie', canUse, async (req, res) => {
     await audit(req.user.id, 'findme.consented', `employee:${req.user.id}`, { basis: 'paper', document: doc, dated: cfg.consent_basis.dated || null, expires: c.expires_at });
   }
   await tx(async c => {
-    await c.query('DELETE FROM findme_samples WHERE employee_id=$1', [req.user.id]);
+    await c.query(`DELETE FROM findme_samples WHERE employee_id=$1 AND source<>'profile'`, [req.user.id]);   // the headshot face stays
     await c.query('DELETE FROM findme_matches WHERE employee_id=$1 AND NOT confirmed', [req.user.id]);
     await c.query('DELETE FROM findme_checked WHERE employee_id=$1', [req.user.id]);
     await c.query(`INSERT INTO findme_samples (employee_id, source, descriptor_enc, model) VALUES ($1,'selfie',$2,$3)`, [req.user.id, enc(d), MODEL]);
@@ -441,7 +444,23 @@ r.get('/admin/findme/groups', grouper, async (req, res) => {
   const faces = gs.length ? await many(`SELECT id, group_id, photo, box FROM (SELECT f.*, row_number() OVER (PARTITION BY group_id ORDER BY id) AS rn FROM findme_faces f WHERE group_id = ANY($1::int[])) x WHERE rn <= 6`, [gs.map(g => g.id)]) : [];
   const by = {}; for (const f of faces) (by[f.group_id] = by[f.group_id] || []).push({ id: f.id, photo: f.photo, box: f.box });
   const optouts = (await many('SELECT employee_id FROM findme_optouts')).map(x => x.employee_id);
-  res.json({ keepDays: GROUP_KEEP_DAYS, groups: gs.map(g => ({ ...g, sample: by[g.id] || [], expires: g.employee_id ? null : new Date(Date.parse(g.created_at) + GROUP_KEEP_DAYS * 864e5) })), optouts });
+  // Name suggestions: the closest headshot face to each unnamed group, when it's within the strictness setting.
+  const suggest = {};
+  const open = gs.filter(g => !g.employee_id).map(g => g.id);
+  if (open.length) {
+    const cfg = await config();
+    const heads = (await many(`SELECT s.employee_id, s.descriptor_enc, e.first_name || ' ' || e.last_name AS name FROM findme_samples s JOIN employees e ON e.id=s.employee_id
+      WHERE s.source='profile' AND e.active AND NOT EXISTS (SELECT 1 FROM findme_optouts o WHERE o.employee_id=s.employee_id)`)).map(h => ({ ...h, d: dec(h.descriptor_enc) })).filter(h => h.d);
+    if (heads.length) {
+      for (const g of await many('SELECT id, centroid_enc FROM findme_groups WHERE id = ANY($1::int[])', [open])) {
+        const cd = dec(g.centroid_enc); if (!cd) continue;
+        let best = null;
+        for (const h of heads) { const x = dist(cd, h.d); if (!best || x < best.distance) best = { employee_id: h.employee_id, name: h.name, distance: Math.round(x * 1000) / 1000 }; }
+        if (best && best.distance <= cfg.threshold) suggest[g.id] = best;
+      }
+    }
+  }
+  res.json({ keepDays: GROUP_KEEP_DAYS, groups: gs.map(g => ({ ...g, suggest: suggest[g.id] || null, sample: by[g.id] || [], expires: g.employee_id ? null : new Date(Date.parse(g.created_at) + GROUP_KEEP_DAYS * 864e5) })), optouts });
 });
 r.get('/admin/findme/people', grouper, async (req, res) => {
   const people = await many(`SELECT e.id, e.first_name || ' ' || e.last_name AS name, COALESCE(b.name, d.name, '') AS place,
@@ -511,6 +530,41 @@ r.delete('/admin/findme/faces/:id', grouper, async (req, res) => {
 });
 
 // ---------- Administrators ----------
+// ---------- headshots as starting faces (Eddie, Dec 15 2026) ----------
+// When an admin loads profile photos, their browser reads the face in each headshot and saves it here as that person's
+// 'profile' sample, so Find Me works for them without a selfie and Face Groups can suggest names. Relies on the consent
+// basis on file (no basis named = not allowed). People who opted out are skipped. A selfie adds to it; it doesn't replace it.
+const loader = [signedIn, (req, res, next) => (A.can(req.user, 'data.import') || isAdmin(req.user) ? next() : res.status(403).json({ error: "You don't have access to that." }))];
+const headshotsOn = c => !!(c.enabled && c.consent_basis && c.consent_basis.document);
+r.get('/admin/findme/profile-faces', loader, async (req, res) => {
+  const cfg = await config();
+  const people = await many(`SELECT e.id, e.first_name || ' ' || e.last_name AS name, p.updated_at AS photo_at,
+      (SELECT max(s.created_at) FROM findme_samples s WHERE s.employee_id=e.id AND s.source='profile') AS face_at,
+      EXISTS (SELECT 1 FROM findme_optouts o WHERE o.employee_id=e.id) AS opted_out
+    FROM employees e JOIN profile_photos p ON p.employee_id=e.id WHERE e.active ORDER BY e.last_name, e.first_name`);
+  res.json({ on: headshotsOn(cfg), why: !cfg.enabled ? 'Find Me is switched off.' : headshotsOn(cfg) ? null : 'No consent basis is named on the Find Me admin page.',
+    people: people.map(p => ({ ...p, todo: !p.opted_out && (!p.face_at || Date.parse(p.face_at) < Date.parse(p.photo_at)) })) });
+});
+r.put('/admin/findme/profile-faces/:id', loader, async (req, res) => {
+  const cfg = await config();
+  if (!headshotsOn(cfg)) throw new Bad('Find Me is off or has no consent basis on file, so headshot faces aren\'t saved.', 409);
+  const id = Number(req.params.id) || 0;
+  const e = await one('SELECT id FROM employees WHERE id=$1 AND active', [id]);
+  if (!e) throw new Bad('Employee not found.', 404);
+  if (await one('SELECT 1 FROM findme_optouts WHERE employee_id=$1', [id])) return res.json({ ok: true, skipped: 'opted_out' });
+  const d = readDescriptor((req.body || {}).descriptor);
+  await tx(async c => {
+    await c.query(`DELETE FROM findme_samples WHERE employee_id=$1 AND source='profile'`, [id]);
+    await c.query(`INSERT INTO findme_samples (employee_id, source, descriptor_enc, model) VALUES ($1,'profile',$2,$3)`, [id, enc(d), MODEL]);
+    await c.query('DELETE FROM findme_checked WHERE employee_id=$1', [id]);   // check the gallery again with the new face
+    const has = (await c.query(`SELECT id FROM findme_consents WHERE employee_id=$1 AND withdrawn_at IS NULL AND expires_at > now() ORDER BY id DESC LIMIT 1`, [id])).rows[0];
+    if (has) await c.query('UPDATE findme_consents SET expires_at=GREATEST(expires_at, now() + make_interval(days => $2)) WHERE id=$1', [has.id, LIMITS.expireDays]);
+    else await c.query(`INSERT INTO findme_consents (employee_id, terms_version, expires_at, basis) VALUES ($1,$2, now() + make_interval(days => $3), 'profile')`, [id, TERMS_VERSION, LIMITS.expireDays]);
+  });
+  await audit(req.user.id, 'findme.profile_face', `employee:${id}`, { model: MODEL, basis: cfg.consent_basis.document });
+  res.json({ ok: true });
+});
+
 r.get('/admin/findme', admin, async (req, res) => {
   const cfg = await config();
   const people = await many(`SELECT c.employee_id, e.first_name || ' ' || e.last_name AS name, c.basis, c.consented_at, c.expires_at, c.withdrawn_at, c.ended_reason,

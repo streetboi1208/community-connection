@@ -75,3 +75,15 @@ Nine demo photos (the face-api.js sample party photos, plus mirrored and cropped
 5. **Accuracy and bias.** Face models are less accurate on some skin tones, ages and lighting. Watch the "Not me" count on the admin page and lower strictness if it climbs.
 6. **Privacy Guide and terms.** Add Find Me to the Privacy Guide and app terms (what is collected, why, how long, how to turn it off).
 7. **Records.** Keep the consent records; export them if Compliance asks.
+
+## Headshots as starting faces (Dec 15 2026)
+
+Eddie chose to use each employee's headshot as their Find Me starting face.
+
+- When an admin uploads profile photos (Admin Desk > Data imports > Profile photos), the admin's browser reads the largest face in each headshot and saves it as that person's `profile` sample (128 numbers, encrypted with PII_KEY). The photo itself is stored only as the profile picture.
+- This relies on the consent basis named on the Find Me admin page. With Find Me off or no basis named, no headshot faces are saved. People on the opt-out list are skipped. The consent record's basis is `profile` ("Headshot (profile photo)").
+- Employees then get Photos of You without taking a selfie. A selfie adds to the headshot face instead of replacing it. Up to 5 samples are kept in total.
+- Face Groups suggests a name for each unnamed group whose center is within the strictness setting of someone's headshot face. An admin still confirms it with "Yes, name".
+- Uploading a newer headshot replaces that person's headshot face and checks the gallery again. Removing the profile photo deletes the headshot face.
+- "Find Me Faces From Headshots" on the Profile photos tab reads faces for headshots that are already saved (backfill).
+- Retention is the same as for other samples: 12 months without use, deleted when the person leaves, and deleted by an Administrator on request.
