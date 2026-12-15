@@ -88,3 +88,26 @@ Eddie chose to use each employee's headshot as their Find Me starting face.
 - Face Groups: each face has "Who is this?" to move that one face to the right employee (their named group; they get the photo; consent basis "company").
 - "Find Me Faces From Headshots" on the Profile photos tab reads faces for headshots that are already saved (backfill).
 - Retention is the same as for other samples: 12 months without use, deleted when the person leaves, and deleted by an Administrator on request.
+
+## Photo Search (Dec 15 2026)
+
+Eddie chose to build it and turn it on now, with access he controls. It lets someone pick an employee and see, or download as a ZIP, every published gallery photo that person is in. It's meant for retirements, recognition and recaps.
+
+- **Where:** the "Photo search" button on Gallery (#/findme/search), and the Photo Search tool on Admin Desk.
+- **What it finds:**
+  - the person's matches, except photos they marked "Not me"
+  - faces in Face Groups named as them
+  - any face Face Groups found that is within the strictness setting of one of their face samples (headshot, selfie or "That's me")
+- **Who can use it:** set on Admin Desk > Find Me > Photo Search, by Administrators only.
+  - Administrators can always use it while it's on.
+  - Tick groups to open it wider: every employee, supervisors (managers), Compliance, Marketing, HR (HR department) or Culture Committee.
+  - Add people by name.
+  - Remove people by name. A removal wins over any group, but it doesn't apply to Administrators.
+- **Safeguards:**
+  - Every search requires a reason (Retirement, Recognition or anniversary, Event recap or story, The employee asked, or Other with a note).
+  - Every search and every ZIP download is audit-logged (`findme.search`, `findme.search_download`) and listed on the admin page with the reason.
+  - People who said "don't recognize me" can't be searched.
+  - Turning off the Photo Search switch, or Find Me itself, stops it for everyone.
+- **Retirements:** run the search before HR deactivates the person. Find Me deletes a person's face data shortly after they're deactivated, so their photos can no longer be found by face after that.
+- **Privacy Guide and terms:** the in-app Find Me terms now say that approved people can find the gallery photos you're in and that every search is logged. The Privacy Guide Claude Doc should say the same.
+- **Compliance:** this is a new purpose for biometric data: finding a specific person for someone else (Texas CUBI §503.001). Opening it to every employee means any coworker can pull every photo any other employee is in. Legal and HR should confirm the personnel policy covers this.

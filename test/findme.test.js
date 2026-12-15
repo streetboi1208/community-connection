@@ -26,7 +26,7 @@ const setFM = v => q(`INSERT INTO settings (key, value) VALUES ('findme', $1) ON
 test.before(async () => {
   await migrate();
   await q('TRUNCATE sessions, audit_log, employees RESTART IDENTITY CASCADE');
-  await q(`DELETE FROM settings WHERE key='findme'`);
+  await q(`DELETE FROM settings WHERE key IN ('findme','findme_search')`);
   await migrate();   // a new install gets the default settings
   const db = { one };
   ID.ada = await addPerson(db, 'F-0', 'ada.admin', { roles: ['admin'] });
@@ -318,6 +318,61 @@ test('"Who is this?": one face moves from a wrong group to the right employee', 
   assert.ok(!(await one('SELECT 1 FROM findme_matches WHERE employee_id=$1 AND photo=$2 AND NOT confirmed', [ID.eve, face.photo])), 'Eve loses the photo');
   assert.ok(await one(`SELECT 1 FROM audit_log WHERE action='findme.face_assigned'`));
   for (const x of (await C.mia.get('/api/admin/findme/groups')).data.groups.filter(x => [ID.eve, ID.sam].includes(x.employee_id))) await C.mia.del('/api/admin/findme/groups/' + x.id);
+});
+
+test('photo search: Administrators by default, groups and named people added or removed, reason required, logged, ZIP', async () => {
+  const box = { x: 0.1, y: 0.1, w: 0.1, h: 0.1 };
+  // Sam has a headshot face; Face Groups found his face in two photos nobody named yet.
+  const SAM = person(31);
+  await C.ada.put('/api/admin/findme/profile-faces/' + ID.sam, { descriptor: SAM });
+  const al = (await C.mia.get('/api/admin/findme/albums')).data.albums;
+  const ps = (await C.mia.get(`/api/admin/findme/albums/${al[1].id}/photos`)).data.photos.map(p => p.key).slice(2);
+  const run = (await C.mia.post('/api/admin/findme/runs', { albums: [al[1].id] })).data.run;
+  await C.mia.post(`/api/admin/findme/runs/${run}/faces`, { photos: ps.slice(0, 2), faces: [{ photo: ps[0], box, descriptor: near(SAM, 0.02, 1) }, { photo: ps[1], box, descriptor: near(SAM, 0.02, 2) }] });
+  // Default: on, Administrators only.
+  assert.equal((await C.eve.get('/api/findme/search')).status, 403);
+  assert.equal((await C.mia.get('/api/findme/search')).status, 403);
+  assert.ok(!(await C.eve.get('/api/mods')).data.perms.includes('findme.search'));
+  assert.equal((await C.ada.post('/api/findme/search/' + ID.sam, {})).status, 400, 'a reason is required');
+  assert.equal((await C.ada.post('/api/findme/search/' + ID.sam, { reason: 'other' })).status, 400, 'Other needs a note');
+  const r = await C.ada.post('/api/findme/search/' + ID.sam, { reason: 'retirement' });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.equal(r.data.photos.length, 2);
+  assert.ok(!JSON.stringify(r.data).includes('descriptor'));
+  assert.ok(await one(`SELECT 1 FROM audit_log WHERE action='findme.search' AND target=$1 AND detail->>'reason'='retirement'`, ['employee:' + ID.sam]));
+  // ZIP of the photos.
+  const z = await fetch(base + '/api/findme/search/' + ID.sam + '/zip', { method: 'POST', headers: { cookie: C.ada.cookie, 'x-requested-with': 'cc', 'content-type': 'application/json' }, body: JSON.stringify({ reason: 'recognition' }) });
+  assert.equal(z.status, 200); assert.equal(z.headers.get('content-type'), 'application/zip');
+  const buf = Buffer.from(await z.arrayBuffer()); assert.equal(buf.readUInt32LE(0), 0x04034b50);
+  // Only Administrators change who can search.
+  assert.equal((await C.mia.put('/api/admin/findme/search', { enabled: true, groups: ['all'] })).status, 403);
+  // Marketing group on: Mia can search; Eve (plain employee) can't until added by name.
+  assert.equal((await C.ada.put('/api/admin/findme/search', { enabled: true, groups: ['marketing'], allow: [], deny: [] })).status, 200);
+  assert.equal((await C.mia.get('/api/findme/search')).status, 200);
+  assert.equal((await C.eve.get('/api/findme/search')).status, 403);
+  await C.ada.put('/api/admin/findme/search', { enabled: true, groups: ['marketing'], allow: [ID.eve], deny: [] });
+  assert.equal((await C.eve.get('/api/findme/search')).status, 200);
+  // Everyone on, then remove Eve by name; Administrators can't be removed.
+  await C.ada.put('/api/admin/findme/search', { enabled: true, groups: ['all'], allow: [], deny: [ID.eve, ID.ada] });
+  assert.equal((await C.sam.get('/api/findme/search')).status, 200);
+  assert.equal((await C.eve.get('/api/findme/search')).status, 403);
+  assert.equal((await C.ada.get('/api/findme/search')).status, 200);
+  // Supervisors group: someone with a direct report.
+  await C.ada.put('/api/admin/findme/search', { enabled: true, groups: ['supervisors'], allow: [], deny: [] });
+  assert.equal((await C.sam.get('/api/findme/search')).status, 403);
+  await q('UPDATE employees SET manager_id=$1 WHERE id=$2', [ID.sam, ID.eve]);
+  assert.equal((await C.sam.get('/api/findme/search')).status, 200);
+  await q('UPDATE employees SET manager_id=NULL WHERE id=$1', [ID.eve]);
+  // People who said don't recognize me can't be searched. Switched off: nobody, not even Administrators.
+  await q('INSERT INTO findme_optouts (employee_id) VALUES ($1) ON CONFLICT DO NOTHING', [ID.eve]);
+  const oo = await C.ada.post('/api/findme/search/' + ID.eve, { reason: 'recap' }); assert.equal(oo.status, 400, JSON.stringify(oo.data));
+  await q('DELETE FROM findme_optouts WHERE employee_id=$1', [ID.eve]);
+  await C.ada.put('/api/admin/findme/search', { enabled: false, groups: [], allow: [], deny: [] });
+  assert.equal((await C.ada.get('/api/findme/search')).status, 403);
+  const log = await C.ada.get('/api/admin/findme/search');
+  assert.equal(log.status, 200, JSON.stringify(log.data)); assert.ok(log.data.log.some(x => x.action === 'findme.search_download'));
+  await C.ada.put('/api/admin/findme/search', { enabled: true, groups: [], allow: [], deny: [] });
+  for (const g of (await C.mia.get('/api/admin/findme/groups')).data.groups.filter(x => !x.employee_id)) await C.mia.del('/api/admin/findme/groups/' + g.id);
 });
 
 test('unnamed faces are deleted after 30 days; withdrawing deletes named groups too', async () => {
