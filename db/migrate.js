@@ -605,6 +605,22 @@ async function migrate() {
   }
   await pool.query(`INSERT INTO settings (key, value) VALUES ('profile_photo_picks_seeded', '"2026-12-15"') ON CONFLICT DO NOTHING`);
   }
+  // Estimated hours (Eddie, Dec 15 2026): an admin adjustment for a stretch with no records (CommunitySpark has
+  // nothing for Jan-May 2024). Kept OUT of the hours table on purpose, so it never reaches points, the leaderboard,
+  // the 50-Hour Club, résumés, CRA/Compliance reports or the report builder. Only the person's My Activity year
+  // view and the Data imports year tie-out add it in, labeled as an estimate.
+  await pool.query(`CREATE TABLE IF NOT EXISTS hour_estimates (
+    id serial PRIMARY KEY,
+    employee_id int NOT NULL REFERENCES employees(id) ON DELETE CASCADE,
+    period_from date NOT NULL,
+    period_to date NOT NULL CHECK (period_to >= period_from),
+    minutes int NOT NULL CHECK (minutes > 0),
+    label text NOT NULL,
+    note text,
+    approved_by text NOT NULL,
+    approved_on date NOT NULL,
+    created_by int REFERENCES employees(id),
+    created_at timestamptz NOT NULL DEFAULT now())`);
   // Feature modules (tickets, raffles, rewards store...) create their own tables. See src/modules/index.js.
   await require('../src/modules').migrate(pool);
 }

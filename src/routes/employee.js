@@ -593,11 +593,16 @@ r.get('/activity', async (req, res) => {
   for (const l of await Pts.ledger({ employeeIds: [req.user.id] })) {
     const y = l.date.slice(0, 4); pointsByYear[y] = Math.round(((pointsByYear[y] || 0) + l.points) * 100) / 100;
   }
-  res.json({ upcoming, hours, waiting, byDay, pointsByYear, today: today() });
+  // Estimated hours for a stretch with no records (admin adjustment): only for this year view, kept apart from byDay
+  // so the hours list, points and everything else stay on recorded hours. The page adds them in and labels them.
+  const est = await Est.forEmployee(req.user.id);
+  const estimates = est.map(e => ({ from: e.period_from, to: e.period_to, minutes: e.minutes, label: e.label }));
+  res.json({ upcoming, hours, waiting, byDay, estDay: Est.spread(est), estimates, pointsByYear, today: today() });
 });
 
 // My points: every tracked hour and event this year, with what it earned.
 const Pts = require('../points');
+const Est = require('../estimates');
 r.get('/points', async (req, res) => {
   const year = req.query.year ? int(req.query.year, 'Year', { min: 2000, max: 2100 }) : Number(today().slice(0, 4));
   const lines = await Pts.ledger({ employeeIds: [req.user.id], from: `${year}-01-01`, to: `${year}-12-31` });
