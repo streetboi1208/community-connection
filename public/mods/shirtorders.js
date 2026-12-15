@@ -25,7 +25,7 @@
 .so-chip button{min-height:34px;min-width:34px;padding:0 8px;font-size:.8rem;border-radius:8px;border:1px solid var(--line,#dfe2e7);background:#fff;color:var(--fg,#1f1f1f);cursor:pointer;flex:none}
 .so-chip .cut{font-weight:700}.so-chip .cut.W{background:#fde2e4;color:#8a0010;border-color:#f3b9be}.so-chip .cut.M{background:#e3e6f4;color:#1b2560;border-color:#c3c9e6}
 .so-empty{font-size:.85rem;color:var(--muted,#5b6170);padding:6px 2px}
-.so-order td.c{font-weight:800;font-size:1.2rem;white-space:nowrap}
+.so-top .stbl{min-width:0!important;width:100%}.so-order td.c{font-weight:800;font-size:1.2rem;white-space:nowrap}
 #soPick{position:fixed;left:0;right:0;bottom:0;background:var(--navy);color:#fff;padding:10px 12px calc(10px + env(safe-area-inset-bottom));z-index:50;box-shadow:0 -4px 16px #0003}
 #soPick p{margin:0 auto 8px;max-width:1100px}#soPick div{display:flex;gap:6px;flex-wrap:wrap;max-width:1100px;margin:0 auto}
 #soPick button{flex:1 0 58px;min-height:44px;background:#fff;color:#1b2560;border:0;border-radius:10px;font-weight:700;cursor:pointer}#soPick button.on{background:var(--red);color:#fff}#soPick button.x{background:transparent;color:#fff;border:1px solid #fff8}
@@ -105,14 +105,14 @@ body.so-picking{padding-bottom:150px}
       <div class="so-tools">${o.closed ? '' : `<button class="btn sm ghost" type="button" data-so="undo" ${st.undo.length ? '' : 'disabled'}>Undo</button><button class="btn sm ghost" type="button" data-so="reset">Move everyone back to the list</button>
         <label><input type="checkbox" data-so="cuts" ${o.cuts ? 'checked' : ''}> Track women's / men's cut</label>`}
         <label><input type="checkbox" data-so="youth" ${st.youth ? 'checked' : ''}> Show youth sizes (guests)</label>
-        <span style="flex:1"></span><button class="btn sm ghost" type="button" data-so="settings">${st.settings ? 'Hide settings' : 'Shirt and settings'}</button><button class="btn sm ghost" type="button" data-so="close">${o.closed ? 'Reopen' : 'Close order'}</button></div>
+        <span style="flex:1"></span><button class="btn sm ghost" type="button" data-so="settings">${st.settings ? 'Hide settings' : 'Shirt and settings'}</button><button class="btn sm ghost" type="button" data-so="close">${o.closed ? 'Reopen' : 'Close order'}</button><a class="btn sm red" href="#/admin/shirts/${o.id}/summary">Summary and labels</a></div>
       <p class="muted" style="margin:0 0 10px;font-size:.9rem">${st.sel ? `Now tap a size for ${esc((d.people.find(p => p.id === st.sel) || {}).name || '')}. Tap the name again to cancel.` : 'Tip: tap a name to pick it up, then tap a size. Tap × to send someone back to the list.'}</p>
       <section class="so-board${st.sel ? ' so-armed' : ''}" id="soBoard">
         <div class="panel so-side so-col so-can" data-size=""><h3>Needs a size <small>${un.length || ''}</small></h3><div class="so-list">${un.map(chip).join('') || '<div class="so-empty">Everyone has a size.</div>'}</div></div>
         <div class="so-cols">${sizes.map(col).join('')}</div></section>
       <section class="panel so-order"><h2>Shirt Order List</h2>
         <p class="muted" style="margin:0">${un.filter(p => !p.cancelled).length ? `${un.filter(p => !p.cancelled).length} still need a size: ${un.filter(p => !p.cancelled).map(p => esc(p.name)).join(', ')}.` : 'Everyone has a size. This list is ready to order.'}</p>
-        <div class="btnrow" style="margin:10px 0"><button class="btn red" type="button" data-so="copy">Copy order list</button><button class="btn ghost" type="button" data-so="csv">Download CSV</button><button class="btn ghost" type="button" data-so="sheet">Printable sheet</button></div>
+        <div class="btnrow" style="margin:10px 0"><button class="btn red" type="button" data-so="copy">Copy order list</button><button class="btn ghost" type="button" data-so="csv">Download CSV</button><button class="btn ghost" type="button" data-so="sheet">Printable summary</button><a class="btn ghost" href="#/admin/shirts/${o.id}/summary">Labels (Avery 8395)</a></div>
         <div class="tablewrap"><table class="stbl"><thead><tr><th>Size</th><th>Qty</th><th>Names</th></tr></thead><tbody>${d.order_list.map(g => `<tr><td><b>${esc(g.size)}</b>${g.cut ? ' ' + esc(g.cut) : ''}</td><td class="c">${g.qty}</td><td>${g.names.map(esc).join(', ')}</td></tr>`).join('') || '<tr><td colspan="3" class="muted">No sizes yet. Drag names onto a size above.</td></tr>'}</tbody>
         <tfoot><tr><td><b>Total</b></td><td class="c">${total}</td><td></td></tr></tfoot></table></div></section>`;
     const sx = window.scrollX, sy = window.scrollY;
@@ -188,7 +188,7 @@ body.so-picking{padding-bottom:150px}
       if (a === 'undo') { const u = st.undo.pop(); if (u) return move(u.pid, u.size, true); return; }
       if (a === 'reset') { if (!(await ask('Move everyone back to the "Needs a size" list?', { yes: 'Move everyone', danger: false }))) return; try { await api('POST', `/shirt-orders/${st.id}/reset`); st.undo = []; } catch (err) { toast(err.message); } return paint(false); }
       if (a === 'settings') { st.settings = !st.settings; if (st.settings && !st.opps) st.opps = (await C().get('/shirt-orders')).opps; return paint(false); }
-      if (a === 'close') { const closing = !st.d.order.closed; if (closing && !(await ask('Close this shirt order? The board stays readable and sign-ups stop joining. Reopen any time.', { yes: 'Close', danger: false }))) return; await api('PUT', `/shirt-orders/${st.id}`, { closed: closing }).catch(err => toast(err.message)); return paint(false); }
+      if (a === 'close') { const closing = !st.d.order.closed; if (closing && !(await ask('Close this shirt order? Sign-ups stop joining and you go to the summary and labels. Reopen any time.', { yes: 'Close', danger: false }))) return; try { await api('PUT', `/shirt-orders/${st.id}`, { closed: closing }); } catch (err) { return toast(err.message); } if (closing) { stopPoll(); return go(`#/admin/shirts/${st.id}/summary`); } return paint(false); }
       if (a === 'copy') { try { await navigator.clipboard.writeText(orderText()); toast('Order list copied'); } catch { toast('Copy did not work here. Use Download CSV instead.'); } return; }
       if (a === 'csv') return download(`/shirt-orders/${st.id}/export.csv`, `${st.d.order.title.replace(/[^A-Za-z0-9]+/g, '-')}-shirts.csv`);
       if (a === 'sheet') { window.open(`/api/shirt-orders/${st.id}/sheet`, '_blank', 'noopener'); return; }
@@ -299,6 +299,59 @@ body.so-picking{padding-bottom:150px}
   }
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && st.sel) { st.sel = null; paint(false); } });
 
+  // ---------- close-out: summary, who gets what, labels ----------
+  async function vSummary(id) {
+    stopPoll();
+    const { get, esc, main, I } = C();
+    const d = await get('/shirt-orders/' + id); st.id = id; st.d = d;
+    const o = d.order; const live = d.people.filter(p => !p.cancelled);
+    const left = live.filter(p => !p.size);
+    const total = d.order_list.reduce((a, g) => a + g.qty, 0);
+    const youth = d.order_list.filter(g => d.youth.includes(g.size)); const adult = d.order_list.filter(g => !d.youth.includes(g.size));
+    const sum = l => l.reduce((a, g) => a + g.qty, 0);
+    const rows = l => l.map(g => `<tr><td><b>${esc(g.size)}</b>${g.cut ? ' ' + esc(g.cut) : ''}</td><td class="c">${g.qty}</td></tr>`).join('');
+    const shirt = x => `${x.size ? esc(x.size) : '<span style="color:var(--red)">Size needed</span>'}${o.cuts && x.size && x.cut !== 'U' ? ' ' + (x.cut === 'W' ? "Women's" : "Men's") : ''}`;
+    const owners = d.labels.filter(l => l.kind === 'employee');
+    const loose = d.people.filter(p => p.kind !== 'employee' && !p.cancelled && !p.guest_of);
+    const hqNoFloor = d.labels.filter(l => l.hq && !l.floor).length;
+    main.innerHTML = `<div id="soS"><a class="back" href="#/admin/shirts/${id}">${I.left}Back to the board</a>
+      <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center"><h1 style="flex:1;margin:0">${esc(o.title)}: Order Summary</h1>${o.closed ? '<span class="pill">Closed</span>' : '<span class="pill warn">Still open</span>'}</div>
+      ${left.length ? `<div class="note" style="margin-top:10px">${left.length} still need a size: ${left.map(p => esc(p.name)).join(', ')}. Their labels say "Size needed".</div>` : ''}
+      <section class="so-top"><div class="panel"><h2>What to Order</h2>
+        <div class="tablewrap"><table class="stbl so-order" data-nosmart><thead><tr><th>Size</th><th>Qty</th></tr></thead><tbody>${rows(adult)}
+        ${youth.length ? `<tr><td><b>Adult total</b></td><td class="c">${sum(adult)}</td></tr>${rows(youth)}<tr><td><b>Youth total</b></td><td class="c">${sum(youth)}</td></tr>` : ''}</tbody>
+        <tfoot><tr><td><b>Total shirts</b></td><td class="c">${total}</td></tr></tfoot></table></div></div>
+        <div class="panel"><h2>Print</h2>
+          <div class="btnrow"><button class="btn red" type="button" data-ss="sheet">Print summary and list</button><button class="btn ghost" type="button" data-ss="csv">Download CSV</button></div>
+          <h3 style="margin:14px 0 4px">Shirt labels: Avery 8395</h3>
+          <p class="muted" style="margin:0 0 8px">One label per person, with their family's shirts on the same label. ${d.labels.length} labels, 8 per sheet (${Math.ceil(d.labels.length / 8) || 0} sheet${Math.ceil(d.labels.length / 8) === 1 ? '' : 's'}). In label order: branch, then floor.</p>
+          <div class="btnrow" style="align-items:flex-end"><label class="field" style="width:200px"><small>Start on label</small><select class="input" id="ssSkip">${[1, 2, 3, 4, 5, 6, 7, 8].map(n => `<option value="${n - 1}">${n}${n === 1 ? ' (new sheet)' : ''}</option>`).join('')}</select></label><button class="btn red" type="button" data-ss="labels">Print labels</button></div>
+          <small class="muted">In the print window choose <b>Actual size</b> (or Scale 100%) and <b>Margins: None</b>. Print one page on plain paper first and hold it over a label sheet to check it lines up. Labels go left to right, top to bottom.</small>
+          ${hqNoFloor ? `<p class="note" style="margin-top:10px">${hqNoFloor} Midland HQ ${hqNoFloor === 1 ? 'person has' : 'people have'} no floor yet. Add it below; it's saved on their profile for next time.</p>` : ''}</div></section>
+      <section class="panel"><h2>Who Gets What</h2><p class="muted" style="margin:0 0 8px">One row per label. Floors are for Midland HQ.</p>
+        <div class="tablewrap"><table class="stbl" data-nosmart><thead><tr><th>Name</th><th>Branch</th><th>Floor</th><th>Shirts</th></tr></thead><tbody>
+        ${d.labels.map(l => `<tr><td><b>${esc(l.name)}</b>${l.kind !== 'employee' ? ' <span class="pill" title="This name didn\'t match an employee profile, so there\'s no branch or floor.">No profile match</span>' : ''}</td><td>${esc(l.branch || '')}</td>
+          <td>${l.kind === 'employee' && (l.hq || l.floor) ? `<input class="input" style="width:80px;padding:4px 8px" data-floor="${l.id}" value="${esc(l.floor || '')}" placeholder="Floor" maxlength="20" aria-label="Floor for ${esc(l.name)}">` : ''}</td>
+          <td>${l.shirts.map(x => `${x.self ? '' : esc(x.name) + ': '}<b>${shirt(x)}</b>`).join('<br>')}</td></tr>`).join('') || '<tr><td colspan="4" class="muted">No one on this order yet.</td></tr>'}</tbody></table></div></section>
+      ${loose.length && owners.length ? `<details class="panel" ${loose.some(p => p.with_id) ? 'open' : ''}><summary style="cursor:pointer;font-weight:700">Put a family member's shirt on someone's label</summary><p class="muted" style="margin:8px 0">Guests who signed up already ride on their employee's label. For a family member you typed in by name, pick whose label their shirt goes on.</p>
+        ${loose.map(p => `<div class="row" style="gap:10px"><span class="grow"><b>${esc(p.name)}</b> <small class="muted">${shirt(p)}</small></span><select class="input" style="width:auto" data-with="${p.id}" ${o.closed ? 'disabled' : ''}><option value="">Their own label</option>${owners.filter(x => x.id !== p.id).map(x => `<option value="${x.id}" ${p.with_id === x.id ? 'selected' : ''}>With ${esc(x.name)}</option>`).join('')}</select></div>`).join('')}
+        ${o.closed ? '<small class="muted">Reopen the order to change these.</small>' : ''}</details>` : ''}</div>`;
+    const P = document.getElementById('soS');
+    P.addEventListener('click', e => {
+      const b = e.target.closest('[data-ss]'); if (!b) return;
+      if (b.dataset.ss === 'sheet') window.open(`/api/shirt-orders/${id}/sheet`, '_blank', 'noopener');
+      if (b.dataset.ss === 'csv') C().download(`/shirt-orders/${id}/export.csv`, `${o.title.replace(/[^A-Za-z0-9]+/g, '-')}-shirts.csv`);
+      if (b.dataset.ss === 'labels') window.open(`/api/shirt-orders/${id}/labels?skip=${document.getElementById('ssSkip').value}`, '_blank', 'noopener');
+    });
+    P.addEventListener('change', async e => {
+      const f = e.target.dataset.floor, w = e.target.dataset.with;
+      try {
+        if (f) { await C().api('PUT', `/shirt-orders/${id}/people/${f}`, { floor: e.target.value }); C().toast('Floor saved.'); }
+        else if (w !== undefined) { await C().api('PUT', `/shirt-orders/${id}/people/${w}`, { with_id: e.target.value || null }); C().toast('Saved.'); vSummary(id); }
+      } catch (err) { C().toast(err.message); }
+    });
+  }
+
   // Sign-up roster: a button to this event's shirt order board.
   async function after(hash) {
     if (!/^#\/admin\/shirts\/\d+$/.test(hash)) closePick();
@@ -316,7 +369,7 @@ body.so-picking{padding-bottom:150px}
   window.CC_MODS.push({
     name: 'shirtorders',
     after,
-    routes: [[/^#\/admin\/shirts$/, vList], [/^#\/admin\/shirts\/(\d+)$/, id => vBoard(Number(id))]],
+    routes: [[/^#\/admin\/shirts$/, vList], [/^#\/admin\/shirts\/(\d+)$/, id => vBoard(Number(id))], [/^#\/admin\/shirts\/(\d+)\/summary$/, id => vSummary(Number(id))]],
     tools: () => [['shirtorders.manage', '#/admin/shirts', 'shirt', 'Shirt Orders', 0, 'Drag names onto sizes, get the order list']]
   });
 })();

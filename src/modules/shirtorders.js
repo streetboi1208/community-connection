@@ -58,6 +58,9 @@ async function migrate(pool) {
     updated_at timestamptz NOT NULL DEFAULT now(),
     UNIQUE (order_id, src))`);
   await pool.query('CREATE INDEX IF NOT EXISTS shirt_orders_opp_idx ON shirt_orders(opp_id)');
+  // Labels (Dec 15 2026): an added name can ride on someone's label ("with"), and Midland HQ people have a floor.
+  await pool.query('ALTER TABLE shirt_order_people ADD COLUMN IF NOT EXISTS with_id int REFERENCES shirt_order_people(id) ON DELETE SET NULL');
+  await pool.query('ALTER TABLE employees ADD COLUMN IF NOT EXISTS floor text');
   await pool.query('CREATE TABLE IF NOT EXISTS shirt_order_seeds (key text PRIMARY KEY, at timestamptz NOT NULL DEFAULT now())');
   if (!process.env.TEST_DATABASE_URL) await seedWrappingParty(pool);
 }
@@ -126,16 +129,41 @@ const sizeRank = s => { const i = [...YOUTH, ...ADULT].indexOf(s); return i < 0 
 async function board(o) {
   await sync(o);
   const current = o.opp_id ? new Set((await signupPeople(o.opp_id)).map(p => p.src)) : new Set();
-  const people = (await many(`SELECT p.id, p.name, p.kind, p.size, p.cut, p.from_signup, p.src, p.employee_id,
-      g.first_name || ' ' || g.last_name AS guest_of_name
+  const people = (await many(`SELECT p.id, p.name, p.kind, p.size, p.cut, p.from_signup, p.src, p.employee_id, p.guest_of, p.with_id,
+      g.first_name || ' ' || g.last_name AS guest_of_name, b.name AS branch, e.floor
     FROM shirt_order_people p LEFT JOIN employees g ON g.id=p.guest_of
+      LEFT JOIN employees e ON e.id=p.employee_id LEFT JOIN branches b ON b.id=e.branch_id
     WHERE p.order_id=$1 AND p.removed_at IS NULL ORDER BY lower(p.name)`, [o.id]))
     .map(p => ({ id: p.id, name: p.name, kind: p.kind, size: p.size, cut: p.cut, guest_of: p.guest_of_name || null,
-      from_signup: p.from_signup, cancelled: p.from_signup && !current.has(p.src), sizes: p.kind === 'employee' ? 'adult' : 'any' }));
+      from_signup: p.from_signup, cancelled: p.from_signup && !current.has(p.src), sizes: p.kind === 'employee' ? 'adult' : 'any',
+      branch: p.branch || null, floor: p.floor || null, hq: isHq(p.branch), with_id: p.with_id || null,
+      _emp: p.employee_id, _guestOf: p.guest_of }));
+  // Who each shirt's label belongs to: guests ride on the employee who brought them; added names on whoever they were put "with".
+  const byEmp = new Map(people.filter(p => p._emp).map(p => [p._emp, p]));
+  for (const p of people) {
+    const owner = (p._guestOf && byEmp.get(p._guestOf)) || (p.with_id && people.find(x => x.id === p.with_id && x.id !== p.id)) || null;
+    p.label_owner = owner && !owner.cancelled ? owner.id : p.id;
+    delete p._emp; delete p._guestOf;
+  }
   const opp = o.opp_id ? await one('SELECT id, title FROM opportunities WHERE id=$1', [o.opp_id]) : null;
   return { order: { id: o.id, title: o.title, opp, shirt_color: o.shirt_color, shirt_note: o.shirt_note, cuts: o.cuts, closed: !!o.closed_at,
     design: o.design ? `/api/shirt-orders/${o.id}/design?v=${new Date(o.updated_at).getTime()}` : null },
-  adult: ADULT, youth: YOUTH, people, order_list: groups(o, people) };
+  adult: ADULT, youth: YOUTH, people, order_list: groups(o, people), labels: labelGroups(people) };
+}
+// Floors only matter at Midland headquarters (Eddie, Dec 15 2026).
+function isHq(branch) { return /midland\s*(hq|head\s*quarters|headquarters)/i.test(branch || ''); }
+// One label per person who gets shirts: their own shirt first, then the family/guest shirts that go with them.
+// Sorted by branch, then floor, then name, so labels come out in the order they'll be handed out.
+function labelGroups(people) {
+  const live = people.filter(p => !p.cancelled);
+  const out = [];
+  for (const owner of live.filter(p => p.label_owner === p.id)) {
+    const shirts = [owner, ...live.filter(p => p.label_owner === owner.id && p.id !== owner.id)];
+    out.push({ id: owner.id, name: owner.name, branch: owner.branch, floor: owner.floor, hq: owner.hq, kind: owner.kind,
+      shirts: shirts.map(p => ({ id: p.id, name: p.name, size: p.size, cut: p.cut, self: p.id === owner.id, kind: p.kind })) });
+  }
+  const fl = f => { const n = parseInt(f, 10); return Number.isFinite(n) ? n : 999; };
+  return out.sort((a, b) => (!a.branch - !b.branch) || (a.branch || '').localeCompare(b.branch || '') || fl(a.floor) - fl(b.floor) || a.name.localeCompare(b.name));
 }
 // Order list: one line per size (and cut, when cuts are on) with the count and names. Cancelled sign-ups are left out.
 function groups(o, people) {
@@ -265,6 +293,19 @@ r.put('/shirt-orders/:id/people/:pid', async (req, res) => {
     set.size = s;
   }
   if (b.cut !== undefined) { if (!CUTS[b.cut]) throw new Bad('That cut is not valid.'); set.cut = b.cut; }
+  if (b.with_id !== undefined) {
+    if (p.kind === 'employee') throw new Bad('Employees get their own label.');
+    const w = b.with_id ? int(b.with_id, 'Label', { min: 1 }) : null;
+    if (w && (w === p.id || !(await one('SELECT 1 FROM shirt_order_people WHERE id=$1 AND order_id=$2 AND removed_at IS NULL', [w, o.id])))) throw new Bad('Pick someone on this order.');
+    set.with_id = w;
+  }
+  // Floor lives on the employee (so the next order has it too). Only for people linked to an employee.
+  if (b.floor !== undefined) {
+    if (!p.employee_id) throw new Bad('Floors are kept for employees only.');
+    const f = String(b.floor || '').trim().slice(0, 20) || null;
+    await q('UPDATE employees SET floor=$2 WHERE id=$1', [p.employee_id, f]);
+    await audit(req.user.id, 'shirtorder.floor', 'employees:' + p.employee_id, { floor: f });
+  }
   const keys = Object.keys(set);
   if (keys.length) await q(`UPDATE shirt_order_people SET ${keys.map((k, i) => `${k}=$${i + 2}`).join(', ')}, updated_by=$${keys.length + 2}, updated_at=now() WHERE id=$1`, [p.id, ...keys.map(k => set[k]), req.user.id]);
   res.json({ ok: true });
@@ -287,39 +328,84 @@ r.post('/shirt-orders/:id/reset', async (req, res) => {
 });
 
 const fileName = (o, ext) => `${o.title.replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'shirt-order'}-shirts-${today()}.${ext}`;
+const typeOf = p => p.kind === 'employee' ? 'Employee' : p.kind === 'guest' ? 'Guest' : 'Added';
+const shirtText = (o, x) => `${x.size || 'Size needed'}${o.cuts && x.size && x.cut !== 'U' ? ' ' + CUTS[x.cut] : ''}`;
+// Detailed list in label order: every shirt, with whose label it's on, branch and floor.
 r.get('/shirt-orders/:id/export.csv', async (req, res) => {
   const o = await getO(int(req.params.id, 'id', { min: 1 }));
   const d = await board(o);
-  const people = d.people.filter(p => !p.cancelled).sort((a, b) => sizeRank(a.size) - sizeRank(b.size) || a.name.localeCompare(b.name));
-  const head = ['Name', 'Size', ...(o.cuts ? ['Cut'] : []), 'Type', 'Guest of'];
-  const rows = people.map(p => [p.name, p.size || 'NEEDS SIZE', ...(o.cuts ? [CUTS[p.cut]] : []), p.kind === 'employee' ? 'Employee' : p.kind === 'guest' ? 'Guest' : 'Added', p.guest_of || '']);
-  const blank = head.map(() => '');
-  const summary = [blank, ['Size', ...(o.cuts ? ['Cut'] : []), 'Quantity', ...head.slice(o.cuts ? 3 : 2).map(() => '')]]
-    .concat(d.order_list.map(g => [g.size, ...(o.cuts ? [g.cut] : []), g.qty, ...head.slice(o.cuts ? 3 : 2).map(() => '')]))
-    .concat([['Total', ...(o.cuts ? [''] : []), d.order_list.reduce((a, g) => a + g.qty, 0), ...head.slice(o.cuts ? 3 : 2).map(() => '')]]);
+  const byId = new Map(d.people.map(p => [p.id, p]));
+  const head = ['Label for', 'Branch', 'Floor', 'Shirt for', 'Size', ...(o.cuts ? ['Cut'] : []), 'Type'];
+  const rows = d.labels.flatMap(l => l.shirts.map(x => [l.name, l.branch || '', l.floor || '', x.name, x.size || 'NEEDS SIZE', ...(o.cuts ? [CUTS[x.cut]] : []), typeOf(byId.get(x.id))]));
+  const pad = n => Array(Math.max(0, head.length - n)).fill('');
+  const summary = [pad(0), ['Size', ...(o.cuts ? ['Cut'] : []), 'Quantity', ...pad(o.cuts ? 3 : 2)]]
+    .concat(d.order_list.map(g => [g.size, ...(o.cuts ? [g.cut] : []), g.qty, ...pad(o.cuts ? 3 : 2)]))
+    .concat([['Total', ...(o.cuts ? [''] : []), d.order_list.reduce((n, g) => n + g.qty, 0), ...pad(o.cuts ? 3 : 2)]]);
   res.type('text/csv').attachment(fileName(o, 'csv')).send(toCsv(head, rows.concat(summary)));
 });
 const PRINT_JS = 'window.onload=function(){window.print()}';
 const PRINT_HASH = 'sha256-' + crypto.createHash('sha256').update(PRINT_JS).digest('base64');
-// Printable order sheet (opens the print dialog). Save as PDF from there.
 const h = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const printPage = (res, title, css, body) => res.type('html').set('Cache-Control', 'no-store')
+  .set('Content-Security-Policy', `default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src '${PRINT_HASH}'; frame-ancestors 'none'`)
+  .send(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>${h(title)}</title><style>${css}</style></head><body>${body}<script>${PRINT_JS}</script></body></html>`);
+const printed = () => new Date().toLocaleDateString('en-US', { timeZone: 'America/Chicago', month: 'long', day: 'numeric', year: 'numeric' });
+
+// Order summary (page 1: how many of each size to order) + detailed list (who gets what, branch, floor).
 r.get('/shirt-orders/:id/sheet', async (req, res) => {
   const o = await getO(int(req.params.id, 'id', { min: 1 }));
   const d = await board(o);
   const left = d.people.filter(p => !p.size && !p.cancelled);
   const total = d.order_list.reduce((a, g) => a + g.qty, 0);
-  const img = o.design ? `<img src="data:${o.design_type};base64,${o.design.toString('base64')}" alt="">` : '';
-  res.type('html').set('Cache-Control', 'no-store')
-    .set('Content-Security-Policy', `default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src '${PRINT_HASH}'; frame-ancestors 'none'`).send(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>${h(o.title)} shirt order</title>
-<style>body{font:15px Arial,sans-serif;color:#111;margin:36px}h1{color:#1b2560;margin:0 0 4px}p{margin:0 0 16px;color:#444}table{border-collapse:collapse;width:100%}
-th,td{border:1px solid #bbb;padding:8px;text-align:left;vertical-align:top}th{background:#1b2560;color:#fff}td.c{font-weight:bold;font-size:18px;text-align:center}
-img{width:200px;float:right;margin:0 0 12px 16px}.sw{display:inline-block;width:14px;height:14px;border-radius:3px;vertical-align:-2px;border:1px solid #999;background:${h(o.shirt_color)}}
-@media print{body{margin:18px}}</style></head><body>${img}<h1>${h(o.title)} shirt order</h1>
-<p><span class="sw"></span> ${h(o.shirt_note || 'Shirt color shown')}<br>Printed ${h(new Date().toLocaleDateString('en-US', { timeZone: 'America/Chicago', month: 'long', day: 'numeric', year: 'numeric' }))}</p>
-<table><tr><th>Size</th><th>Qty</th><th>Names</th></tr>${d.order_list.map(g => `<tr><td><b>${h(g.size)}</b> ${h(g.cut)}</td><td class="c">${g.qty}</td><td>${g.names.map(h).join(', ')}</td></tr>`).join('')}
-<tr><td><b>Total</b></td><td class="c">${total}</td><td></td></tr></table>
-${left.length ? `<p style="margin-top:16px"><b>Still need a size (${left.length}):</b> ${left.map(p => h(p.name)).join(', ')}</p>` : ''}
-<script>${PRINT_JS}</script></body></html>`);
+  const sub = list => list.reduce((a, g) => a + g.qty, 0);
+  const youth = d.order_list.filter(g => YOUTH.includes(g.size)), adult = d.order_list.filter(g => !YOUTH.includes(g.size));
+  const img = o.design ? `<img class="art" src="data:${o.design_type};base64,${o.design.toString('base64')}" alt="">` : '';
+  const css = `body{font:14px Arial,sans-serif;color:#111;margin:32px;-webkit-print-color-adjust:exact;print-color-adjust:exact}h1{color:#1b2560;margin:0 0 4px;font-size:24px}h2{color:#1b2560;margin:22px 0 8px;font-size:18px}p{margin:0 0 14px;color:#444}
+table{border-collapse:collapse;width:100%}th,td{border:1px solid #bbb;padding:7px 8px;text-align:left;vertical-align:top}th{background:#1b2560;color:#fff}td.c{font-weight:bold;font-size:18px;text-align:center;width:70px}
+.art{width:170px;float:right;margin:0 0 12px 16px}.sw{display:inline-block;width:14px;height:14px;border-radius:3px;vertical-align:-2px;border:1px solid #999;background:${h(o.shirt_color)}}
+.big td{font-size:17px}.tot td{font-weight:bold;background:#f2f2f2}.page{break-before:page}.muted{color:#666}@media print{body{margin:16px}}`;
+  const sizeRows = list => list.map(g => `<tr><td><b>${h(g.size)}</b>${g.cut ? ' ' + h(g.cut) : ''}</td><td class="c">${g.qty}</td></tr>`).join('');
+  const body = `${img}<h1>${h(o.title)}: Shirt Order Summary</h1>
+<p><span class="sw"></span> ${h(o.shirt_note || 'Shirt color shown')}<br>Printed ${h(printed())}</p>
+<h2>What to order</h2><table class="big" style="max-width:420px"><tr><th>Size</th><th>Qty</th></tr>
+${sizeRows(adult)}${youth.length ? `<tr class="tot"><td>Adult total</td><td class="c">${sub(adult)}</td></tr>${sizeRows(youth)}<tr class="tot"><td>Youth total</td><td class="c">${sub(youth)}</td></tr>` : ''}
+<tr class="tot"><td>Total shirts</td><td class="c">${total}</td></tr></table>
+${left.length ? `<p style="margin-top:14px"><b>Still need a size (${left.length}):</b> ${left.map(p => h(p.name)).join(', ')}</p>` : ''}
+<div class="page"></div><h1>${h(o.title)}: Who Gets What</h1><p>One row per label, in label order (branch, then floor).</p>
+<table><tr><th>Name</th><th>Branch</th><th>Floor</th><th>Shirts</th></tr>${d.labels.map(l => `<tr><td><b>${h(l.name)}</b></td><td>${h(l.branch || '')}</td><td>${h(l.floor || (l.hq ? '?' : ''))}</td>
+<td>${l.shirts.map(x => `${x.self ? '' : h(x.name) + ': '}<b>${h(shirtText(o, x))}</b>`).join('<br>')}</td></tr>`).join('')}</table>`;
+  printPage(res, `${o.title} shirt order`, css, body);
+});
+
+// Labels on Avery 8395 (2-1/3" x 3-3/8" name badges, 8 per letter sheet: 2 across, 4 down).
+// Sheet layout: 0.5833" top, 0.6875" left, 3.75" across and 2.5" down from one label to the next.
+// skip = labels already used on the first sheet (start on label skip+1).
+r.get('/shirt-orders/:id/labels', async (req, res) => {
+  const o = await getO(int(req.params.id, 'id', { min: 1 }));
+  const d = await board(o);
+  const skip = Math.min(7, Math.max(0, parseInt(req.query.skip, 10) || 0));
+  const cells = [...Array(skip).fill(null), ...d.labels];
+  const pages = []; for (let i = 0; i < cells.length; i += 8) pages.push(cells.slice(i, i + 8));
+  const css = `@page{size:letter;margin:0}*{box-sizing:border-box}html,body{margin:0;padding:0}body{font-family:Arial,Helvetica,sans-serif;color:#111;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.sheet{width:8.5in;height:11in;padding:0.5833in 0 0 0.6875in;display:grid;grid-template-columns:3.375in 3.375in;grid-template-rows:repeat(4,2.3333in);column-gap:0.375in;row-gap:0.1667in;break-after:page;overflow:hidden}
+.sheet:last-child{break-after:auto}.lab{width:3.375in;height:2.3333in;padding:0.14in 0.18in;display:flex;flex-direction:column;overflow:hidden}
+.ev{font-size:8pt;font-weight:bold;color:#1b2560;text-transform:uppercase;letter-spacing:.04em;border-bottom:1.5pt solid #cc0000;padding-bottom:2pt;margin-bottom:4pt;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.top{display:flex;gap:8pt;align-items:flex-start;justify-content:space-between}.nm{font-size:17pt;font-weight:bold;line-height:1.1}.wh{font-size:10pt;color:#333;margin:3pt 0 4pt}.wh b{color:#1b2560}
+.sz{flex:none;min-width:.62in;height:.62in;padding:0 6pt;border:2.5pt solid #1b2560;border-radius:.12in;display:flex;align-items:center;justify-content:center;font-size:20pt;font-weight:bold;color:#1b2560;white-space:nowrap}.sz.q{border-color:#cc0000;color:#cc0000}
+.fh{font-size:8pt;font-weight:bold;color:#555;text-transform:uppercase;letter-spacing:.04em;margin-top:2pt}
+ul{list-style:none;margin:0;padding:0;font-size:11pt;line-height:1.3}li{display:flex;gap:6pt;justify-content:space-between;border-bottom:.5pt dotted #bbb}li span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}li b{white-space:nowrap}
+.n5 ul{font-size:9.5pt;line-height:1.2}.n7 ul{font-size:8pt;line-height:1.12}.n7 .nm{font-size:14pt}.n7 .sz{height:.5in;font-size:16pt}.cnt{margin-top:auto;font-size:8pt;color:#555;text-align:right}
+@media screen{body{background:#ddd}.sheet{background:#fff;margin:12px auto;box-shadow:0 2px 8px #0003}.lab{outline:1px dashed #ccc;border-radius:.1in}}`;
+  const lab = l => {
+    if (!l) return '<div class="lab"></div>';
+    const me = l.shirts[0], fam = l.shirts.slice(1), n = l.shirts.length;
+    return `<div class="lab ${fam.length >= 5 ? 'n7' : fam.length >= 3 ? 'n5' : ''}"><div class="ev">${h(o.title)}</div>
+<div class="top"><div><div class="nm">${h(l.name)}</div><div class="wh">${l.branch ? `<b>${h(l.branch)}</b>` : ''}${l.floor ? `${l.branch ? ' · ' : ''}Floor ${h(l.floor)}` : ''}</div></div>
+<div class="sz${me.size ? '' : ' q'}">${h(me.size ? shirtText(o, me) : '?')}</div></div>
+${fam.length ? `<div class="fh">Family shirts</div><ul>${fam.map(x => `<li><span>${h(x.name)}</span><b>${h(shirtText(o, x))}</b></li>`).join('')}</ul>` : ''}
+<div class="cnt">${n} shirt${n === 1 ? '' : 's'} in this bag</div></div>`;
+  };
+  printPage(res, `${o.title} shirt labels (Avery 8395)`, css, pages.map(pg => `<div class="sheet">${pg.map(lab).join('')}</div>`).join('') || '<p style="padding:1in">No one on this order yet.</p>');
 });
 
 module.exports = { name, migrate, router: r, perms, WRAP_NAMES, cleanName };
