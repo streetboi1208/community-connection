@@ -19,7 +19,7 @@
 .so-col h3{color:var(--navy);display:flex;justify-content:space-between;align-items:baseline;font-size:1.25rem;margin:0 0 8px;padding:0 2px 6px;border-bottom:1px solid var(--line,#dfe2e7)}.so-col h3 small{font-size:.85rem;color:var(--muted,#5b6170)}
 .so-col.youth{background:#f7f7f8}.so-col.over,.so-armed .so-col.so-can{border-color:var(--red)}.so-armed .so-col.so-can{border-style:dashed;cursor:pointer}.so-col.over{background:#fff1f1}
 .so-list{display:flex;flex-direction:column;gap:6px;min-height:36px}
-.so-chip{display:flex;align-items:center;gap:6px;background:#f7f7f8;border:1px solid var(--line,#dfe2e7);border-radius:10px;padding:4px 4px 4px 10px;min-height:44px;cursor:grab;user-select:none;-webkit-user-select:none;touch-action:manipulation}
+.so-chip{display:flex;align-items:center;gap:6px;background:#f7f7f8;border:1px solid var(--line,#dfe2e7);border-radius:10px;padding:4px 4px 4px 10px;min-height:44px;cursor:grab;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;touch-action:manipulation}
 .so-chip.sel{border-color:var(--red);box-shadow:0 0 0 2px var(--red)}.so-chip.gone{opacity:.6}
 .so-chip{color:var(--fg,#1f1f1f)}.so-chip .n{color:var(--fg,#1f1f1f);flex:1;font-weight:600;font-size:.95rem;overflow-wrap:anywhere;line-height:1.2}.so-chip .n small{display:block;font-weight:400;color:var(--muted,#5b6170);font-size:.75rem}
 .so-chip button{min-height:34px;min-width:34px;padding:0 8px;font-size:.8rem;border-radius:8px;border:1px solid var(--line,#dfe2e7);background:#fff;color:var(--fg,#1f1f1f);cursor:pointer;flex:none}
@@ -84,7 +84,7 @@ body.so-picking{padding-bottom:150px}
     if (d.people.some(p => d.youth.includes(p.size))) st.youth = true;
     const un = d.people.filter(p => !p.size);
     const sized = live.filter(p => p.size).length;
-    const chip = p => `<div class="so-chip${st.sel === p.id ? ' sel' : ''}${p.cancelled ? ' gone' : ''}" draggable="${!o.closed}" data-pid="${p.id}" tabindex="0">
+    const chip = p => `<div class="so-chip${st.sel === p.id ? ' sel' : ''}${p.cancelled ? ' gone' : ''}" data-pid="${p.id}" tabindex="0">
       <span class="n">${esc(p.name)}${p.guest_of ? `<small>Guest of ${esc(p.guest_of)}</small>` : p.cancelled ? '' : p.from_signup ? '<small>Signed up</small>' : ''}${p.cancelled ? '<small>No longer signed up · left off the order</small>' : ''}</span>
       ${o.cuts && !o.closed ? `<button class="cut ${p.cut}" data-act="cut" title="${CUTN[p.cut]} cut. Tap to change.">${CUT[p.cut]}</button>` : o.cuts ? `<small>${CUT[p.cut]}</small>` : ''}
       ${o.closed ? '' : p.size ? `<button data-act="back" aria-label="Send ${esc(p.name)} back to the list">×</button>` : `<button data-act="del" aria-label="Remove ${esc(p.name)}">Remove</button>`}</div>`;
@@ -167,6 +167,7 @@ body.so-picking{padding-bottom:150px}
     const { api, toast, ask, download, go } = C();
     const P = document.getElementById('soB'); if (!P) return;
     P.addEventListener('click', async e => {
+      if (st.justDragged && Date.now() - st.justDragged < 400) return;
       const b = e.target.closest('button'); const chip = e.target.closest('.so-chip');
       if (b && chip) {
         e.stopPropagation(); const p = st.d.people.find(x => x.id === Number(chip.dataset.pid)); if (!p) return;
@@ -219,12 +220,70 @@ body.so-picking{padding-bottom:150px}
       if (chip && !st.sel) { e.preventDefault(); st.sel = Number(chip.dataset.pid); return paint(false); }
       if (col && st.sel) { e.preventDefault(); move(st.sel, col.dataset.size || null); }
     });
-    // Drag and drop (computers and tablets).
-    P.addEventListener('dragstart', e => { const c = e.target.closest('.so-chip'); if (!c) return; st.drag = true; e.dataTransfer.setData('text/plain', c.dataset.pid); e.dataTransfer.effectAllowed = 'move'; });
-    P.addEventListener('dragend', () => { st.drag = false; P.querySelectorAll('.over').forEach(x => x.classList.remove('over')); });
-    P.addEventListener('dragover', e => { const col = e.target.closest('.so-col'); if (!col || !st.drag) return; e.preventDefault(); P.querySelectorAll('.over').forEach(x => x !== col && x.classList.remove('over')); col.classList.add('over'); });
-    P.addEventListener('drop', e => { const col = e.target.closest('.so-col'); if (!col) return; e.preventDefault(); st.drag = false; col.classList.remove('over'); const pid = Number(e.dataTransfer.getData('text/plain')); if (pid) move(pid, col.dataset.size || null); });
+    // Drag and drop with the mouse, a trackpad, a pen or a finger. Built on pointer events instead of the browser's
+    // built-in drag and drop, which doesn't work in every browser (Dec 15 2026: names wouldn't drag for Eddie).
+    // Mouse: press and move. Touch: press and hold a moment, then move (a quick swipe still scrolls; a tap picks the name).
+    const begin = (c, x, y, id, touch) => {
+      const d = { pid: Number(c.dataset.pid), chip: c, x, y, id, touch, armed: !touch, on: false };
+      if (touch) d.timer = setTimeout(() => { d.armed = true; c.classList.add('sel'); if (navigator.vibrate) navigator.vibrate(15); }, 280);
+      st.dd = d;
+    };
+    const canDrag = t => { const c = t.closest('.so-chip'); return c && !st.d.order.closed && !t.closest('button') ? c : null; };
+    P.addEventListener('pointerdown', e => {
+      if (e.pointerType === 'touch' || e.button !== 0) return; // fingers use the touch events below
+      const c = canDrag(e.target); if (c) begin(c, e.clientX, e.clientY, 'p' + e.pointerId, false);
+    });
+    P.addEventListener('touchstart', e => {
+      if (e.touches.length !== 1) return;
+      const c = canDrag(e.target); const t = e.touches[0]; if (c) begin(c, t.clientX, t.clientY, 't' + t.identifier, true);
+    }, { passive: true });
+    P.addEventListener('dragstart', e => { if (e.target.closest && e.target.closest('.so-chip')) e.preventDefault(); });
   }
+
+  // Document-level listeners for the drag (added once).
+  function ddMove(e, X, Y, id) {
+    const d = st.dd; if (!d || id !== d.id) return;
+    const far = Math.abs(X - d.x) + Math.abs(Y - d.y) > 6;
+    if (!d.on) {
+      if (!far) return;
+      if (!d.armed) { clearTimeout(d.timer); st.dd = null; return; } // a swipe before the hold: let the page scroll
+      d.on = true; st.drag = true;
+      const r = d.chip.getBoundingClientRect();
+      d.dx = d.x - r.left; d.dy = d.y - r.top;
+      d.ghost = d.chip.cloneNode(true);
+      Object.assign(d.ghost.style, { position: 'fixed', left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', zIndex: 60, pointerEvents: 'none', opacity: '.92', boxShadow: '0 8px 24px #0004', background: '#fff', transform: 'rotate(-2deg)' });
+      document.body.appendChild(d.ghost); d.chip.style.opacity = '.35'; document.body.style.userSelect = 'none';
+    }
+    e.preventDefault();
+    d.ghost.style.left = (X - d.dx) + 'px'; d.ghost.style.top = (Y - d.dy) + 'px';
+    const el = document.elementFromPoint(X, Y);
+    const col = el && el.closest && el.closest('#soB .so-col');
+    document.querySelectorAll('#soB .so-col.over').forEach(x => x !== col && x.classList.remove('over'));
+    if (col) col.classList.add('over');
+    d.col = col || null;
+    // Scroll the page when dragging near the top or bottom edge.
+    const edge = 70; const h = window.innerHeight;
+    clearInterval(d.scroll);
+    if (Y < edge || Y > h - edge) { const v = Y < edge ? -12 : 12; d.scroll = setInterval(() => window.scrollBy(0, v), 16); }
+  }
+  function ddEnd(id, drop) {
+    const d = st.dd; if (!d || id !== d.id) return;
+    clearTimeout(d.timer); clearInterval(d.scroll); st.dd = null;
+    if (!d.on) { if (d.touch && d.armed) d.chip.classList.remove('sel'); return; }
+    st.drag = false; d.ghost.remove(); d.chip.style.opacity = ''; document.body.style.userSelect = '';
+    document.querySelectorAll('#soB .so-col.over').forEach(x => x.classList.remove('over'));
+    st.justDragged = Date.now(); // the click that follows a drag shouldn't pick the name up
+    if (drop && d.col) move(d.pid, d.col.dataset.size || null);
+  }
+  document.addEventListener('pointermove', e => { if (e.pointerType !== 'touch') ddMove(e, e.clientX, e.clientY, 'p' + e.pointerId); });
+  document.addEventListener('pointerup', e => ddEnd('p' + e.pointerId, true));
+  document.addEventListener('pointercancel', e => ddEnd('p' + e.pointerId, false));
+  // Touch: once the hold has armed the drag, the page stops scrolling under the finger.
+  const touchOf = e => { const d = st.dd; return d && [...e.changedTouches].find(t => 't' + t.identifier === d.id); };
+  document.addEventListener('touchmove', e => { const t = touchOf(e); if (!t) return; if (st.dd.armed) e.preventDefault(); ddMove(e, t.clientX, t.clientY, 't' + t.identifier); }, { passive: false });
+  document.addEventListener('touchend', e => { const t = touchOf(e); if (t) { if (st.dd.on) e.preventDefault(); ddEnd('t' + t.identifier, true); } }, { passive: false });
+  document.addEventListener('touchcancel', e => { const t = touchOf(e); if (t) ddEnd('t' + t.identifier, false); });
+  document.addEventListener('contextmenu', e => { if (st.dd && st.dd.touch) e.preventDefault(); });
 
   // Phones: after tapping a name, a bar at the bottom offers its sizes.
   function closePick() { const b = document.getElementById('soPick'); if (b) b.remove(); document.body.classList.remove('so-picking'); }
