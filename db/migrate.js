@@ -14,6 +14,14 @@ async function migrate() {
   await pool.query(`ALTER TABLE employees ADD CONSTRAINT roles_valid CHECK (roles <@ ARRAY['admin','mkt','comp','ccm','mkta','it']::text[])`);
   // Profile check-in: manager name, last confirmation, and employee change requests reviewed by an admin.
   await pool.query(`ALTER TABLE employees ADD COLUMN IF NOT EXISTS manager_name text`);
+  // Short-lived photo upload keys (Admin Desk > Event photos): let a script on an admin's own computer send
+  // resized event photos without a browser session. Hashed, 4-hour expiry, photo-import calls only (Dec 15 2026).
+  await pool.query(`CREATE TABLE IF NOT EXISTS photo_upload_keys (
+    key_hash text PRIMARY KEY,
+    employee_id int NOT NULL REFERENCES employees(id) ON DELETE CASCADE,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    expires_at timestamptz NOT NULL,
+    revoked_at timestamptz)`);
   await pool.query(`ALTER TABLE employees ADD COLUMN IF NOT EXISTS info_confirmed_at timestamptz`);
   await pool.query(`CREATE TABLE IF NOT EXISTS profile_requests (
     id serial PRIMARY KEY,

@@ -430,3 +430,29 @@ test('board service: own hours, never volunteer hours, earns a flat 0.5 pt per h
   const u = await a.post(`/api/admin/import/batches/${done.data.result.batch}/undo`);
   assert.equal(u.data.removed.boardHours, 1);
 });
+
+test('photo upload key: photo import calls only, never publish, expires, revocable', async () => {
+  const mkt = await new Client().login('max.mkt');
+  const k = await mkt.post('/api/admin/import/photo-upload-key');
+  assert.equal(k.status, 200); assert.ok(k.data.key.length >= 40);
+  const raw = async (method, path, body, key = k.data.key) => {
+    const r = await fetch(base + path, { method, headers: { 'x-photo-upload-key': key, 'x-requested-with': 'cc', ...(body ? { 'content-type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined });
+    let data; try { data = await r.json(); } catch { data = null; } return { status: r.status, data };
+  };
+  const alb = await raw('POST', '/api/admin/import/albums', { title: 'Key Album', source: 'CNB 2026/04/Key Album' });
+  assert.equal(alb.status, 200);
+  const { batch } = (await raw('POST', '/api/admin/import/photo-batch', { label: 'script', albums: 1 })).data;
+  const ph = { sha: shaOf('key-1'), file_name: 'k.jpg', width: 10, height: 10, full: fakeJpeg('f'), thumb: fakeJpeg('t'), batch };
+  assert.equal((await raw('POST', `/api/admin/import/albums/${alb.data.id}/photos`, ph)).data.added, true);
+  assert.equal((await raw('POST', `/api/admin/import/albums/${alb.data.id}/photos`, ph)).data.added, false);
+  assert.equal((await raw('PATCH', `/api/admin/import/albums/${alb.data.id}`, { event_date: '2026-04-11' })).status, 200);
+  assert.equal((await raw('PATCH', `/api/admin/import/albums/${alb.data.id}`, { status: 'published', releasesConfirmed: true })).status, 401, 'a key can never publish');
+  assert.equal((await raw('GET', '/api/admin/import/batches')).status, 401, 'other admin calls refused');
+  assert.equal((await raw('GET', '/api/me')).data.user, null, 'a key is not a sign-in');
+  assert.equal((await raw('POST', '/api/admin/import/photo-upload-key')).status, 401, 'a key cannot make keys');
+  assert.equal((await raw('GET', '/api/admin/import/albums', null, 'x'.repeat(43))).status, 401, 'wrong key refused');
+  assert.equal((await mkt.post('/api/admin/import/photo-upload-key/revoke')).data.revoked, 1);
+  assert.equal((await raw('GET', '/api/admin/import/albums')).status, 401, 'revoked key refused');
+  const emp = await new Client().login('eli.emp');
+  assert.equal((await emp.post('/api/admin/import/photo-upload-key')).status, 403);
+});
