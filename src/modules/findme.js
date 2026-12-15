@@ -515,6 +515,43 @@ r.delete('/admin/findme/groups/:id', grouper, async (req, res) => {
   res.json({ ok: true });
 });
 // Take one wrong face out of a group (deleted, not moved).
+// "Who is this?" on a single face (Eddie, Dec 15 2026): move one face to an employee, out of a group it was wrongly put in.
+// It joins that person's named group (one is started if they have none), they get the photo as a match, and their
+// consent record uses the basis on file, the same as naming a whole group.
+async function recenter(c, gid) {
+  const left = (await c.query('SELECT descriptor_enc FROM findme_faces WHERE group_id=$1', [gid])).rows.map(x => dec(x.descriptor_enc)).filter(Boolean);
+  if (!left.length) { await c.query('DELETE FROM findme_groups WHERE id=$1', [gid]); return 0; }
+  await c.query('UPDATE findme_groups SET centroid_enc=$2, faces=$3 WHERE id=$1', [gid, enc(left[0].map((_, i) => left.reduce((t, d) => t + d[i], 0) / left.length)), left.length]);
+  return left.length;
+}
+r.put('/admin/findme/faces/:id', grouper, async (req, res) => {
+  const f = await one('SELECT f.*, g.employee_id FROM findme_faces f JOIN findme_groups g ON g.id=f.group_id WHERE f.id=$1', [Number(req.params.id) || 0]);
+  if (!f) throw new Bad('Face not found.', 404);
+  const empId = Number((req.body || {}).employee_id) || 0;
+  const e = await one('SELECT id, first_name, last_name FROM employees WHERE id=$1 AND active', [empId]);
+  if (!e) throw new Bad('Pick an employee from the list.');
+  if (f.employee_id === empId) return res.json({ ok: true, name: `${e.first_name} ${e.last_name}`, unchanged: true });
+  if (await one('SELECT 1 FROM findme_optouts WHERE employee_id=$1', [empId])) throw new Bad(`${e.first_name} turned off face recognition, so this face can't be named as them.`);
+  const cfg = await config();
+  const d = dec(f.descriptor_enc);
+  if (!d) throw new Bad('That face reading can\'t be read. Remove it instead.');
+  const result = await tx(async c => {
+    await c.query('SELECT pg_advisory_xact_lock($1)', [GROUP_LOCK]);
+    let target = (await c.query('SELECT id FROM findme_groups WHERE employee_id=$1 ORDER BY id LIMIT 1', [empId])).rows[0];
+    if (!target) target = (await c.query('INSERT INTO findme_groups (employee_id, centroid_enc, faces, named_by, named_at) VALUES ($1,$2,0,$3,now()) RETURNING id', [empId, enc(d), req.user.id])).rows[0];
+    await c.query('UPDATE findme_faces SET group_id=$2 WHERE id=$1', [f.id, target.id]);
+    // The old person loses this photo unless another of their faces is in it (or they confirmed it themselves).
+    if (f.employee_id) await c.query('DELETE FROM findme_matches WHERE employee_id=$1 AND photo=$2 AND NOT confirmed AND NOT EXISTS (SELECT 1 FROM findme_faces x JOIN findme_groups g ON g.id=x.group_id WHERE x.photo=$2 AND g.employee_id=$1)', [f.employee_id, f.photo]);
+    await recenter(c, f.group_id);
+    await recenter(c, target.id);
+    await c.query(`INSERT INTO findme_matches (employee_id, photo, distance) VALUES ($1,$2,0) ON CONFLICT (employee_id, photo) DO UPDATE SET not_me=false`, [empId, f.photo]);
+    const has = (await c.query(`SELECT 1 FROM findme_consents WHERE employee_id=$1 AND withdrawn_at IS NULL AND expires_at > now()`, [empId])).rows[0];
+    if (!has) await c.query(`INSERT INTO findme_consents (employee_id, terms_version, expires_at, basis) VALUES ($1,$2, now() + make_interval(days => $3), 'company')`, [empId, TERMS_VERSION, LIMITS.expireDays]);
+    return { group: target.id };
+  });
+  await audit(req.user.id, 'findme.face_assigned', `employee:${empId}`, { from_group: f.group_id, to_group: result.group, basis: cfg.consent_basis && cfg.consent_basis.document });
+  res.json({ ok: true, name: `${e.first_name} ${e.last_name}`, group: result.group });
+});
 r.delete('/admin/findme/faces/:id', grouper, async (req, res) => {
   const f = await one('SELECT f.*, g.employee_id FROM findme_faces f JOIN findme_groups g ON g.id=f.group_id WHERE f.id=$1', [Number(req.params.id) || 0]);
   if (!f) throw new Bad('Face not found.', 404);

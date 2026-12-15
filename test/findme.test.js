@@ -296,6 +296,30 @@ test('headshots: the profile photo face is saved as a starting face, works witho
   for (const g of gs) await C.mia.del('/api/admin/findme/groups/' + g.id);
 });
 
+test('"Who is this?": one face moves from a wrong group to the right employee', async () => {
+  const al = (await C.mia.get('/api/admin/findme/albums')).data.albums;
+  const ps = (await C.mia.get(`/api/admin/findme/albums/${al[2].id}/photos`)).data.photos.map(p => p.key);
+  const run = (await C.mia.post('/api/admin/findme/runs', { albums: [al[2].id] })).data.run;
+  const box = { x: 0.1, y: 0.1, w: 0.1, h: 0.1 };
+  const A = person(21);
+  await C.mia.post(`/api/admin/findme/runs/${run}/faces`, { photos: ps.slice(2, 4), faces: [{ photo: ps[2], box, descriptor: near(A, 0.02, 1) }, { photo: ps[3], box, descriptor: near(A, 0.02, 2) }] });
+  const g = (await C.mia.get('/api/admin/findme/groups')).data.groups.find(x => !x.employee_id && x.faces === 2);
+  assert.ok(g);
+  // Name the group Eve, then move the second face to Sam.
+  assert.equal((await C.mia.put('/api/admin/findme/groups/' + g.id, { employee_id: ID.eve })).status, 200);
+  const face = g.sample[1];
+  assert.equal((await C.eve.put('/api/admin/findme/faces/' + face.id, { employee_id: ID.sam })).status, 403);
+  assert.equal((await C.mia.put('/api/admin/findme/faces/' + face.id, { employee_id: 999999 })).status, 400);
+  const r = await C.mia.put('/api/admin/findme/faces/' + face.id, { employee_id: ID.sam });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.equal((await one('SELECT faces FROM findme_groups WHERE id=$1', [g.id])).faces, 1);
+  assert.equal((await one('SELECT g.employee_id FROM findme_faces f JOIN findme_groups g ON g.id=f.group_id WHERE f.id=$1', [face.id])).employee_id, ID.sam);
+  assert.ok(await one('SELECT 1 FROM findme_matches WHERE employee_id=$1 AND photo=$2', [ID.sam, face.photo]));
+  assert.ok(!(await one('SELECT 1 FROM findme_matches WHERE employee_id=$1 AND photo=$2 AND NOT confirmed', [ID.eve, face.photo])), 'Eve loses the photo');
+  assert.ok(await one(`SELECT 1 FROM audit_log WHERE action='findme.face_assigned'`));
+  for (const x of (await C.mia.get('/api/admin/findme/groups')).data.groups.filter(x => [ID.eve, ID.sam].includes(x.employee_id))) await C.mia.del('/api/admin/findme/groups/' + x.id);
+});
+
 test('unnamed faces are deleted after 30 days; withdrawing deletes named groups too', async () => {
   const al = (await C.mia.get('/api/admin/findme/albums')).data.albums;
   const ps = (await C.mia.get(`/api/admin/findme/albums/${al[1].id}/photos`)).data.photos.map(p => p.key);

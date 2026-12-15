@@ -49,11 +49,12 @@
 .fm-group.named{border-color:var(--navy)}
 .fm-faces{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-bottom:8px}
 .fm-face{position:relative}.fm-face canvas{width:100%;aspect-ratio:1/1;border-radius:10px;background:var(--surface-2);display:block}
-.fm-face button{position:absolute;top:2px;right:2px;width:26px;height:26px;border-radius:50%;border:0;background:rgba(0,0,0,.6);color:#fff;cursor:pointer;font-weight:700;line-height:1}
+.fm-face button[data-rmface]{position:absolute;top:2px;right:2px;width:26px;height:26px;border-radius:50%;border:0;background:rgba(0,0,0,.6);color:#fff;cursor:pointer;font-weight:700;line-height:1}
 .fm-group .who{display:flex;gap:6px}.fm-group .who input{flex:1;min-width:0}
 .fm-group .linkbtn{font-size:.88rem}.fm-group .meta{font-size:.82rem;color:var(--muted);margin:0 0 6px}
 .fm-log td,.fm-log th{padding:6px 8px;border-bottom:1px solid var(--line);text-align:left;font-size:.88rem;vertical-align:top}
 .fm-log{width:100%;border-collapse:collapse}
+.fm-who{display:block;font-size:.78rem;margin-top:2px}.fm-whof{display:grid;gap:4px;margin-top:4px}
 `;
     document.head.appendChild(s);
   })();
@@ -277,7 +278,7 @@
     const people = pp.people;
     const days = x => Math.max(0, Math.ceil((Date.parse(x) - Date.now()) / 864e5));
     const card = g => `<div class="fm-group ${g.employee_id ? 'named' : ''}" data-g="${g.id}">
-      <div class="fm-faces">${g.sample.map(f => `<div class="fm-face"><canvas data-photo="${esc(f.photo)}" data-box='${esc(JSON.stringify(f.box))}' width="160" height="160"></canvas><button type="button" data-rmface="${f.id}" title="Not the same person" aria-label="Remove this face">×</button></div>`).join('')}</div>
+      <div class="fm-faces">${g.sample.map(f => `<div class="fm-face"><canvas data-photo="${esc(f.photo)}" data-box='${esc(JSON.stringify(f.box))}' width="160" height="160"></canvas><button type="button" data-rmface="${f.id}" title="Not the same person" aria-label="Remove this face">×</button><button type="button" class="linkbtn fm-who" data-whoface="${f.id}">Who is this?</button></div>`).join('')}</div>
       <p class="meta">${g.faces} face${g.faces === 1 ? '' : 's'}${g.employee_id ? '' : ` · deleted in ${days(g.expires)} days unless named`}</p>
       ${g.employee_id ? `<p style="margin:0 0 6px"><b>${esc(g.name)}</b></p><button class="linkbtn" type="button" data-unname="${g.id}">Remove name and delete these faces</button>`
         : `${g.suggest ? `<p style="margin:0 0 6px;font-size:.9rem">Looks like <b>${esc(g.suggest.name)}</b> <small class="muted">(from their headshot)</small></p>` : ''}<form class="who" data-name="${g.id}"><input class="input" list="fmPeople" name="who" placeholder="Who is this?" aria-label="Who is this?" value="${g.suggest ? esc(g.suggest.name) : ''}"${g.suggest ? ` data-sid="${g.suggest.employee_id}"` : ''}><button class="btn red sm" type="submit">${g.suggest ? 'Yes, name' : 'Name'}</button></form>
@@ -320,6 +321,20 @@
     }));
     main.querySelector('.fm-wrap').addEventListener('click', async e => {
       const rm = e.target.closest('[data-rmface]'), dm = e.target.closest('[data-dismiss]'), un = e.target.closest('[data-unname]');
+      const wf = e.target.closest('[data-whoface]');
+      if (wf) {
+        const box = wf.closest('.fm-face');
+        if (box.querySelector('form')) return;
+        box.insertAdjacentHTML('beforeend', `<form class="fm-whof"><input class="input sm" list="fmPeople" name="who" placeholder="Employee name" aria-label="Who is this face?"><button class="btn red sm" type="submit">Move</button></form>`);
+        const fm = box.querySelector('form'); fm.who.focus();
+        fm.addEventListener('submit', async ev => {
+          ev.preventDefault();
+          const p = pick(fm.who.value);
+          if (!p) return toast('Pick a name from the list.');
+          try { const r = await api('PUT', '/admin/findme/faces/' + wf.dataset.whoface, { employee_id: p.id }); toast(`Moved to ${r.name}.`); vFaces(); } catch (err) { toast(err.message); }
+        });
+        return;
+      }
       if (rm) { try { await api('DELETE', '/admin/findme/faces/' + rm.dataset.rmface); rm.closest('.fm-face').remove(); } catch (err) { toast(err.message); } }
       if (dm || un) {
         if (un && !(await ask('Remove the name and delete these faces? The person\'s matches from this group are removed too.', { yes: 'Remove' }))) return;

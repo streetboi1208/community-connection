@@ -85,5 +85,6 @@ Eddie chose to use each employee's headshot as their Find Me starting face.
 - Employees then get Photos of You without taking a selfie. A selfie adds to the headshot face instead of replacing it. Up to 5 samples are kept in total.
 - Face Groups suggests a name for each unnamed group whose center is within the strictness setting of someone's headshot face. An admin still confirms it with "Yes, name".
 - Uploading a newer headshot replaces that person's headshot face and checks the gallery again. Removing the profile photo deletes the headshot face.
+- Face Groups: each face has "Who is this?" to move that one face to the right employee (their named group; they get the photo; consent basis "company").
 - "Find Me Faces From Headshots" on the Profile photos tab reads faces for headshots that are already saved (backfill).
 - Retention is the same as for other samples: 12 months without use, deleted when the person leaves, and deleted by an Administrator on request.
