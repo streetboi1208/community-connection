@@ -89,16 +89,41 @@ test('cuts, remove stays removed, cancelled sign-up left off the order', async (
   assert.ok(!d.order_list.some(g => g.names.includes('eve Tester')));
 });
 
+test('labels: guests ride on their employee, added names can go "with" someone, floor at Midland HQ', async () => {
+  const base = '/api/shirt-orders/' + ids.o;
+  const hq = await one(`INSERT INTO branches (name, market_id) SELECT 'Midland HQ', id FROM markets WHERE name='Permian Basin' ON CONFLICT (name) DO UPDATE SET name=EXCLUDED.name RETURNING id`);
+  await q('UPDATE employees SET branch_id=$2 WHERE id=$1', [ids.ada, hq.id]);
+  let d = (await C.ada.get(base)).data;
+  const ada = d.people.find(p => p.name === 'ada Tester'), debra = d.people.find(p => p.name === 'Debra Ortega');
+  assert.equal(ada.hq, true);
+  assert.equal((await C.ada.put(`${base}/people/${ada.id}`, { floor: '10' })).status, 200);
+  assert.equal((await C.ada.put(`${base}/people/${debra.id}`, { floor: '3' })).status, 400, 'floors are for employees');
+  assert.equal((await C.ada.put(`${base}/people/${ada.id}`, { with_id: debra.id })).status, 400, 'employees keep their own label');
+  assert.equal((await C.ada.put(`${base}/people/${debra.id}`, { with_id: ada.id })).status, 200);
+  d = (await C.ada.get(base)).data;
+  const lab = d.labels.find(l => l.name === 'ada Tester');
+  assert.equal(lab.floor, '10'); assert.equal(lab.branch, 'Midland HQ');
+  assert.deepEqual(lab.shirts.map(x => x.name), ['ada Tester', 'Debra Ortega']);
+  assert.ok(!d.labels.some(l => l.name === 'Debra Ortega'), 'Debra is on ada\'s label, not her own');
+  const labels = await C.ada.get(base + '/labels?skip=2');
+  assert.equal(labels.status, 200); assert.match(labels.data, /2.3333in/); assert.match(labels.data, /Floor 10/);
+  assert.equal((labels.data.match(/class="lab"><\/div>/g) || []).length, 2, 'two used labels skipped');
+  const csv = (await C.ada.get(base + '/export.csv')).data;
+  assert.match(csv, /Label for,Branch,Floor,Shirt for,Size/); assert.match(csv, /ada Tester,Midland HQ,10,Debra Ortega,NEEDS SIZE/);
+  const sheet = (await C.ada.get(base + '/sheet')).data;
+  assert.match(sheet, /What to order/); assert.match(sheet, /Who Gets What/);
+});
+
 test('CSV, printable sheet, design picture, close', async () => {
   const base = '/api/shirt-orders/' + ids.o;
   const csv = await C.ada.get(base + '/export.csv');
-  assert.equal(csv.status, 200); assert.match(csv.data, /Name,Size,Cut,Type,Guest of/); assert.match(csv.data, /Debra Ortega,NEEDS SIZE/); assert.match(csv.data, /Total/);
+  assert.equal(csv.status, 200); assert.match(csv.data, /Label for,Branch,Floor,Shirt for,Size,Cut,Type/); assert.match(csv.data, /Debra Ortega,NEEDS SIZE/); assert.match(csv.data, /Total/);
   const png = 'data:image/png;base64,' + Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0]).toString('base64');
   assert.equal((await C.ada.put(base + '/design', { design: png })).status, 200);
   assert.equal((await C.ada.put(base + '/design', { design: 'data:image/png;base64,AAAA' })).status, 400);
   assert.ok((await C.ada.get(base)).data.order.design);
   const sh = await C.ada.get(base + '/sheet');
-  assert.equal(sh.status, 200); assert.match(sh.data, /Wrapping Party shirt order/); assert.match(sh.data, /Still need a size/);
+  assert.equal(sh.status, 200); assert.match(sh.data, /Wrapping Party: Shirt Order Summary/); assert.match(sh.data, /Still need a size/);
   assert.equal((await C.ada.put(base, { closed: true })).status, 200);
   assert.equal((await C.ada.post(base + '/people', { names: 'Late Person' })).status, 400);
   assert.equal((await C.eve.get(base + '/sheet')).status, 403);
