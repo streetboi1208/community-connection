@@ -255,6 +255,47 @@ test('face groups: look-alike faces group together, naming adds matches and a co
   assert.equal((await one('SELECT count(*)::int AS n FROM findme_groups WHERE employee_id IS NULL')).n, 0);
 });
 
+test('headshots: the profile photo face is saved as a starting face, works without a selfie, and suggests face group names', async () => {
+  // Only data-import admins load headshot faces; Marketing and employees can't.
+  assert.equal((await C.eve.put('/api/admin/findme/profile-faces/' + ID.sam, { descriptor: EVE })).status, 403);
+  assert.equal((await C.mia.get('/api/admin/findme/profile-faces')).status, 403);
+  const st = await C.ada.get('/api/admin/findme/profile-faces');
+  assert.equal(st.status, 200); assert.equal(st.data.on, true);
+  assert.equal((await C.ada.put('/api/admin/findme/profile-faces/' + ID.sam, { descriptor: [1, 2] })).status, 400);
+  const sam = person(9);
+  const r = await C.ada.put('/api/admin/findme/profile-faces/' + ID.sam, { descriptor: sam });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  const c = await one(`SELECT basis FROM findme_consents WHERE employee_id=$1 AND withdrawn_at IS NULL`, [ID.sam]);
+  assert.equal(c.basis, 'profile');
+  // Sam never took a selfie, but Find Me already has a face for him and checks the gallery with it.
+  const me = await C.sam.get('/api/findme/me');
+  assert.equal(me.status, 200); assert.equal(me.data.samples.length, 1); assert.equal(me.data.samples[0].source, 'profile');
+  // Loading a newer headshot replaces the old headshot face (one per person).
+  await C.ada.put('/api/admin/findme/profile-faces/' + ID.sam, { descriptor: near(sam, 0.01, 2) });
+  assert.equal((await one(`SELECT count(*)::int n FROM findme_samples WHERE employee_id=$1 AND source='profile'`, [ID.sam])).n, 1);
+  // A selfie adds to the headshot face instead of replacing it.
+  assert.equal((await C.sam.post('/api/findme/selfie', { descriptor: near(sam, 0.02, 3) })).status, 200);
+  assert.deepEqual((await many(`SELECT source FROM findme_samples WHERE employee_id=$1 ORDER BY id`, [ID.sam])).map(x => x.source), ['profile', 'selfie']);
+  // An unnamed face group of Sam comes back with his name suggested; a stranger's group doesn't.
+  const al = (await C.mia.get('/api/admin/findme/albums')).data.albums;
+  const ps = (await C.mia.get(`/api/admin/findme/albums/${al[2].id}/photos`)).data.photos.map(p => p.key);
+  const run = (await C.mia.post('/api/admin/findme/runs', { albums: [al[2].id] })).data.run;
+  const box = { x: 0.1, y: 0.1, w: 0.1, h: 0.1 };
+  await C.mia.post(`/api/admin/findme/runs/${run}/faces`, { photos: ps.slice(0, 2), faces: [
+    { photo: ps[0], box, descriptor: near(sam, 0.03, 4) }, { photo: ps[1], box, descriptor: near(sam, 0.03, 5) },
+    { photo: ps[0], box: { ...box, x: 0.6 }, descriptor: person(11) }] });
+  const gs = (await C.mia.get('/api/admin/findme/groups')).data.groups.filter(g => !g.employee_id);
+  const samG = gs.find(g => g.faces === 2), other = gs.find(g => g.faces === 1);
+  assert.equal(samG.suggest.employee_id, ID.sam); assert.ok(samG.suggest.distance < 0.5);
+  assert.equal(other.suggest, null);
+  assert.ok(!JSON.stringify(gs).includes('descriptor'));
+  // Removing the profile photo removes the headshot face too.
+  await q(`INSERT INTO profile_photos (employee_id, sha, jpg) VALUES ($1,'x',$2) ON CONFLICT DO NOTHING`, [ID.sam, Buffer.from([1])]);
+  assert.equal((await C.ada.del('/api/admin/import/profile-photos/' + ID.sam)).status, 200);
+  assert.equal((await one(`SELECT count(*)::int n FROM findme_samples WHERE employee_id=$1 AND source='profile'`, [ID.sam])).n, 0);
+  for (const g of gs) await C.mia.del('/api/admin/findme/groups/' + g.id);
+});
+
 test('unnamed faces are deleted after 30 days; withdrawing deletes named groups too', async () => {
   const al = (await C.mia.get('/api/admin/findme/albums')).data.albums;
   const ps = (await C.mia.get(`/api/admin/findme/albums/${al[1].id}/photos`)).data.photos.map(p => p.key);

@@ -2285,7 +2285,7 @@
   function toJpeg(src, max, quality, square) {
     const w0 = src.width, h0 = src.height;
     let sx = 0, sy = 0, sw = w0, sh = h0;
-    if (square) { const m = Math.min(w0, h0); sx = (w0 - m) / 2; sy = (h0 - m) / 2; sw = sh = m; }
+    if (square) { const m = Math.min(w0, h0); sx = (w0 - m) / 2; sy = (h0 - m) * (square === 'face' && h0 > w0 ? 0.2 : 0.5); sw = sh = m; }
     const k = Math.min(1, max / Math.max(sw, sh)); const w = Math.round(sw * k), h = Math.round(sh * k);
     const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
     const cx = cv.getContext('2d'); cx.fillStyle = '#fff'; cx.fillRect(0, 0, w, h); cx.drawImage(src, sx, sy, sw, sh, 0, 0, w, h);
@@ -2487,27 +2487,100 @@
   }
 
   function impFaces(el) {
-    el.innerHTML = `<div class="panel" style="max-width:980px"><h2>Profile Photos</h2>
-      <p class="muted" style="margin:0">Name each photo file with the person's employee number (<b>10234.jpg</b>), name (<b>Jane Example.jpg</b> or <b>Example, Jane.jpg</b>) or work email name (<b>jane.example.jpg</b>). Photos are cropped square, resized to 400 px, and camera and GPS details are removed. Signed-in employees can see profile photos.</p>
-      <div class="formgrid"><div class="field"><label for="ff">Photos</label><input class="input" type="file" id="ff" multiple accept="image/*,.heic,.heif"></div>
-        <div class="field"><label for="fd">Or a whole folder</label><input class="input" type="file" id="fd" webkitdirectory multiple></div></div>
-      <div id="fplan"></div></div>`;
-    const plan = async files => {
-      files = files.filter(f => IMG_RX.test(f.name) && f.size > 0);
-      if (!files.length) { $('#fplan').innerHTML = '<p class="err">No photos found.</p>'; return; }
-      const { rows } = await api('POST', '/admin/import/profile-photos/match', { names: files.map(f => f.name) });
-      const ok = rows.map((r2, k) => ({ ...r2, file: files[k] })).filter(r2 => r2.employee_id);
-      $('#fplan').innerHTML = `<div class="note ${ok.length === rows.length ? 'ok' : ''}">${ok.length} of ${rows.length} photos match someone on the roster.</div>
-        ${tbl(['File', 'Person', 'Note'], rows.map(r2 => `<tr><td>${esc(r2.name)}</td><td>${r2.employee_id ? `${esc(r2.who)} <small class="muted">${esc(r2.emp_no)}</small>` : '—'}</td><td><small>${r2.problem ? esc(r2.problem) : r2.replaces ? 'Replaces their current photo' : r2.active ? '' : 'Former employee'}</small></td></tr>`))}
-        <button class="btn red" id="fgo" ${ok.length ? '' : 'disabled'}>Upload ${ok.length} profile photos</button><div id="fprog" aria-live="polite"></div>`;
-      $('#fgo').addEventListener('click', async () => {
-        $('#fgo').disabled = true; let done = 0; const failed = [];
-        for (const r2 of ok) {
-          try { const src = await decode(r2.file); const j = await toJpeg(src, 400, 0.85, true); await api('PUT', `/admin/import/profile-photos/${r2.employee_id}`, { data: await blobB64(j.blob) }); }
-          catch (e) { failed.push(`${r2.name}: ${e.message}`); }
-          done++; $('#fprog').innerHTML = `<div class="prog"><span style="width:${Math.round(done / ok.length * 100)}%"></span></div><small>${done} of ${ok.length}</small>`;
+    el.innerHTML = `<div class="panel" style="max-width:1100px"><h2>Profile Photos</h2>
+      <p class="muted" style="margin:0">Pick a folder of headshots. Files are matched by employee number (<b>10234.jpg</b>), name (<b>Jane Example.jpg</b> or <b>Example, Jane.jpg</b>) or work email name (<b>jane.example.jpg</b>). Copies like "Jane Example 2.jpg" or "(2)" are fine: when someone has more than one photo, the newest file is used. For anyone the app can't match (a married name, a nickname), pick the person from the list. Your picks are remembered for next time. Photos are cropped square, resized to 400 px, and camera and GPS details are removed. Signed-in employees can see profile photos. Your files are never changed.</p>
+      <div class="formgrid"><div class="field"><label for="fd">A whole folder</label><input class="input" type="file" id="fd" webkitdirectory multiple></div>
+        <div class="field"><label for="ff">Or some photos</label><input class="input" type="file" id="ff" multiple accept="image/*,.heic,.heif"></div></div>
+      <div id="fplan"></div></div><div id="ffaces"></div>`;
+    // Find Me: each headshot's face becomes the person's starting face (Eddie, Dec 15 2026). Read in this browser.
+    const faceStatus = () => get('/admin/findme/profile-faces').catch(() => ({ on: false, why: null, people: [] }));
+    const saveFace = async (id, src) => {
+      if (!window.CC_FACES) throw new Error('face finder not loaded');
+      const d = await window.CC_FACES.headshot(src, t => { const el = $('#fprog small'); if (el) el.textContent = t; });
+      if (!d) return false;
+      await api('PUT', `/admin/findme/profile-faces/${id}`, { descriptor: d });
+      return true;
+    };
+    const faceBox = async () => {
+      const st = await faceStatus(); const box = $('#ffaces'); if (!box) return;
+      const todo = st.people.filter(p => p.todo);
+      box.innerHTML = `<div class="panel" style="max-width:1100px"><h2>Find Me Faces From Headshots</h2>
+        <p class="muted" style="margin:0">Each headshot's face is saved (encrypted, as 128 numbers) as that person's starting face, so Find Me works without a selfie and Face Groups can suggest names. ${st.on ? 'It happens automatically when you upload above.' : esc(st.why || '')}</p>
+        <p style="margin:8px 0"><b>${st.people.length - todo.length}</b> of ${st.people.length} people with a headshot have a Find Me face.${todo.length ? ` ${todo.length} still to read.` : ''}</p>
+        ${st.on && todo.length ? `<button class="btn ghost" id="fface">Read faces from ${todo.length} saved headshots</button>` : ''}<div id="ffprog" aria-live="polite"></div></div>`;
+      if ($('#fface')) $('#fface').addEventListener('click', async () => {
+        $('#fface').disabled = true; let n = 0; const none = [];
+        for (const p of todo) {
+          try { if (!await saveFace(p.id, `/api/people/${p.id}/photo?v=${Date.parse(p.photo_at) || 0}`)) none.push(p.name); } catch (e) { none.push(`${p.name} (${e.message})`); }
+          n++; $('#ffprog').innerHTML = `<div class="prog"><span style="width:${Math.round(n / todo.length * 100)}%"></span></div><small>${n} of ${todo.length}</small>`;
         }
-        $('#fprog').innerHTML = `<div class="note ${failed.length ? '' : 'ok'}"><b>Done.</b> ${ok.length - failed.length} profile photos saved.${failed.length ? '<br>' + failed.map(esc).join('<br>') : ''}</div>`;
+        $('#ffprog').innerHTML = `<div class="note ${none.length ? '' : 'ok'}"><b>Done.</b> ${todo.length - none.length} faces saved.${none.length ? `<br>No face found: ${none.map(esc).join(', ')}` : ''}</div>`;
+      });
+    };
+    faceBox();
+    const NOT_FACE = /\b(logo|pass|badge|banner|letterhead)\b/i;
+    const plan = async files => {
+      files = files.filter(f => IMG_RX.test(f.name) && f.size > 0 && !f.name.startsWith('._'));
+      if (!files.length) { $('#fplan').innerHTML = '<p class="err">No photos found.</p>'; return; }
+      $('#fplan').innerHTML = '<p class="muted">Matching…</p>';
+      const { rows, people, dbBytes } = await api('POST', '/admin/import/profile-photos/match', { names: files.map(f => f.name) });
+      const pById = new Map(people.map(p => [p.id, p]));
+      const R = rows.map((r2, k) => ({ ...r2, file: files[k], url: URL.createObjectURL(files[k]), pick: r2.employee_id && r2.active !== false && !NOT_FACE.test(r2.name) ? r2.employee_id : null, auto: r2.employee_id || null }));
+      // One photo per person: keep the newest file (Eddie, Dec 15 2026), skip the other copies (they can still be picked).
+      const byPerson = new Map();
+      for (const x of R) if (x.pick) { if (!byPerson.has(x.pick)) byPerson.set(x.pick, []); byPerson.get(x.pick).push(x); }
+      for (const list of byPerson.values()) if (list.length > 1) { list.sort((a, b) => (b.file.lastModified - a.file.lastModified) || (b.file.size - a.file.size)); list.slice(1).forEach(x => { x.pick = null; x.copyOf = list[0].name; }); }
+      const opt = (p, sel) => `<option value="${p.id}" ${sel ? 'selected' : ''}>${esc(p.name)}${p.has_photo ? ' (has a photo)' : ''}</option>`;
+      const select = (x, i) => {
+        const sug = (x.suggest || []).map(id => pById.get(id)).filter(Boolean);
+        const auto = x.auto && pById.get(x.auto);
+        return `<select class="input sm" data-i="${i}" aria-label="Person for ${esc(x.name)}"><option value="">— Skip —</option>
+          ${auto ? `<optgroup label="Matched">${opt(auto, x.pick === auto.id)}</optgroup>` : ''}
+          ${sug.length ? `<optgroup label="Suggested">${sug.filter(p => !auto || p.id !== auto.id).map(p => opt(p, x.pick === p.id)).join('')}</optgroup>` : ''}
+          ${x.pick && !(auto && auto.id === x.pick) && !sug.some(s2 => s2.id === x.pick) && pById.get(x.pick) ? `<optgroup label="Picked">${opt(pById.get(x.pick), true)}</optgroup>` : ''}</select>`;
+      };
+      const note = x => x.copyOf ? `Another copy is used: ${esc(x.copyOf)}` : x.problem ? esc(x.problem) : x.employee_id && x.active === false ? 'Former employee (skipped unless you pick them)' : x.how === 'picked before' ? 'Picked before' : x.replaces ? 'Replaces their current photo' : '';
+      const summary = () => {
+        const chosen = R.filter(x => x.pick);
+        const ids = chosen.map(x => x.pick); const dup = ids.length - new Set(ids).size;
+        const missing = people.filter(p => !p.has_photo && !ids.includes(p.id));
+        $('#fsum').innerHTML = `<div class="note ${dup ? '' : 'ok'}"><b>${chosen.length} of ${R.length} photos</b> will be saved (${new Set(ids).size} people). ${R.length - chosen.length} skipped.${dup ? ` <b>${dup} people have more than one photo picked</b>; only the last one is kept.` : ''}</div>
+          <details><summary>${missing.length} active employees still without a photo</summary><p class="muted">${missing.map(p => esc(p.name)).join(' · ') || 'None.'}</p></details>
+          <small class="muted">Database size now: ${(dbBytes / 1048576).toFixed(0)} MB. Each profile photo adds about 40 KB.</small>`;
+        $('#fgo').textContent = `Upload ${chosen.length} profile photos`; $('#fgo').disabled = !chosen.length;
+      };
+      const show = $('#fshow') ? $('#fshow').value : 'all';
+      $('#fplan').innerHTML = `<div id="fsum"></div>
+        <div class="field" style="max-width:320px"><label for="fshow">Show</label><select class="input" id="fshow"><option value="all">All photos</option><option value="todo">Needs a look (no match, close match, copies)</option><option value="on">Will be saved</option></select></div>
+        <div class="tablewrap"><table class="stbl tight" id="ftbl" data-nosmart><thead><tr><th>Photo</th><th>File</th><th>Person</th><th>Note</th></tr></thead><tbody>
+        ${R.map((x, i) => `<tr data-row="${i}" data-todo="${!x.employee_id || x.check || x.copyOf || x.active === false ? 1 : 0}"><td><img src="${x.url}" alt="" loading="lazy" style="width:56px;height:56px;object-fit:cover;border-radius:50%"></td><td>${esc(x.name)}</td><td>${select(x, i)}</td><td><small>${note(x)}</small></td></tr>`).join('')}
+        </tbody></table></div>
+        <button class="btn red" id="fgo">Upload</button><div id="fprog" aria-live="polite"></div>`;
+      const filter = () => { const v = $('#fshow').value; main.querySelectorAll('#ftbl tbody tr').forEach(tr => { const x = R[+tr.dataset.row]; tr.hidden = v === 'todo' ? tr.dataset.todo !== '1' : v === 'on' ? !x.pick : false; }); };
+      $('#fshow').value = show; $('#fshow').addEventListener('change', filter); filter();
+      // The full list of people is added when a list is first opened (400 rows x 300 people is too much to draw up front).
+      const everyone = people.map(p => opt(p, false)).join('');
+      main.querySelectorAll('#ftbl select[data-i]').forEach(s2 => ['focus', 'mousedown', 'touchstart'].forEach(ev => s2.addEventListener(ev, () => {
+        if (s2.dataset.full) return; s2.dataset.full = '1'; s2.insertAdjacentHTML('beforeend', `<optgroup label="Everyone">${everyone}</optgroup>`);
+      }, { passive: true })));
+      main.querySelectorAll('#ftbl select[data-i]').forEach(s2 => s2.addEventListener('change', () => { const x = R[+s2.dataset.i]; x.pick = s2.value ? +s2.value : null; x.changed = true; summary(); }));
+      summary();
+      $('#fgo').addEventListener('click', async () => {
+        const todo = R.filter(x => x.pick);
+        $('#fgo').disabled = true; let done = 0; const failed = [];
+        // Remember picks that differ from the automatic match, and un-picks of a remembered match.
+        const picks = R.filter(x => x.changed && x.pick !== x.auto && !x.copyOf).map(x => ({ name: x.name, employee_id: x.pick }))
+          .concat(R.filter(x => x.changed && !x.pick && x.how === 'picked before').map(x => ({ name: x.name, employee_id: null })));
+        if (picks.length) { try { await api('POST', '/admin/import/profile-photos/picks', { picks }); } catch (e) { failed.push(`Saving your picks: ${e.message}`); } }
+        const fstat = await faceStatus(); const noFace = [];
+        for (const x of todo) {
+          try { const src = await decode(x.file); const j = await toJpeg(src, 400, 0.85, 'face'); await api('PUT', `/admin/import/profile-photos/${x.pick}`, { data: await blobB64(j.blob) }); }
+          catch (e) { failed.push(`${x.name}: ${e.message}`); continue; }
+          if (fstat.on) { try { if (!await saveFace(x.pick, x.file)) noFace.push(x.name); } catch (e) { noFace.push(`${x.name} (${e.message})`); } }
+          done++; $('#fprog').innerHTML = `<div class="prog"><span style="width:${Math.round(done / todo.length * 100)}%"></span></div><small>${done} of ${todo.length}</small>`;
+        }
+        $('#fprog').innerHTML = `<div class="note ${failed.length ? '' : 'ok'}"><b>Done.</b> ${todo.length - failed.filter(f => !f.startsWith('Saving')).length} profile photos saved.${fstat.on ? ` Find Me faces read from ${todo.length - failed.length - noFace.length} headshots.` : fstat.why ? ` Find Me faces not saved: ${esc(fstat.why)}` : ''}${failed.length ? '<br>' + failed.map(esc).join('<br>') : ''}${noFace.length ? `<br><b>No face found</b> in ${noFace.length} (they still have a profile photo): ${noFace.map(esc).join(', ')}` : ''}</div>`;
+        faceBox();
       });
     };
     $('#ff').addEventListener('change', e => plan([...e.target.files]));

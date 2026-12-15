@@ -263,31 +263,96 @@ r.delete('/photos/:id', photosPerm, async (req, res) => {
 });
 
 // ---------- profile photos ----------
-// Match file names to people: "10234.jpg" (employee number), "Jane Example.jpg" or "Example, Jane.jpg".
+// Match file names to people: "10234.jpg" (employee number), "Jane Example.jpg", "Example, Jane.jpg" or "jane.example.jpg".
+// HR folders are messy, so the base name is cleaned first: copy markers ("Jane Example 2.jpg", "(2)", "#2", "- Copy",
+// "2.0"), the word "headshot" and doubled extensions ("x.jpg.png") are ignored. When a name is shared, an active employee
+// wins over a former one. Close names (Andrea/Drea, Becca/Rebecca) come back as a match to check, and names that don't
+// match (married names) come back with suggestions; the admin picks the person on the page. Picks are remembered by
+// cleaned file name, so the next upload of the same folder needs no picking.
+const PHOTO_PICKS = 'profile_photo_picks';
+function photoBase(n) {
+  let b = String(n).replace(/^.*[\\/]/, '');
+  while (/\.(jpe?g|png|heic|heif|webp|gif)$/i.test(b)) b = b.replace(/\.(jpe?g|png|heic|heif|webp|gif)$/i, '');
+  b = b.replace(/[_]+/g, ' ').replace(/\s*-\s*copy(\s*\(\d+\))?$/i, '').replace(/head\s*shot/ig, ' ')
+    .replace(/\(\d+\)|#\s*\d+/g, ' ').replace(/(\s|-)\d+(\.\d+)?\s*$/, '').replace(/\s+/g, ' ').trim();
+  return b;
+}
+const words = s => String(s || '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z ]+/g, ' ').split(' ').filter(Boolean);
 r.post('/profile-photos/match', admin, async (req, res) => {
   const names = (Array.isArray(req.body?.names) ? req.body.names : []).slice(0, 3000).map(String);
   const emps = await many(`SELECT e.id, e.emp_no, e.first_name, e.last_name, e.active, e.work_email_hash AS email, (p.employee_id IS NOT NULL) AS has_photo
     FROM employees e LEFT JOIN profile_photos p ON p.employee_id=e.id WHERE e.emp_no NOT LIKE 'D-%'`);
+  const byId = new Map(emps.map(e => [e.id, e]));
   const byNo = new Map(emps.map(e => [e.emp_no.toLowerCase(), e]));
-  for (const a of await many('SELECT alias, employee_id FROM emp_aliases')) { const e = emps.find(x => x.id === a.employee_id); if (e) byNo.set(a.alias.toLowerCase(), e); }
+  for (const a of await many('SELECT alias, employee_id FROM emp_aliases')) { const e = byId.get(a.employee_id); if (e) byNo.set(a.alias.toLowerCase(), e); }
   // Work emails are matched by keyed hash: a file named jane.example.jpg is checked as jane.example@cnbtx.com.
   const byEmail = new Map(emps.filter(e => e.email).map(e => [e.email, e]));
-  const byName = new Map();
-  for (const e of emps) { const k = I.nameKey(e.first_name, e.last_name); byName.set(k, byName.has(k) ? null : e); }
+  const named = new Map();
+  for (const e of emps) { const k = I.nameKey(e.first_name, e.last_name); if (!named.has(k)) named.set(k, []); named.get(k).push(e); }
+  const pickOne = list => { if (!list) return undefined; if (list.length === 1) return list[0]; const act = list.filter(e => e.active); return act.length === 1 ? act[0] : null; };
+  const active = emps.filter(e => e.active).map(e => ({ ...e, fw: words(e.first_name), lw: words(e.last_name) }));
+  const picks = (await one('SELECT value FROM settings WHERE key=$1', [PHOTO_PICKS]))?.value || {};
+  const view = (e, extra) => ({ employee_id: e.id, who: `${e.first_name} ${e.last_name}`, emp_no: e.emp_no, active: e.active, replaces: e.has_photo, ...extra });
   const out = names.map(n => {
-    const base = n.replace(/^.*[\\/]/, '').replace(/\.[a-z0-9]+$/i, '').replace(/[_]+/g, ' ').trim();
+    const base = photoBase(n);
     const k = base.toLowerCase();
-    let e = byNo.get(k) || byEmail.get(pii.emailHash(`${k.replace(/\s+/g, '.')}${I.EMPLOYEE_DOMAIN}`));
+    const remembered = picks[k] && byId.get(picks[k]);
+    if (remembered) return { name: n, base, ...view(remembered, { how: 'picked before' }) };
+    const raw = String(n).replace(/^.*[\\/]/, '').replace(/\.[a-z0-9]+$/i, '').trim().toLowerCase();   // "H-1001.jpg" before copy markers are dropped
+    let e = byNo.get(raw) || byNo.get(k) || byEmail.get(pii.emailHash(`${k.replace(/\s+/g, '.')}${I.EMPLOYEE_DOMAIN}`));
     if (!e) {
       const [f, l] = I.splitName(base);
-      const m = byName.get(I.nameKey(f, l));
-      if (m === null) return { name: n, problem: `Two people are named ${base}. Rename the file to their employee number.` };
+      const m = pickOne(named.get(I.nameKey(f, l)));
+      if (m === null) return { name: n, base, problem: `Two people are named ${base}. Pick the right one.`, suggest: named.get(I.nameKey(f, l)).map(x => x.id) };
       e = m;
     }
-    if (!e) return { name: n, problem: 'No one on the roster matches this file name.' };
-    return { name: n, employee_id: e.id, who: `${e.first_name} ${e.last_name}`, emp_no: e.emp_no, active: e.active, replaces: e.has_photo };
+    if (e) return { name: n, base, ...view(e) };
+    if (!/[a-z]/.test(k)) return { name: n, base, problem: 'No one on the roster matches this file name.' };
+    // Close names among active employees: the file's last name is one of theirs ("Gloria Dolbow" = Tavarez-Dolbow,
+    // "Tommy Johnson" = Johnson III) and the first names agree or one is a short form of the other (Drea/Andrea, Lexi/Lexie).
+    const w = words(base); const fw = w[0]; const lw = w[w.length - 1];
+    if (w.length >= 2) {
+      const sameLast = active.filter(p => p.lw.includes(lw));
+      const close = sameLast.filter(p => { const pf = p.fw[0] || ''; return pf === fw || (pf.length >= 3 && fw.length >= 3 && (pf.includes(fw) || fw.includes(pf) || pf.slice(0, 3) === fw.slice(0, 3))); });
+      if (close.length === 1) {
+        const exact = close[0].fw[0] === fw;
+        return { name: n, base, ...view(close[0], exact ? {} : { check: true, problem: `Close match: check that this is ${close[0].first_name} ${close[0].last_name}.` }) };
+      }
+      // No match: suggest people with the same first name (married or maiden names) or the same last name.
+      const suggest = [...active.filter(p => p.fw[0] === fw), ...sameLast].map(p => p.id);
+      return { name: n, base, problem: 'No one on the roster matches this file name.', suggest: [...new Set(suggest)].slice(0, 12) };
+    }
+    return { name: n, base, problem: 'No one on the roster matches this file name.' };
   });
-  res.json({ rows: out });
+  const people = emps.filter(e => e.active).sort((a, b) => a.last_name.localeCompare(b.last_name) || a.first_name.localeCompare(b.first_name))
+    .map(e => ({ id: e.id, name: `${e.last_name}, ${e.first_name}`, emp_no: e.emp_no, has_photo: e.has_photo }));
+  const db = await one('SELECT pg_database_size(current_database())::bigint AS bytes');
+  res.json({ rows: out, people, dbBytes: Number(db.bytes) });
+});
+
+// Remember which person a file name belongs to (after the admin picks one on the page), or forget it (employee_id null).
+r.post('/profile-photos/picks', admin, async (req, res) => {
+  const list = (Array.isArray(req.body?.picks) ? req.body.picks : []).slice(0, 3000);
+  const set = {}; const drop = [];
+  for (const p of list) {
+    const k = photoBase(str(p?.name, 'File name', { max: 300 })).toLowerCase();
+    if (!k) continue;
+    if (p.employee_id == null) { drop.push(k); continue; }
+    set[k] = int(p.employee_id, 'employee_id', { min: 1 });
+  }
+  const ids = [...new Set(Object.values(set))];
+  if (ids.length) {
+    const found = await many('SELECT id FROM employees WHERE id = ANY($1::int[])', [ids]);
+    if (found.length !== ids.length) throw new Bad('Employee not found.', 404);
+  }
+  await tx(async c => {
+    const cur = (await c.query('SELECT value FROM settings WHERE key=$1 FOR UPDATE', [PHOTO_PICKS])).rows[0]?.value || {};
+    for (const k of drop) delete cur[k];
+    Object.assign(cur, set);
+    await c.query(`INSERT INTO settings (key, value) VALUES ($1,$2) ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value`, [PHOTO_PICKS, JSON.stringify(cur)]);
+  });
+  await audit(req.user.id, 'profile_photo.picks', 'profile_photos', { saved: Object.keys(set).length, removed: drop.length });
+  res.json({ ok: true, saved: Object.keys(set).length });
 });
 
 r.put('/profile-photos/:id', admin, async (req, res) => {
@@ -304,6 +369,8 @@ r.put('/profile-photos/:id', admin, async (req, res) => {
 r.delete('/profile-photos/:id', A.requirePerm('data.import', 'people.edit'), async (req, res) => {
   const id = int(req.params.id, 'id', { min: 1 });
   const x = await q('DELETE FROM profile_photos WHERE employee_id=$1', [id]);
+  // The face read from that headshot for Find Me goes with it (the table exists once the Find Me module has run).
+  try { await q(`DELETE FROM findme_samples WHERE employee_id=$1 AND source='profile'`, [id]); } catch (e) { if (e.code !== '42P01') throw e; }
   if (x.rowCount) await audit(req.user.id, 'profile_photo.removed', `employee:${id}`);
   res.json({ ok: true });
 });

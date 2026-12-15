@@ -234,6 +234,35 @@ test('profile photos: file names match people, photo shows to signed-in employee
   assert.equal(r.status, 200); assert.equal(r.type, 'image/jpeg');
 });
 
+test('profile photos: messy HR file names, close names, married names, remembered picks', async () => {
+  const a = await new Client().login('ana.admin');
+  const pb = M['Permian Basin'];
+  await q(`INSERT INTO employees (emp_no, first_name, last_name, market_id, active) VALUES
+    ('W-DATKINS','Drea','Atkins',$1,true), ('W-TJOHNSON','Tommy','Johnson III',$1,true), ('W-GDOLBOW','Gloria','Tavarez-Dolbow',$1,true),
+    ('W-ATATE','Alesha','Tate',$1,true), ('W-SAME1','Sam','Twin',$1,true), ('H-0042','Sam','Twin',$1,false)`, [pb]);
+  const names = ['Drea Atkins 2.jpg', 'Andrea Atkins.jpg', 'Tommy Johnson (2).JPG', 'Gloria Dolbow - Copy.jpg', 'Sam Twin #2.jpg', 'H-0042.jpg',
+    'Drea Atkins-2.jpg.png', 'Drea Atkins headshot.jpg', 'Alesha Smith.jpg', 'CNB Logo.jpg'];
+  const m = await a.post('/api/admin/import/profile-photos/match', { names });
+  assert.equal(m.status, 200);
+  const rows = m.data.rows; const who = rows.map(r => r.emp_no || null);
+  assert.deepEqual(who, ['W-DATKINS', 'W-DATKINS', 'W-TJOHNSON', 'W-GDOLBOW', 'W-SAME1', 'H-0042', 'W-DATKINS', 'W-DATKINS', null, null]);
+  assert.equal(rows[1].check, true, 'Andrea vs Drea is a match to check');
+  assert.match(rows[1].problem, /Close match/);
+  const tate = (await one(`SELECT id FROM employees WHERE emp_no='W-ATATE'`)).id;
+  assert.ok(rows[8].suggest.includes(tate), 'married name: same first name is suggested');
+  assert.ok(m.data.people.some(p => p.id === tate) && !m.data.people.some(p => p.emp_no === 'H-0042'), 'picker lists active people only');
+  assert.ok(m.data.dbBytes > 0);
+  // The admin picks Alesha Tate for "Alesha Smith.jpg"; the next match remembers it.
+  assert.equal((await a.post('/api/admin/import/profile-photos/picks', { picks: [{ name: 'Alesha Smith.jpg', employee_id: tate }] })).status, 200);
+  const m2 = await a.post('/api/admin/import/profile-photos/match', { names: ['Alesha Smith 2.jpeg'] });
+  assert.equal(m2.data.rows[0].emp_no, 'W-ATATE'); assert.equal(m2.data.rows[0].how, 'picked before');
+  await a.post('/api/admin/import/profile-photos/picks', { picks: [{ name: 'Alesha Smith.jpg', employee_id: null }] });
+  assert.equal((await a.post('/api/admin/import/profile-photos/match', { names: ['Alesha Smith.jpg'] })).data.rows[0].employee_id, undefined);
+  assert.equal((await a.post('/api/admin/import/profile-photos/picks', { picks: [{ name: 'x.jpg', employee_id: 999999 }] })).status, 404);
+  const emp = await new Client().login('eli.emp');
+  assert.equal((await emp.post('/api/admin/import/profile-photos/picks', { picks: [] })).status, 403);
+});
+
 test('clear sample data: fictional people and events go, demo sign-ins stay unless asked', async () => {
   const a = await new Client().login('ana.admin');
   const s = await a.get('/api/admin/import/sample');
