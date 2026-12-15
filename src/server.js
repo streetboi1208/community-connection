@@ -112,7 +112,10 @@ function createApp() {
     res.set('Cache-Control', 'public, max-age=604800');
     res.sendFile(path.join(FA, f.startsWith('/face-api') ? 'dist' : 'model', f.slice(1)));
   });
-  app.use(express.static(path.join(__dirname, '..', 'public'), { extensions: ['html'], maxAge: process.env.NODE_ENV === 'production' ? '1h' : 0 }));
+  // Code, styles and pages are checked for a newer copy on every open (ETag, so unchanged files are a quick "not modified"),
+  // so a release shows right away. Pictures can be kept for an hour.
+  app.use(express.static(path.join(__dirname, '..', 'public'), { extensions: ['html'], maxAge: process.env.NODE_ENV === 'production' ? '1h' : 0,
+    setHeaders: (res, file) => { if (/\.(js|css|html|webmanifest)$/.test(file)) res.setHeader('Cache-Control', 'no-cache'); } }));
   app.get(/^\/(?!api\/).*/, (req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'index.html')));
 
   // Errors: show friendly messages for validation errors, hide internals otherwise.
