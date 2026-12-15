@@ -1,5 +1,6 @@
-/* First Friday: the monthly game, played on your own time while the room is open (one try each).
+/* First Friday: the monthly game, played on your own time while the game clock runs (one try each).
    Players: #/ff (rooms), #/ff/<id> (play), #/ff/<id>/board (scores), #/ff/<id>/tv (big screen with QR code).
+   Team games (on demand): #/ff/quick (host), #/ff/quick/<id> (host screen), #/ff/join[/<code>] (players).
    Running it: #/admin/ff (rooms), #/admin/ff/<id> (build: rounds, question bank, publish), #/admin/ff/<id>/results.
    Compliance: #/ff/review. Every round is scored on accuracy and speed; the server keeps the clock. */
 (function () {
@@ -45,73 +46,180 @@
 .ffbank .row{align-items:flex-start}
 .ffchips{display:flex;gap:6px;flex-wrap:wrap}.ffchips button{border-radius:99px;border:1px solid var(--line);background:#fff;padding:6px 12px;font:inherit;cursor:pointer;min-height:36px}.ffchips button.on{background:var(--navy);color:#fff;border-color:var(--navy)}
 .ffpct{height:8px;background:var(--surface-2,#eceef1);border-radius:99px;overflow:hidden;min-width:80px}.ffpct i{display:block;height:100%;background:var(--navy)}
-.ffthumbs{display:flex;gap:6px;flex-wrap:wrap}.ffthumbs img{width:64px;height:64px;object-fit:cover;border-radius:8px}`;
+.ffthumbs{display:flex;gap:6px;flex-wrap:wrap}.ffthumbs img{width:64px;height:64px;object-fit:cover;border-radius:8px}
+.ffbig{font:700 clamp(2rem,7vw,3.2rem)/1 var(--display);color:#fff;margin:4px 0 !important;font-variant-numeric:tabular-nums}
+.ffcode{font:700 clamp(2.6rem,8vw,6rem)/1 var(--display);color:#fff;margin:0;letter-spacing:.08em;font-variant-numeric:tabular-nums}
+.ffclock{font-variant-numeric:tabular-nums;font-weight:700;color:var(--navy)}
+.ffwin{background:#fff;border:2px solid var(--navy);border-radius:16px;padding:16px;display:flex;flex-direction:column;gap:10px}.ffwin h2{margin:0}.ffwin p{margin:0}
+.ffwin .ffboard li b{font-size:.85rem;color:var(--muted);font-weight:600}
+.ffawards{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px}.ffawards div{background:var(--surface,#f4f5f7);border-radius:12px;padding:10px 12px;display:flex;flex-direction:column}
+.ffawards small{color:var(--muted);text-transform:uppercase;font-size:.72rem;font-weight:700;letter-spacing:.05em}.ffawards b{font-size:1.1rem}.ffawards span{font-size:.85rem;color:var(--muted)}
+.fftv .ffwin{background:rgba(255,255,255,.06);border-color:rgba(255,255,255,.25)}.fftv .ffwin h2{color:#fff;font-size:2rem}
+.fftv .ffwin .ffboard li{background:rgba(255,255,255,.1);border:0;color:#fff;font-size:clamp(1.2rem,2.4vw,2rem);animation:ffin .6s both}.fftv .ffwin .ffboard li:nth-child(2){animation-delay:.8s}.fftv .ffwin .ffboard li:nth-child(3){animation-delay:1.6s}
+.fftv .ffwin .ffboard .rk{color:var(--sun)}.fftv .ffawards div{background:rgba(255,255,255,.1)}.fftv .ffawards small,.fftv .ffawards span{color:#dfe3f2}.fftv .ffwin .muted{color:#dfe3f2}
+@keyframes ffin{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){.fftv .ffwin .ffboard li{animation:none}}
+.ffppl{display:flex;flex-wrap:wrap;gap:6px}.ffppl span{background:rgba(255,255,255,.1);border-radius:99px;padding:4px 10px;font-size:.95rem}.ffppl span.done{background:#e7f4ec;color:#1d5c3a}
+.ffflag{color:#7a5200;font-size:.85rem;display:block}
+.fftv .ffwin .ffboard li b{color:#dfe3f2}.fftv .btn.ghost{background:#fff;color:var(--navy)}`;
   document.head.appendChild(css);
 
-  const stop = () => { if (st.timer) { clearInterval(st.timer); st.timer = null; } if (st.poll) { clearInterval(st.poll); st.poll = null; } };
+  const stop = () => { ['timer', 'poll', 'clk'].forEach(k => { if (st[k]) { clearInterval(st[k]); st[k] = null; } }); };
   const plural = (n, one, many) => `${n} ${n === 1 ? one : (many || one + 's')}`;
   const ord = n => n + (['th', 'st', 'nd', 'rd'][(n % 100 - 20) % 10] || ['th', 'st', 'nd', 'rd'][n % 100] || 'th');
-  const md = iso => new Date(iso + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
   const MONTHS = ['Any month', 'January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
+  // ================= the game clock =================
+  // The server's clock is the one that counts; st.skew corrects for a phone whose clock is off.
+  const now = () => Date.now() + (st.skew || 0);
+  const sync = d => { if (d && d.now) st.skew = new Date(d.now).getTime() - Date.now(); return d; };
+  function left(ms) {
+    const s = Math.max(0, Math.ceil(ms / 1000));
+    const dd = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60), x = s % 60;
+    if (dd) return `${dd}d ${h}h`;
+    if (h) return `${h}h ${String(m).padStart(2, '0')}m`;
+    return `${m}:${String(x).padStart(2, '0')}`;
+  }
+  // Counts down every [data-until] on the page; when one hits zero the page reloads its view (the game started or ended).
+  function ticking(reload) {
+    if (st.clk) clearInterval(st.clk);
+    const run = () => {
+      const els = [...C().main.querySelectorAll('[data-until]')];
+      if (!els.length) { clearInterval(st.clk); st.clk = null; return; }
+      let hit = false;
+      els.forEach(el => { const ms = new Date(el.dataset.until).getTime() - now(); el.textContent = left(ms); if (ms <= 0 && !el.dataset.fired) { el.dataset.fired = '1'; hit = true; } });
+      if (hit && reload) setTimeout(reload, 400);
+    };
+    run(); st.clk = setInterval(run, 1000);
+  }
+  const until = iso => `<b data-until="${iso}">…</b>`;
+  const rulesText = d => {
+    const r = d.rules || {};
+    const win = r.mode === 'draw' ? `${plural(r.count, 'winner is', 'winners are')} drawn at random from everyone who finishes${r.min_pct ? ` with at least ${r.min_pct}% right` : ''}`
+      : r.mode === 'top' ? `the top ${r.count === 1 ? 'score wins' : `${r.count} scores win`}` : '';
+    return [d.reveal === 'end' ? 'Answers and scores stay hidden until time is up.' : '', win ? `When time is up, ${win}.` : ''].filter(Boolean).join(' ');
+  };
+  // Winners, as announced.
+  function winnersBlock(w, big) {
+    const { esc } = C();
+    if (!w) return '';
+    const who = x => (x.me ? 'You!' : esc(x.name));
+    const line = (x, tag) => `<li class="${x.me ? 'me' : ''}"><span class="rk">${tag}</span>${who(x)}${x.market ? ` <small class="muted">${esc(x.market)}</small>` : ''}<b>${x.pct}% · ${left(x.secs * 1000)}</b></li>`;
+    const head = w.mode === 'draw' ? `Drawn at random from ${plural(w.qualified, 'player')} who finished${w.min_pct ? ` with ${w.min_pct}%+ right` : ''}` : w.mode === 'top' ? 'Top scores' : '';
+    return `<section class="ffwin${big ? ' big' : ''}"><h2>${w.picked.length ? 'Winners' : 'Results'}</h2>
+      ${w.picked.length ? `<p class="muted">${head}</p><ol class="ffboard">${w.picked.map((x, i) => line(x, w.mode === 'top' ? i + 1 : '★')).join('')}</ol>` : '<p class="muted">No one qualified this time.</p>'}
+      ${w.held ? `<p class="muted">${plural(w.held, 'flagged player was', 'flagged players were')} left out until someone reviews them.</p>` : ''}
+      <div class="ffawards">${w.fastest ? `<div><small>Fastest finish</small><b>${who(w.fastest)}</b><span>${left(w.fastest.secs * 1000)} · ${w.fastest.pct}% right</span></div>` : ''}
+      ${w.accurate ? `<div><small>Most accurate</small><b>${who(w.accurate)}</b><span>${w.accurate.pct}% right · ${left(w.accurate.secs * 1000)}</span></div>` : ''}</div></section>`;
+  }
+
   // ================= Play page and Home =================
-  async function openRooms() { try { return (await C().get('/ff')).rooms; } catch { return []; } }
+  async function openRooms() { try { const d = sync(await C().get('/ff')); return d.rooms; } catch { return []; } }
   function heroFor(rm, big) {
     const { esc, I } = C();
     const m = rm.mine;
-    const cta = !m ? `<a class="btn red" href="#/ff/${rm.id}">${I.play}Play now</a>` : m.done ? `<a class="btn ghost" href="#/ff/${rm.id}/board" style="background:#fff">${I.trophy}See the scores</a>` : `<a class="btn red" href="#/ff/${rm.id}">${I.play}Keep going</a>`;
-    return `<div class="ffhero"><span class="fftag" style="align-self:flex-start;background:var(--red);color:#fff">First Friday</span>
-      <${big ? 'h1' : 'h2'}>${esc(rm.title)}</${big ? 'h1' : 'h2'}>
-      <p>${m && m.done ? `You scored <b style="color:#fff">${m.score}</b>. Open until ${md(rm.closes_on)}.` : `${plural(rm.rounds, 'round')}, about ${plural(rm.minutes, 'minute')}. Fast and right scores the most. Open until ${md(rm.closes_on)}.`}</p>
-      <div class="ffmeta"><span>${plural(rm.players, 'teammate')} played</span><span>One try each</span></div>${cta}</div>`;
+    const team = rm.kind === 'ondemand';
+    let cta, line;
+    if (rm.phase === 'soon' || rm.phase === 'lobby') {
+      cta = `<a class="btn red" href="#/ff/${rm.id}">${I.clock}${rm.phase === 'lobby' ? 'Waiting for the host' : 'Starts in ' + until(rm.starts_at)}</a>`;
+      line = rm.phase === 'lobby' ? 'Hang tight: the host starts it for everyone.' : `Starts ${esc(rm.starts_ct)}. ${plural(rm.rounds, 'round')}, about ${plural(rm.minutes, 'minute')}.`;
+    } else if (rm.phase === 'over') {
+      cta = `<a class="btn ghost" style="background:#fff" href="#/ff/${rm.id}">${I.trophy}${rm.announced ? 'See the winners' : 'See how you did'}</a>`;
+      line = `Time's up.${m && m.done && m.score != null ? ` You scored <b style="color:#fff">${m.score}</b>.` : ''}`;
+    } else if (m && m.done) {
+      cta = `<a class="btn ghost" style="background:#fff" href="#/ff/${rm.id}">${I.trophy}${m.score == null ? 'Results when time is up' : 'See the scores'}</a>`;
+      line = m.score == null ? `You're done! Scores and winners come out when time is up.` : `You scored <b style="color:#fff">${m.score}</b>.`;
+    } else {
+      cta = `<a class="btn red" href="#/ff/${rm.id}">${I.play}${m ? 'Keep going' : 'Play now'}</a>`;
+      line = `${plural(rm.rounds, 'round')}, about ${plural(rm.minutes, 'minute')}. Fast and right scores the most.`;
+    }
+    return `<div class="ffhero"><span class="fftag" style="align-self:flex-start;background:var(--red);color:#fff">${team ? 'Team game' : 'First Friday'}</span>
+      <${big ? 'h1' : 'h2'}>${esc(rm.title)}</${big ? 'h1' : 'h2'}><p>${line}</p>
+      <div class="ffmeta">${rm.phase === 'open' ? `<span>${I.clock} Ends in ${until(rm.ends_at)}</span>` : ''}<span>${plural(rm.players, 'teammate')} finished</span><span>One try each</span></div>${cta}</div>`;
   }
+  const live = rooms => rooms.filter(r => ['soon', 'open', 'lobby'].includes(r.phase));
   async function play() {
-    const rooms = await openRooms();
-    const open = rooms.filter(r => r.open);
-    if (!open.length) return '';
-    return `<section class="xsec"><div class="xsh"><h2>First Friday</h2><a href="#/ff">All rounds</a></div>${open.map(r => heroFor(r)).join('')}</section>`;
+    const rooms = live(await openRooms());
+    if (!rooms.length) return '';
+    setTimeout(() => ticking(), 0);
+    return `<section class="xsec"><div class="xsh"><h2>First Friday</h2><a href="#/ff">All games</a></div>${rooms.map(r => heroFor(r)).join('')}</section>`;
   }
   async function home() {
     const rooms = await openRooms();
-    const r = rooms.find(x => x.open && !(x.mine && x.mine.done));
-    return r ? `<section class="xsec"><div class="xsh"><h2>First Friday is on</h2><a href="#/ff">Scores</a></div>${heroFor(r)}</section>` : '';
+    const r = rooms.find(x => x.phase === 'open' && !(x.mine && x.mine.done)) || rooms.find(x => x.phase === 'soon' && new Date(x.starts_at).getTime() - now() < 36e5 * 18);
+    if (!r) return '';
+    setTimeout(() => ticking(), 0);
+    return `<section class="xsec"><div class="xsh"><h2>${r.phase === 'open' ? 'First Friday is on' : 'First Friday is coming'}</h2><a href="#/ff">Games</a></div>${heroFor(r)}</section>`;
   }
 
   async function vRooms() {
     stop();
     const { main, esc, I, can } = C();
     const rooms = await openRooms();
+    const now0 = live(rooms), past = rooms.filter(r => r.phase === 'over');
     main.innerHTML = `<a class="back" href="#/play">${I.left}Play</a><h1>First Friday</h1>
-      <p class="muted">Every first Friday of the month: about 10 rounds on what's been going on at CNB, plus seasonal and just-for-fun trivia. Play on your own time while it's open. Right answers score 100, and answering fast adds up to 50 more.</p>
-      ${rooms.filter(r => r.open).map(r => heroFor(r, true)).join('') || '<div class="panel">No First Friday is open right now. Check back on the first Friday of the month.</div>'}
-      ${rooms.some(r => !r.open) ? `<h2 style="margin-top:18px">Recent</h2><div class="list">${rooms.filter(r => !r.open).map(r => `<a class="row" href="#/ff/${r.id}/board"><span class="grow"><b>${esc(r.title)}</b><br><small class="muted">${r.mine && r.mine.done ? `You scored ${r.mine.score}` : 'You didn\'t play this one'} · ${plural(r.players, 'player')}</small></span>${I.right}</a>`).join('')}</div>` : ''}
-      ${can('ff.run') ? `<p style="margin-top:16px"><a class="btn ghost" href="#/admin/ff">${I.gear}Run First Friday</a></p>` : ''}`;
+      <p class="muted">Every first Friday of the month: about 10 rounds on what's been going on at CNB, plus seasonal and just-for-fun trivia. Play any time while the game clock runs. Right answers score 100, and answering fast adds up to 50 more.</p>
+      <div class="btnrow" style="margin-bottom:10px"><a class="btn ghost" href="#/ff/join">${I.people}Join a team game</a>${can('ff.host') ? `<a class="btn ghost" href="#/ff/quick">${I.play}Host a team game</a>` : ''}${can('ff.run') ? `<a class="btn ghost" href="#/admin/ff">${I.gear}Run First Friday</a>` : ''}</div>
+      <div style="display:flex;flex-direction:column;gap:12px">${now0.map(r => heroFor(r, true)).join('') || '<div class="panel">No First Friday is on right now. Check back on the first Friday of the month.</div>'}</div>
+      ${past.length ? `<h2 style="margin-top:18px">Recent</h2><div class="list">${past.map(r => `<a class="row" href="#/ff/${r.id}"><span class="grow"><b>${esc(r.title)}</b><br><small class="muted">${r.mine && r.mine.done ? `You scored ${r.mine.score}` : 'You didn\'t play this one'} · ${plural(r.players, 'player')}${r.announced ? ' · Winners announced' : ''}</small></span>${I.right}</a>`).join('')}</div>` : ''}`;
+    ticking(vRooms);
   }
 
   // ================= playing =================
   async function vPlay(id) {
     stop();
     const { main, esc, I, get } = C();
-    const d = await get(`/ff/rooms/${id}/play`);
-    if (!d.started) {
-      main.innerHTML = `<a class="back" href="#/ff">${I.left}First Friday</a><div class="ffplay">${`<div class="ffhero"><h1>${esc(d.title)}</h1>
-        <p>${d.open ? 'Each round has a timer. Right answers score 100, and the faster you answer, the more bonus points you get (up to 50). Rounds come in your own order. You get one try, so find a quiet minute.' : 'This First Friday is closed.'}</p>
-        ${d.open ? '<button class="btn red" id="ffGo">Start</button>' : `<a class="btn ghost" style="background:#fff" href="#/ff/${id}/board">See the scores</a>`}</div>`}</div>`;
-      const go = document.getElementById('ffGo');
-      if (go) go.addEventListener('click', async () => { go.disabled = true; try { await C().api('POST', `/ff/rooms/${id}/start`); vPlay(id); } catch (e) { C().toast(e.message); go.disabled = false; } });
+    const d = sync(await get(`/ff/rooms/${id}/play`));
+    const back = `<a class="back" href="#/ff">${I.left}First Friday</a>`;
+    if (d.done) return paintDone(id, d);
+    if (!d.started && d.phase !== 'open') {
+      let body;
+      if (d.phase === 'lobby') body = `<p>You're in! ${plural(d.members, 'person has', 'people have')} joined. The game starts when the host presses Start.</p><p class="ffbig">Waiting…</p>`;
+      else if (d.phase === 'soon') body = `<p>Starts ${esc(d.starts_ct)}.</p><p class="ffbig">${until(d.starts_at)}</p><p>${esc(rulesText(d))}</p>`;
+      else body = `<p>Time's up for this game.</p>`;
+      main.innerHTML = `${back}<div class="ffplay"><div class="ffhero"><h1>${esc(d.title)}</h1>${body}</div>${d.phase === 'over' ? winnersBlock(d.winners) + `<a class="btn ghost" href="#/ff/${id}/board">${I.trophy}See the scores</a>` : ''}</div>`;
+      ticking(() => vPlay(id));
+      if (d.phase === 'lobby') st.poll = setInterval(() => { if (location.hash !== `#/ff/${id}`) return stop(); vPlay(id).catch(() => {}); }, 3000);
       return;
     }
-    if (d.done) return paintDone(id, d);
-    if (d.closed) { main.innerHTML = `<a class="back" href="#/ff">${I.left}First Friday</a><div class="panel">This First Friday closed before you finished. You scored ${d.score}.</div>`; return; }
+    if (!d.started) {
+      main.innerHTML = `${back}<div class="ffplay"><div class="ffhero"><h1>${esc(d.title)}</h1>
+        <p>Each round has a timer. Right answers score 100, and the faster you answer, the more bonus points you get (up to 50). Your questions come in your own order. You get one try, so find a quiet minute.</p>
+        ${rulesText(d) ? `<p>${esc(rulesText(d))}</p>` : ''}<div class="ffmeta"><span>${I.clock} Game ends in ${until(d.ends_at)}</span></div>
+        <button class="btn red" id="ffGo">Start</button></div></div>`;
+      ticking(() => vPlay(id));
+      const go = document.getElementById('ffGo');
+      go.addEventListener('click', async () => { go.disabled = true; try { await C().api('POST', `/ff/rooms/${id}/start`); vPlay(id); } catch (e) { C().toast(e.message); go.disabled = false; } });
+      return;
+    }
+    if (d.closed) {
+      main.innerHTML = `${back}<div class="ffplay"><div class="ffhero"><h1>Time's up!</h1><p>The game ended before you finished.${d.score != null ? ` You scored ${d.score}.` : ''}</p></div>${winnersBlock(d.winners)}<a class="btn ghost" href="#/ff/${id}/board">${I.trophy}See the scores</a></div>`;
+      return;
+    }
     paintRound(id, d);
   }
 
   async function paintDone(id, d) {
     const { main, esc, I, get } = C();
+    const back = `<a class="back" href="#/ff">${I.left}First Friday</a>`;
+    if (d.hidden) {
+      main.innerHTML = `${back}<div class="ffplay"><div class="ffhero"><h1>You're done!</h1>
+        <p>You finished in ${left(d.secs * 1000)}. Answers, scores and winners come out when time is up${d.ends_ct ? `, ${esc(d.ends_ct)}` : ''}.${d.entries ? ` You earned ${plural(d.entries, 'Game Day Drawing entry', 'Game Day Drawing entries')}.` : ''}</p>
+        <p class="ffbig">${until(d.ends_at)}</p><p>Please keep your answers to yourself until then.</p></div><div class="btnrow"><a class="btn red" href="#/play">More games</a></div></div>`;
+      ticking(() => vPlay(id));
+      return;
+    }
     const b = await get(`/ff/rooms/${id}/board`).catch(() => null);
-    main.innerHTML = `<a class="back" href="#/ff">${I.left}First Friday</a><div class="ffplay"><div class="ffhero"><h1>${d.score} points</h1>
-      <p>You got ${d.right} of ${d.of} right${d.rank ? ` and you're ${ord(d.rank)} so far` : ''}.${d.entries ? ` You earned ${plural(d.entries, 'Game Day Drawing entry', 'Game Day Drawing entries')}.` : ''}</p></div>
-      ${b ? boardList(b) : ''}<div class="btnrow"><a class="btn red" href="#/play">More games</a></div></div>`;
+    const rev = (d.review || []).filter(x => x.ok != null);
+    main.innerHTML = `${back}<div class="ffplay"><div class="ffhero"><h1>${d.score} points</h1>
+      <p>You got ${d.right} of ${d.of} right in ${left(d.secs * 1000)}${d.rank ? ` and you're ${ord(d.rank)}${d.phase === 'over' ? '' : ' so far'}` : ''}.${d.entries ? ` You earned ${plural(d.entries, 'Game Day Drawing entry', 'Game Day Drawing entries')}.` : ''}</p>
+      ${d.phase === 'open' ? `<div class="ffmeta"><span>${I.clock} Game ends in ${until(d.ends_at)}</span></div>` : ''}</div>
+      ${winnersBlock(d.winners)}
+      ${d.phase === 'over' && !d.winners && d.rules && d.rules.mode !== 'none' ? '<div class="panel">Winners will be announced soon.</div>' : ''}
+      ${b && !b.hidden ? boardList(b) : ''}
+      ${rev.length && d.phase === 'over' ? `<details class="panel"><summary><b>Your answers</b></summary>${rev.map(x => `<div class="ffround"><span class="rk" style="width:24px;font-weight:700">${x.ok ? '✓' : '✗'}</span><span class="grow"><b>${esc(x.q)}</b><small>You: ${esc(x.answer || '(time ran out)')}${!x.ok && x.right ? ` · Answer: ${esc(x.right)}` : ''} · ${x.points} pts</small></span></div>`).join('')}</details>` : ''}
+      <div class="btnrow"><a class="btn red" href="#/play">More games</a></div></div>`;
+    ticking(() => vPlay(id));
   }
   const boardList = b => `<h2 style="font-size:1.1rem;margin:4px 0 0">Top scores <span class="muted" style="font-weight:400">· ${plural(b.players, 'player')}</span></h2>
     <ol class="ffboard">${b.top.map(t => `<li class="${t.me ? 'me' : ''}"><span class="rk">${t.rank}</span>${t.me ? 'You' : C().esc(t.name)}${t.market ? ` <small class="muted">${C().esc(t.market)}</small>` : ''}<b>${t.score}</b></li>`).join('') || '<li>No one has finished yet.</li>'}
@@ -121,7 +229,7 @@
     const { main, esc, I } = C();
     const r = d.round;
     const head = `<a class="back" href="#/ff">${I.left}First Friday</a><div class="ffplay">
-      <div class="fftop"><span>Round ${d.idx + 1} of ${d.total} · ${esc(r.label)}</span><span><b>${d.score}</b> points</span></div>
+      <div class="fftop"><span>Round ${d.idx + 1} of ${d.total} · ${esc(r.label)}</span><span>${d.score != null ? `<b>${d.score}</b> points · ` : ''}Game ends in <span class="ffclock" data-until="${d.ends_at}">…</span></span></div>
       <div class="ffbar" aria-hidden="true"><i id="ffT" style="width:100%"></i></div><span class="sr" id="ffLeft" aria-live="off"></span>`;
     let body = '';
     const opts = (list, two) => `<div class="ffopts${two ? ' two' : ''}">${list.map(o => `<button type="button" data-pick="${esc(o)}">${esc(o)}</button>`).join('')}</div>`;
@@ -158,6 +266,7 @@
       if (left <= 0) { stop(); timeUp(id, d, r); }
     };
     stop(); tick(); st.timer = setInterval(tick, 200);
+    ticking(() => { if (!st.busy) { stop(); vPlay(id); } });
     st.busy = false;
 
     main.querySelectorAll('[data-pick]').forEach(b => b.addEventListener('click', () => send(id, d, r, { pick: b.dataset.pick }, b)));
@@ -186,6 +295,12 @@
   }
   function after(id, r, res) {
     const { esc } = C();
+    if (res.hidden) {
+      document.getElementById('ffAfter').innerHTML = `<div class="ffres mid"><b class="big">${res.late ? 'Time\'s up!' : 'Answer locked in.'}</b><small class="muted">Right answers and scores come out when the game ends.</small></div>
+        <div class="btnrow" style="margin-top:10px"><button class="btn red" id="ffNext">${res.done ? 'Finish' : 'Next round'}</button></div>`;
+      const nx = document.getElementById('ffNext'); nx.focus(); nx.addEventListener('click', () => vPlay(id));
+      return;
+    }
     const cls = r.type === 'poll' ? 'mid' : res.ok ? 'ok' : res.points ? 'mid' : 'no';
     const head = r.type === 'poll' ? 'Thanks, your pick is counted.' : res.late && !res.points ? 'Time\'s up!' : res.ok ? `Nice! +${res.points}` : res.points ? `+${res.points} points` : 'Not this time.';
     const show = res.right != null && !res.ok ? `<span>Answer: <b>${esc(res.right)}</b></span>` : '';
@@ -245,37 +360,122 @@
   }
 
   // ================= scores and the TV =================
+  // Buttons for whoever runs the game: start (team games), end early, announce or draw winners, draw again.
+  function manageButtons(b) {
+    const { I } = C();
+    if (!b.manage) return '';
+    const out = [];
+    if (b.phase === 'lobby') out.push(`<button class="btn red" data-ffact="go">${I.play}Start now</button>`);
+    if (b.phase === 'open' || b.phase === 'soon') out.push('<button class="btn ghost" data-ffact="end">End the game now</button>');
+    if (b.phase === 'over' && b.rules.mode !== 'none') out.push(b.announced ? `<button class="btn ghost" data-ffact="redraw">${b.rules.mode === 'draw' ? 'Draw again' : 'Announce again'}</button>` : `<button class="btn red" data-ffact="announce">${I.trophy}${b.rules.mode === 'draw' ? `Draw ${b.rules.count} winners` : 'Announce the winners'}</button>`);
+    return out.length ? `<div class="btnrow">${out.join('')}</div>` : '';
+  }
+  function wireManage(id, b, reload) {
+    C().main.querySelectorAll('[data-ffact]').forEach(btn => btn.addEventListener('click', async () => {
+      const a = btn.dataset.ffact;
+      if (a === 'end' && !await C().ask('End the game for everyone now? Anyone still playing stops where they are.')) return;
+      if (a === 'redraw' && !await C().ask('Draw the winners again? The new pick replaces the one already announced, and is logged.')) return;
+      btn.disabled = true;
+      try {
+        if (a === 'go') await C().api('POST', `/ff/rooms/${id}/go`);
+        if (a === 'end') await C().api('POST', `/ff/rooms/${id}/end`);
+        if (a === 'announce' || a === 'redraw') await C().api('POST', `/ff/rooms/${id}/announce`, a === 'redraw' ? { redraw: true } : {});
+        reload();
+      } catch (e) { C().toast(e.message); btn.disabled = false; }
+    }));
+  }
   async function vBoard(id) {
     stop();
     const { main, esc, I, get } = C();
-    const b = await get(`/ff/rooms/${id}/board?n=25`);
-    main.innerHTML = `<a class="back" href="#/ff">${I.left}First Friday</a><h1>${esc(b.title)}</h1><p class="muted">${b.open ? `Open until ${md(b.closes_on)}.` : 'Closed.'} Ties go to whoever finished faster.</p>
-      <div class="ffplay">${boardList(b)}${C().can('ff.run') ? `<div class="btnrow"><a class="btn ghost" href="#/ff/${id}/tv">${I.play}Show on the TV</a></div>` : ''}</div>`;
+    const b = sync(await get(`/ff/rooms/${id}/board?n=25`));
+    const when = b.phase === 'soon' ? `Starts in ${until(b.starts_at)}.` : b.phase === 'open' ? `Ends in ${until(b.ends_at)}.` : b.phase === 'lobby' ? 'Waiting for the host to start.' : "Time's up.";
+    main.innerHTML = `<a class="back" href="#/ff">${I.left}First Friday</a><h1>${esc(b.title)}</h1><p class="muted">${when} Ties go to whoever finished faster.</p>
+      <div class="ffplay">${manageButtons(b)}${winnersBlock(b.winners)}
+      ${b.hidden ? `<div class="panel">${plural(b.players, 'person has', 'people have')} finished. Scores stay hidden until time is up, so no one can work out the answers.</div>` : boardList(b)}
+      ${b.manage ? `<div class="btnrow"><a class="btn ghost" href="#/ff/${id}/tv">${I.play}Show on the TV</a><a class="btn ghost" href="#/admin/ff/${id}/results">${I.chart}Results and flags</a></div>` : ''}</div>`;
+    wireManage(id, b, () => vBoard(id));
+    ticking(() => vBoard(id));
   }
-  async function vTv(id) {
+  // The big screen: countdown to start, the join code (team games), time left, then the winners.
+  async function vTv(id, from) {
     stop();
+    const hash = location.hash;
     const paint = async () => {
       const { main, esc, I, get } = C();
-      const b = await get(`/ff/rooms/${id}/board?n=10`);
-      main.innerHTML = `<a class="back" href="#/ff/${id}/board">${I.left}Scores</a><div class="fftv"><div style="display:flex;flex-direction:column;gap:14px"><span class="fftag" style="align-self:flex-start;background:var(--red);color:#fff">First Friday</span><h1>${esc(b.title)}</h1>
-        <p class="muted" style="font-size:1.2rem">${plural(b.players, 'player')} so far${b.open ? ` · open until ${md(b.closes_on)}` : ''}</p>
-        <ol>${b.top.map(t => `<li><span>${t.rank}.</span>${esc(t.name)}<b>${t.score}</b></li>`).join('') || '<li>Be the first to play!</li>'}</ol></div>
-        <div style="display:flex;flex-direction:column;gap:10px;align-items:center;text-align:center">${b.open ? `<div class="qr"><img src="/api/ff/rooms/${id}/qr.svg" alt="QR code that opens this First Friday in the app"></div><p class="muted" style="font-size:1.1rem">Scan to play, or open<br><b style="color:#fff">Play › First Friday</b></p>` : ''}</div></div>`;
+      const b = sync(await get(`/ff/rooms/${id}/board?n=10`));
+      const hp = b.manage && b.kind === 'ondemand' ? await get(`/ff/host/${id}`).catch(() => null) : null;
+      const team = b.kind === 'ondemand';
+      let left0 = '';
+      if (b.phase === 'lobby') left0 = `<p class="muted" style="font-size:1.3rem">Join with code</p><p class="ffcode">${esc(b.code)}</p><p class="muted">${plural((b.members || []).length, 'person', 'people')} in: ${esc((b.members || []).join(', ')) || 'no one yet'}</p>`;
+      else if (b.phase === 'soon') left0 = `<p class="muted" style="font-size:1.3rem">Starts in</p><p class="ffcode">${until(b.starts_at)}</p>`;
+      else if (b.phase === 'open') left0 = `<p class="muted" style="font-size:1.3rem">Time left</p><p class="ffcode">${until(b.ends_at)}</p>
+        ${b.hidden ? `<p class="muted" style="font-size:1.2rem">${plural(b.players, 'player')} finished${b.playing > b.players ? `, ${b.playing - b.players} still playing` : ''}. Scores are hidden until time is up.</p>` : `<ol>${b.top.map(t => `<li><span>${t.rank}.</span>${esc(t.name)}<b>${t.score}</b></li>`).join('') || '<li>Be the first to finish!</li>'}</ol>`}`;
+      else left0 = b.winners ? winnersBlock(b.winners, true) : `<p class="ffcode">Time's up!</p><p class="muted" style="font-size:1.2rem">${plural(b.players, 'player')} finished. ${b.rules.mode === 'none' ? '' : 'Winners coming up…'}</p>`;
+      const progress = hp && hp.people.length && b.phase !== 'lobby' ? `<div class="ffppl">${hp.people.map(p => `<span class="${p.done ? 'done' : ''}">${esc(p.name)} ${p.done ? '✓' : p.playing ? `${p.at}/${p.total}` : '…'}</span>`).join('')}</div>` : '';
+      main.innerHTML = `<a class="back" href="${from || `#/ff/${id}/board`}">${I.left}${from ? 'Team games' : 'Scores'}</a><div class="fftv"><div style="display:flex;flex-direction:column;gap:14px">
+        <span class="fftag" style="align-self:flex-start;background:var(--red);color:#fff">${team ? 'Team game' : 'First Friday'}</span><h1>${esc(b.title)}</h1>${left0}${progress}${manageButtons(b)}
+        ${b.manage && b.phase === 'over' ? `<a class="btn ghost" style="align-self:flex-start" href="#/admin/ff/${id}/results">${I.chart}Results and flags</a>` : ''}</div>
+        <div style="display:flex;flex-direction:column;gap:10px;align-items:center;text-align:center">${b.phase !== 'over' ? `<div class="qr"><img src="/api/ff/rooms/${id}/qr.svg" alt="QR code that opens this game in the app"></div>
+          <p class="muted" style="font-size:1.1rem">${team ? `Scan, or open <b style="color:#fff">Play › First Friday › Join a team game</b> and type <b style="color:#fff">${esc(b.code)}</b>` : 'Scan to play, or open<br><b style="color:#fff">Play › First Friday</b>'}</p>` : ''}</div></div>`;
+      wireManage(id, b, () => paint().catch(() => {}));
+      ticking(() => paint().catch(() => {}));
+      return b;
     };
-    await paint();
-    st.poll = setInterval(() => { if (location.hash !== `#/ff/${id}/tv`) return stop(); if (!document.hidden) paint().catch(() => {}); }, 15000);
+    const b = await paint();
+    const every = b.kind === 'ondemand' ? 3000 : 15000;
+    st.poll = setInterval(() => { if (location.hash !== hash) return stop(); if (!document.hidden) paint().catch(() => {}); }, every);
   }
 
+  // ================= on-demand team games =================
+  async function vQuick() {
+    stop();
+    const { main, esc, I, get } = C();
+    const d = await get('/ff/host');
+    main.innerHTML = `<a class="back" href="#/ff">${I.left}First Friday</a><h1>Host a team game</h1>
+      <p class="muted">For a team meeting, training or team building. Pick questions that are already approved, share the code on the screen, and press Start. Everyone plays on their phone at the same time, and the top scores are announced when the timer runs out.</p>
+      <form class="panel" id="fq" style="gap:10px"><h2 style="margin:0">New game</h2>
+        <div class="formgrid"><div class="field"><label for="fq-t">Name</label><input class="input" id="fq-t" maxlength="80" placeholder="Team game"></div>
+        <div class="field"><label for="fq-f">Questions from</label><select class="input" id="fq-f"><option value="">Random trivia only</option>${d.sources.map(s => `<option value="${s.id}">${esc(s.title)} (${plural(s.rounds, 'round')})</option>`).join('')}</select></div>
+        <div class="field"><label for="fq-r">Random trivia rounds</label><input class="input" type="number" id="fq-r" min="0" max="20" value="${d.sources.length ? 0 : 8}"><small>${d.pool} approved library questions (Just for fun, Texas and local).</small></div>
+        <div class="field"><label for="fq-p">Rounds per person (0 = all)</label><input class="input" type="number" id="fq-p" min="0" max="30" value="0"><small>Fewer than the total gives each person a different set.</small></div>
+        <div class="field"><label for="fq-m">Minutes on the clock</label><input class="input" type="number" id="fq-m" min="2" max="60" value="10"></div>
+        <div class="field"><label for="fq-w">Winners</label><select class="input" id="fq-w"><option value="top">Top scores</option><option value="draw">Random draw</option><option value="none">No winners</option></select></div>
+        <div class="field"><label for="fq-n">How many</label><input class="input" type="number" id="fq-n" min="1" max="10" value="3"></div>
+        <div class="field"><label for="fq-v">Show answers</label><select class="input" id="fq-v"><option value="round">After each round</option><option value="end">When time is up</option></select></div></div>
+        <div><button class="btn red" type="submit">${I.plus}Create game</button></div></form>
+      ${d.games.length ? `<h2 style="margin-top:16px">Your team games</h2><div class="list">${d.games.map(g => `<a class="row" href="#/ff/quick/${g.id}"><span class="grow"><b>${esc(g.title)}</b> <span class="fftag">${esc(g.code)}</span><br><small class="muted">${g.phase === 'lobby' ? 'Not started' : g.phase === 'over' ? 'Done' : 'Running'} · ${plural(g.members, 'person', 'people')} joined · ${g.done} finished</small></span>${I.right}</a>`).join('')}</div>` : ''}`;
+    document.getElementById('fq').addEventListener('submit', async e => {
+      e.preventDefault();
+      const v = x => document.getElementById(x).value;
+      try {
+        const r = await C().api('POST', '/ff/host', { title: v('fq-t'), from: v('fq-f') ? Number(v('fq-f')) : null, random_count: Number(v('fq-r') || 0), per_person: Number(v('fq-p') || 0),
+          minutes: Number(v('fq-m')), winner_mode: v('fq-w'), winner_count: Number(v('fq-n')), reveal: v('fq-v') });
+        C().go('#/ff/quick/' + r.id);
+      } catch (err) { C().toast(err.message); }
+    });
+  }
+  async function vJoin(code) {
+    stop();
+    const { main, esc, I } = C();
+    const join = async c => { try { const r = await C().api('POST', '/ff/join', { code: c }); C().go('#/ff/' + r.id); } catch (e) { C().toast(e.message); paint(c); } };
+    const paint = c => {
+      main.innerHTML = `<a class="back" href="#/ff">${I.left}First Friday</a><h1>Join a team game</h1>
+        <form class="panel" id="fj" style="gap:10px;max-width:420px"><label for="fj-c">Game code</label><input class="input" id="fj-c" maxlength="8" autocomplete="off" autocapitalize="characters" value="${esc(c || '')}" style="font-size:1.6rem;letter-spacing:.2em;text-transform:uppercase" required><button class="btn red" type="submit">Join</button></form>`;
+      document.getElementById('fj').addEventListener('submit', e => { e.preventDefault(); join(document.getElementById('fj-c').value); });
+    };
+    if (code) return join(code);
+    paint('');
+  }
   // ================= running it =================
   async function vAdmin() {
     stop();
     const { main, esc, I, get, can } = C();
     const d = await get('/ff/admin/rooms');
     main.innerHTML = `<a class="back" href="#/">${I.left}Home</a><h1>First Friday</h1>
-      <p class="muted">Build each month's room: your CNB questions plus seasonal, holiday, sports and random trivia from the question bank. Rounds are shuffled for each player, and every round scores accuracy and speed.</p>
-      <div class="btnrow"><button class="btn red" id="ffNew">${I.plus}New room</button>${can('ff.review') ? `<a class="btn ghost" href="#/ff/review">${I.check}Compliance reviews</a>` : ''}</div>
-      <div class="list" style="margin-top:12px">${d.rooms.map(r => `<a class="row" href="#/admin/ff/${r.id}"><span class="grow"><b>${esc(r.title)}</b> ${r.status === 'published' ? (r.open ? '<span class="fftag ok">Open now</span>' : '<span class="fftag">Published</span>') : '<span class="fftag warn">Draft</span>'}${r.waiting ? ' <span class="fftag warn">Waiting on Compliance</span>' : ''}<br>
-        <small class="muted">${md(r.opens_on)} to ${md(r.closes_on)} · ${plural(r.rounds + r.random_count, 'round')} · ${plural(r.players, 'player')}${d.staff ? ` (${Math.round(100 * r.players / d.staff)}% of employees)` : ''}</small></span>${I.right}</a>`).join('') || '<div class="panel">No rooms yet. Start with "New room".</div>'}</div>`;
+      <p class="muted">Build each month's room: your CNB questions plus seasonal, holiday, sports and random trivia from the question bank. Rounds are shuffled for each player, and every round scores accuracy and speed. The game clock starts and ends it for everyone, then the winners are announced.</p>
+      <div class="btnrow"><button class="btn red" id="ffNew">${I.plus}New room</button><a class="btn ghost" href="#/ff/quick">${I.people}Team games</a>${can('ff.review') ? `<a class="btn ghost" href="#/ff/review">${I.check}Compliance reviews</a>` : ''}</div>
+      <div class="list" style="margin-top:12px">${d.rooms.map(r => `<a class="row" href="#/admin/ff/${r.id}"><span class="grow"><b>${esc(r.title)}</b> ${r.status === 'published' ? (r.open ? '<span class="fftag ok">Open now</span>' : r.phase === 'over' ? (r.announced ? '<span class="fftag">Winners announced</span>' : '<span class="fftag warn">Over: announce winners</span>') : '<span class="fftag">Published</span>') : '<span class="fftag warn">Draft</span>'}${r.waiting ? ' <span class="fftag warn">Waiting on Compliance</span>' : ''}<br>
+        <small class="muted">${esc(r.starts_ct || '')} to ${esc(r.ends_ct || '')} · ${plural(r.rounds + r.random_count, 'round')} · ${plural(r.players, 'player')}${d.staff ? ` (${Math.round(100 * r.players / d.staff)}% of employees)` : ''}</small></span>${I.right}</a>`).join('') || '<div class="panel">No rooms yet. Start with "New room".</div>'}</div>`;
     document.getElementById('ffNew').addEventListener('click', async () => { try { const r = await C().api('POST', '/ff/admin/rooms', {}); C().go('#/admin/ff/' + r.id); } catch (e) { C().toast(e.message); } });
   }
 
@@ -296,19 +496,27 @@
         ${lock ? '' : `<span class="btnrow" style="gap:4px;flex-wrap:nowrap"><button class="btn ghost sm" data-up="${i}" aria-label="Move up" ${i ? '' : 'disabled'}>${I.up}</button><button class="btn ghost sm" data-ed="${x.id}">Edit</button><button class="btn ghost sm" data-del="${x.id}" aria-label="Delete">${I.x}</button></span>`}</div>`;
     };
     main.innerHTML = `<a class="back" href="#/admin/ff">${I.left}First Friday</a><h1>${esc(R.title)}</h1>
-      <p class="muted">${R.status === 'published' ? (R.open ? 'Open now.' : 'Published.') : 'Draft: only people who run First Friday can see it.'} ${d.plays ? `${plural(d.plays, 'person has', 'people have')} started, so rounds are locked to keep scores fair.` : ''}</p>
+      <p class="muted">${R.status === 'published' ? (R.open ? `Open now, until ${esc(R.ends_ct)}.` : R.phase === 'soon' ? `Published. Starts ${esc(R.starts_ct)}.` : 'Published. Time is up.') : 'Draft: only people who run First Friday can see it.'} ${d.plays ? `${plural(d.plays, 'person has', 'people have')} started, so rounds are locked to keep scores fair.` : ''}</p>
       <div class="btnrow">${R.status === 'published' ? '<button class="btn ghost" id="ffUnpub">Unpublish</button>' : `<button class="btn red" id="ffPub" ${d.blockers.length ? 'disabled' : ''}>Publish</button>`}
         <a class="btn ghost" href="#/admin/ff/${id}/results">${I.chart}Results</a><a class="btn ghost" href="#/ff/${id}/tv">${I.play}TV screen</a><button class="btn ghost" id="ffCopy">Copy to a new room</button>${!d.plays ? '<button class="btn ghost" id="ffDel">Delete</button>' : ''}</div>
       ${d.blockers.length && R.status !== 'published' ? `<div class="ffblock" style="margin-top:10px"><b>Before you can publish:</b><ul style="margin:6px 0 0;padding-left:18px">${d.blockers.map(x => `<li>${esc(x)}</li>`).join('')}</ul></div>` : ''}
       <form class="panel" id="ffRoom" style="gap:10px;margin-top:12px"><h2 style="margin:0">Settings</h2>
         <div class="formgrid"><div class="field"><label for="ff-t">Name</label><input class="input" id="ff-t" maxlength="80" value="${esc(R.title)}" required></div>
-        <div class="field"><label for="ff-o">Opens</label><input class="input" type="date" id="ff-o" value="${R.opens_on}" required></div>
-        <div class="field"><label for="ff-c">Closes</label><input class="input" type="date" id="ff-c" value="${R.closes_on}" required></div>
+        <div class="field"><label for="ff-o">Starts (Central)</label><input class="input" type="datetime-local" id="ff-o" value="${R.starts_at || ''}" required></div>
+        <div class="field"><label for="ff-c">Ends (Central)</label><input class="input" type="datetime-local" id="ff-c" value="${R.ends_at || ''}" required></div>
         <div class="field"><label for="ff-e">Drawing entries for finishing</label><input class="input" type="number" min="0" max="5" id="ff-e" value="${R.entries}"></div></div>
         <label class="chip" style="cursor:pointer;align-self:flex-start"><input type="checkbox" id="ff-s" ${R.shuffle ? 'checked' : ''} ${lock ? 'disabled' : ''}> Shuffle rounds and answers for each player</label>
         <div class="formgrid"><div class="field"><label for="ff-rn">Random trivia rounds per player</label><input class="input" type="number" min="0" max="10" id="ff-rn" value="${R.random_count}" ${lock ? 'disabled' : ''}>
           <small>Added per person from approved Content Library questions they haven't seen in First Friday yet. ${d.pool} approved in the topics picked.</small></div></div>
         <fieldset class="field"><legend class="flabel">Random trivia topics (none picked = Just for fun, Texas and local)</legend><div class="ffchips">${d.topics.map(t => `<label class="chip" style="cursor:pointer"><input type="checkbox" value="${t.key}" data-tp ${R.random_topics.includes(t.key) ? 'checked' : ''} ${lock ? 'disabled' : ''}> ${esc(t.label)}</label>`).join('')}</div></fieldset>
+        <h3 style="margin:6px 0 0">Fair play</h3>
+        <div class="formgrid"><div class="field"><label for="ff-rv">Show right answers and scores</label><select class="input" id="ff-rv" ${lock ? 'disabled' : ''}><option value="end">When time is up (stops answer sharing)</option><option value="round" ${R.reveal === 'round' ? 'selected' : ''}>Right after each round</option></select></div>
+        <div class="field"><label for="ff-pp">Rounds per person (0 = all)</label><input class="input" type="number" min="0" max="30" id="ff-pp" value="${R.per_person}" ${lock ? 'disabled' : ''}><small>Fewer than the rounds you add gives each person a different set, so one person's answers won't fit the next.</small></div></div>
+        <h3 style="margin:6px 0 0">Winners</h3>
+        <div class="formgrid"><div class="field"><label for="ff-wm">How winners are picked</label><select class="input" id="ff-wm"><option value="draw">Random draw from qualifying players</option><option value="top" ${R.winner_mode === 'top' ? 'selected' : ''}>Top scores</option><option value="none" ${R.winner_mode === 'none' ? 'selected' : ''}>No winners</option></select></div>
+        <div class="field"><label for="ff-wc">How many</label><input class="input" type="number" min="1" max="10" id="ff-wc" value="${R.winner_count}"></div>
+        <div class="field"><label for="ff-mp">Must get at least this % right</label><input class="input" type="number" min="0" max="100" id="ff-mp" value="${R.min_pct}"></div></div>
+        <label class="chip" style="cursor:pointer;align-self:flex-start"><input type="checkbox" id="ff-aa" ${R.auto_announce ? 'checked' : ''}> Announce on its own when time is up (flagged players are left out until reviewed)</label>
         <div><button class="btn ghost" type="submit">Save settings</button></div></form>
       <section class="panel" style="margin-top:12px;gap:6px"><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><h2 style="margin:0;flex:1">Rounds (${d.rounds.length}${R.random_count ? ` + ${R.random_count} random` : ''})</h2>
         ${lock ? '' : `<button class="btn red sm" id="ffAdd">${I.plus}Add a round</button><button class="btn ghost sm" id="ffBankBtn">${I.book}Question bank</button>`}</div>
@@ -319,8 +527,10 @@
     document.getElementById('ffRoom').addEventListener('submit', async e => {
       e.preventDefault();
       try {
-        await C().api('PUT', '/ff/admin/rooms/' + id, { title: v('ff-t'), opens_on: v('ff-o'), closes_on: v('ff-c'), entries: Number(v('ff-e')), shuffle: document.getElementById('ff-s').checked,
-          random_count: Number(v('ff-rn') || 0), random_topics: [...document.querySelectorAll('[data-tp]:checked')].map(x => x.value) });
+        await C().api('PUT', '/ff/admin/rooms/' + id, { title: v('ff-t'), starts_at: v('ff-o'), ends_at: v('ff-c'), entries: Number(v('ff-e')), shuffle: document.getElementById('ff-s').checked,
+          random_count: Number(v('ff-rn') || 0), random_topics: [...document.querySelectorAll('[data-tp]:checked')].map(x => x.value),
+          reveal: v('ff-rv'), per_person: Number(v('ff-pp') || 0), winner_mode: v('ff-wm'), winner_count: Number(v('ff-wc') || 3), min_pct: Number(v('ff-mp') || 0),
+          auto_announce: document.getElementById('ff-aa').checked });
         C().toast('Saved.'); vBuild(id);
       } catch (err) { C().toast(err.message); }
     });
@@ -434,7 +644,7 @@
   async function bank(roomId) {
     const { esc, get } = C();
     const R = st.room.room;
-    if (st.bank.month == null) st.bank.month = Number(R.opens_on.slice(5, 7));
+    if (st.bank.month == null) st.bank.month = Number((R.starts_at || '0000-00').slice(5, 7));
     const b = await get(`/ff/admin/bank?shelf=${st.bank.shelf}&month=${st.bank.month}&cat=${st.bank.cat}`);
     const box = document.getElementById('ffBank');
     const sum = x => x.q || (x.emojis ? `${x.emojis}  →  ${x.answers[0]}` : x.type === 'match' ? 'Match the pairs (add your emojis or photos)' : x.type === 'tiles' ? 'Safe tiles' : '');
@@ -464,14 +674,30 @@
     const pct = (a, b) => (b ? Math.round(100 * a / b) : 0);
     const table = (title, rows) => `<section class="panel" style="gap:6px"><h2 style="margin:0">${title}</h2><table class="tbl"><thead><tr><th>${title.replace('By ', '')}</th><th>Played</th><th>Employees</th><th>Share</th></tr></thead><tbody>
       ${rows.map(x => `<tr><td>${esc(x.name)}</td><td>${x.played}</td><td>${x.staff}</td><td><div class="ffpct" title="${pct(x.played, x.staff)}%"><i style="width:${pct(x.played, x.staff)}%"></i></div> ${pct(x.played, x.staff)}%</td></tr>`).join('')}</tbody></table></section>`;
-    main.innerHTML = `<a class="back" href="#/admin/ff/${id}">${I.left}${esc(d.room.title)}</a><h1>Results</h1>
-      <p class="muted">${plural(d.players, 'player')} finished. Polls show totals only, once at least 5 people answered.</p>
-      <div style="display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(320px,1fr))">
-      <section class="panel" style="gap:6px"><h2 style="margin:0">Top scores</h2><ol class="ffboard">${d.top.slice(0, 25).map(t => `<li><span class="rk">${t.rank}</span>${esc(t.name)}${t.market ? ` <small class="muted">${esc(t.market)}</small>` : ''}<b>${t.score}</b></li>`).join('') || '<li>No one has finished yet.</li>'}</ol></section>
+    const R = d.room;
+    const held = d.people.filter(x => x.held).length;
+    const status = x => (x.review === 'dq' ? '<span class="fftag warn">Disqualified</span>' : x.review === 'ok' ? '<span class="fftag ok">Cleared</span>' : x.flags.length ? '<span class="fftag warn">Flagged</span>' : x.qualifies ? '<span class="fftag ok">Qualifies</span>' : `<span class="fftag">Under ${R.min_pct}%</span>`);
+    main.innerHTML = `<a class="back" href="${R.kind === 'ondemand' ? `#/ff/quick/${id}` : `#/admin/ff/${id}`}">${I.left}${esc(R.title)}</a><h1>Results</h1>
+      <p class="muted">${plural(d.players, 'player')} finished. ${R.phase === 'over' ? 'Time is up.' : R.phase === 'open' ? `The game ends ${esc(R.ends_ct)}.` : ''} Polls show totals only, once at least 5 people answered.</p>
+      ${R.phase === 'over' ? (d.winners ? winnersBlock(d.winners) : '') : `<div class="panel">Winners can be ${R.winner_mode === 'draw' ? 'drawn' : 'announced'} once time is up${R.ends_ct ? ` (${esc(R.ends_ct)})` : ''}.</div>`}
+      ${manageButtons({ ...R, manage: true, rules: { mode: R.winner_mode, count: R.winner_count }, announced: R.announced })}
+      ${held ? `<div class="ffblock" style="margin-top:10px"><b>${plural(held, 'player is', 'players are')} flagged.</b> They're left out of the winners until you clear them. Flags are signals, not proof: look at the answers and talk to the person before deciding.</div>` : ''}
+      <section class="panel" style="gap:6px;margin-top:12px"><h2 style="margin:0">Players</h2><table class="tbl"><thead><tr><th>#</th><th>Name</th><th>Score</th><th>Right</th><th>Time</th><th>Status</th><th></th></tr></thead><tbody>
+        ${d.people.map(x => `<tr><td>${x.rank}</td><td>${esc(x.name)}${x.market ? ` <small class="muted">${esc(x.market)}</small>` : ''}${x.flags.map(f => `<span class="ffflag">⚑ ${esc(f)}</span>`).join('')}${x.note ? `<small class="muted" style="display:block">Note: ${esc(x.note)}</small>` : ''}</td>
+          <td>${x.score}</td><td>${x.ok}/${x.n} (${x.pct}%)</td><td>${left(x.secs * 1000)}</td><td>${status(x)}</td>
+          <td style="white-space:nowrap">${x.flags.length && x.review !== 'ok' ? `<button class="btn ghost sm" data-rv="ok" data-p="${x.play}">Clear</button>` : ''}${x.review !== 'dq' ? `<button class="btn ghost sm" data-rv="dq" data-p="${x.play}">Disqualify</button>` : `<button class="btn ghost sm" data-rv="" data-p="${x.play}">Undo</button>`}</td></tr>`).join('') || '<tr><td colspan="7">No one has finished yet.</td></tr>'}</tbody></table></section>
+      <div style="display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));margin-top:12px">
       <section class="panel" style="gap:6px"><h2 style="margin:0">How each round went</h2>${d.rounds.map(x => `<div class="ffround"><span class="rk" style="width:24px;font-weight:700">${x.n}</span><span class="grow"><b>${esc(x.text)}</b><small>${esc(x.label)} · ${x.answered} answered${x.type === 'poll' ? '' : ` · ${pct(x.right, x.answered)}% right${x.secs != null ? ` · ${x.secs}s on average when right` : ''}`}</small>
         ${x.type === 'poll' ? (x.poll ? x.poll.map(o => `<small>${esc(o.opt)}: <b>${o.n}</b></small>`).join('') : `<small>${x.votes} vote${x.votes === 1 ? '' : 's'} so far. Totals show at 5.</small>`) : ''}</span></div>`).join('')}
         ${d.random ? `<div class="ffround"><span class="grow"><b>Random trivia rounds</b><small>${d.random.answered} answered · ${pct(d.random.right, d.random.answered)}% right</small></span></div>` : ''}</section></div>
       <div style="display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));margin-top:12px">${table('By market', d.market)}${table('By branch', d.branch)}${table('By department', d.department)}</div>`;
+    wireManage(id, { phase: R.phase }, () => vResults(id));
+    main.querySelectorAll('[data-rv]').forEach(b => b.addEventListener('click', async () => {
+      const v = b.dataset.rv || null;
+      let note = null;
+      if (v === 'dq') { note = window.prompt('Why are they disqualified? (kept with the results)', ''); if (note === null) return; }
+      try { await C().api('POST', `/ff/rooms/${id}/plays/${b.dataset.p}/review`, { review: v, note }); vResults(id); } catch (e) { C().toast(e.message); }
+    }));
   }
 
   async function vReview() {
@@ -486,12 +712,14 @@
 
   window.CC_BOARDS = window.CC_BOARDS || [];
   window.CC_BOARDS.push({ section: 'Teams and Games', title: 'First Friday', blurb: 'Build the monthly game and put the scores on the TV', icon: 'trophy', perm: 'ff.run', href: '#/admin/ff', status: () => '' });
+  window.CC_BOARDS.push({ section: 'Teams and Games', title: 'Team game', blurb: 'Quick timed trivia for a team meeting: join code, Start, top 3', icon: 'people', perm: 'ff.host', href: '#/ff/quick', status: () => '' });
 
   window.CC_MODS.push({
     name: 'firstfriday',
-    routes: [[/^#\/ff$/, vRooms], [/^#\/ff\/review$/, vReview], [/^#\/ff\/(\d+)$/, vPlay], [/^#\/ff\/(\d+)\/board$/, vBoard], [/^#\/ff\/(\d+)\/tv$/, vTv],
+    routes: [[/^#\/ff$/, vRooms], [/^#\/ff\/review$/, vReview], [/^#\/ff\/quick$/, vQuick], [/^#\/ff\/quick\/(\d+)$/, id => vTv(id, '#/ff/quick')],
+      [/^#\/ff\/join$/, () => vJoin('')], [/^#\/ff\/join\/([A-Za-z0-9]+)$/, vJoin], [/^#\/ff\/(\d+)$/, vPlay], [/^#\/ff\/(\d+)\/board$/, vBoard], [/^#\/ff\/(\d+)\/tv$/, vTv],
       [/^#\/admin\/ff$/, vAdmin], [/^#\/admin\/ff\/(\d+)$/, vBuild], [/^#\/admin\/ff\/(\d+)\/results$/, vResults]],
-    tools: () => [['ff.run', '#/admin/ff', 'trophy', 'First Friday'], ['ff.review', '#/ff/review', 'check', 'First Friday: Compliance']],
+    tools: () => [['ff.run', '#/admin/ff', 'trophy', 'First Friday'], ['ff.host', '#/ff/quick', 'people', 'Team game'], ['ff.review', '#/ff/review', 'check', 'First Friday: Compliance']],
     play, home
   });
 })();

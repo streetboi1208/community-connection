@@ -23,6 +23,13 @@ test('the next First Friday is a Friday in the first week', () => {
   assert.equal(FF.nextFirstFriday('2027-01-02'), '2027-02-05');
 });
 
+test('game times are typed in Central time', () => {
+  assert.equal(FF.fromCT('2027-01-01T08:00', 'x').toISOString(), '2027-01-01T14:00:00.000Z');
+  assert.equal(FF.fromCT('2027-07-02T08:00', 'x').toISOString(), '2027-07-02T13:00:00.000Z');
+  assert.equal(FF.toCT('2027-01-01T23:00:00Z'), '2027-01-01T17:00');
+  assert.throws(() => FF.fromCT('tomorrow', 'Starts'), /Starts/);
+});
+
 test('rounds about a coworker or a birthday need consent; product wording needs Compliance', () => {
   const b = FF.readRound({ type: 'typed', q: 'Whose birthday is on Halloween?', answers: 'Jo' });
   assert.equal(b.data.person, true); assert.equal(b.data.consent, false);
@@ -39,7 +46,6 @@ process.env.DATABASE_URL = process.env.TEST_DATABASE_URL;
 const { pool, one, q, many } = require('../src/db');
 const { migrate } = require('../db/migrate');
 const { createApp } = require('../src/server');
-const { today } = require('../src/util');
 const { makeClient, addPerson } = require('./_client');
 
 let base, server; const Client = makeClient(() => base, { one, q }); const C = {}; const id = {};
@@ -47,6 +53,7 @@ const addQ = (topic, n) => q(`INSERT INTO content_items (kind, key, title, topic
   VALUES ('question', $1, $1, $2, 'Test source', 'active', $3, false, now())`,
 [`${topic} lib ${n}`, topic, JSON.stringify({ question: `${topic} lib ${n}?`, answer: 'Right', wrong: ['Wrong A', 'Wrong B', 'Wrong C'] })]);
 const back = (playId, secs) => q(`UPDATE ff_plays SET served_at = now() - ($2 || ' seconds')::interval WHERE id=$1`, [playId, String(secs)]);
+const live = (from = -3600, to = 3600) => ({ starts_at: FF.toCT(Date.now() + from * 1000), ends_at: FF.toCT(Date.now() + to * 1000) });
 const JPG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(200, 1)]).toString('base64');
 
 test.before(async () => {
@@ -87,7 +94,7 @@ test('question bank: suggestions by month and the past First Friday rounds', asy
 });
 
 test('build, gates, publish, play, score, leaderboard, results', async () => {
-  const mk = await C.cora.post('/api/ff/admin/rooms', { title: 'Test First Friday', opens_on: today(), closes_on: today(), random_count: 1, random_topics: ['fun'] });
+  const mk = await C.cora.post('/api/ff/admin/rooms', { title: 'Test First Friday', ...live(), reveal: 'round', random_count: 1, random_topics: ['fun'] });
   assert.equal(mk.status, 200, JSON.stringify(mk.data)); const rid = mk.data.id;
   const add = b => C.cora.post(`/api/ff/admin/rooms/${rid}/rounds`, b);
   const up = await C.cora.post('/api/ff/admin/images', { data: 'data:image/jpeg;base64,' + JPG });
@@ -231,4 +238,144 @@ test('build, gates, publish, play, score, leaderboard, results', async () => {
   assert.equal(cd.rounds.length, 11); assert.equal(cd.room.status, 'draft'); assert.equal(cd.locked, false);
   assert.ok(cd.blockers.some(x => /Compliance/.test(x)));
   assert.notEqual(cd.rounds.find(x => x.type === 'picture').data.img, up.data.id, 'pictures copied');
+});
+
+test('game clock, hidden answers, per-person questions, cheat flags, drawing 3 winners', async () => {
+  // A team in one department: Dee plays first, Eli copies her answers (same wrong one too), Fay plays on her own.
+  const dep = (await one(`INSERT INTO departments (name) VALUES ('FF Test Ops') RETURNING id`)).id;
+  id.dee = await addPerson({ one }, 'FF-5', 'dee.emp'); id.eli = await addPerson({ one }, 'FF-6', 'eli.emp'); id.fay = await addPerson({ one }, 'FF-7', 'fay.emp');
+  await q('UPDATE employees SET department_id=$1 WHERE id = ANY($2)', [dep, [id.dee, id.eli]]);
+  for (const u of ['dee.emp', 'eli.emp', 'fay.emp']) C[u.split('.')[0]] = await new Client().login(u);
+  const mk = await C.cora.post('/api/ff/admin/rooms', { title: 'Clock test', ...live(3600, 7200), per_person: 5, winner_mode: 'draw', winner_count: 3, min_pct: 50 });
+  assert.equal(mk.status, 200, JSON.stringify(mk.data)); const rid = mk.data.id;
+  const qs = ['Red', 'Blue', 'Green', 'Gold', 'Pink', 'Gray'];
+  for (const [i, c] of qs.entries()) assert.equal((await C.cora.post(`/api/ff/admin/rooms/${rid}/rounds`, { type: 'choice', q: `Color ${i}?`, right: c, wrong: 'Nope\nNah\nNo way' })).status, 200);
+  let d = (await C.cora.get(`/api/ff/admin/rooms/${rid}`)).data;
+  assert.equal(d.room.reveal, 'end', 'monthly rooms hide answers until the end by default');
+  assert.equal(d.room.per_person, 5);
+  assert.equal((await C.cora.post(`/api/ff/admin/rooms/${rid}/publish`)).status, 200);
+  // Before the start: a countdown, no playing.
+  const pre = (await C.dee.get(`/api/ff/rooms/${rid}/play`)).data;
+  assert.equal(pre.phase, 'soon'); assert.ok(pre.starts_at && pre.ends_at);
+  assert.equal((await C.dee.post(`/api/ff/rooms/${rid}/start`)).status, 400);
+  await q(`UPDATE ff_rooms SET starts_at = now() - interval '1 hour', ends_at = now() + interval '1 hour' WHERE id=$1`, [rid]);
+  const playAll = async (who, pick, wait) => {
+    assert.equal((await C[who].post(`/api/ff/rooms/${rid}/start`)).status, 200);
+    for (let k = 0; k < 10; k++) {
+      const g = (await C[who].get(`/api/ff/rooms/${rid}/play`)).data;
+      if (g.done) return g;
+      assert.equal(g.score, null, 'score hidden while the game runs');
+      if (wait) await q(`UPDATE ff_plays SET served_at = now() - interval '${wait} seconds' WHERE room_id=$1 AND employee_id=$2`, [rid, id[who]]);
+      const a = (await C[who].post(`/api/ff/rooms/${rid}/answer`, { idx: g.idx, pick: pick(g.round) })).data;
+      assert.equal(a.hidden, true); assert.equal(a.right, undefined, 'right answer not shown until the end'); assert.equal(a.ok, undefined);
+    }
+  };
+  const right = r => r.opts.find(o => qs.includes(o));
+  // Dee: all right except "Color 0" where she picks "Nope".
+  const dg = await playAll('dee', r => (r.q === 'Color 0?' ? 'Nope' : right(r)), 4);
+  assert.equal(dg.hidden, true); assert.equal(dg.score, undefined);
+  const deeItems = (await one('SELECT items FROM ff_plays WHERE room_id=$1 AND employee_id=$2', [rid, id.dee])).items;
+  assert.equal(deeItems.length, 5, '5 of the 6 rounds per person');
+  // Eli gets the same set as Dee (so the copy check has something to compare) and copies her answers.
+  await C.eli.post(`/api/ff/rooms/${rid}/start`);
+  await q('UPDATE ff_plays SET items=$3 WHERE room_id=$1 AND employee_id=$2', [rid, id.eli, JSON.stringify(deeItems)]);
+  await playAll('eli', r => (r.q === 'Color 0?' ? 'Nope' : right(r)), 4);
+  await playAll('fay', right, 1);   // fast: answers in about a second each
+  await playAll('ann', r => 'Nope', 4);  // under the 50% minimum
+  // Leaderboard hides scores until the end; winners can't be drawn early.
+  const hb = (await C.bob.get(`/api/ff/rooms/${rid}/board`)).data;
+  assert.equal(hb.hidden, true); assert.equal(hb.players, 4); assert.deepEqual(hb.top, []);
+  assert.equal((await C.cora.post(`/api/ff/rooms/${rid}/announce`)).status, 400);
+  assert.equal((await C.ann.post(`/api/ff/rooms/${rid}/end`)).status, 403);
+  // Time's up.
+  await q(`UPDATE ff_rooms SET ends_at = now() - interval '1 second' WHERE id=$1`, [rid]);
+  assert.equal((await C.bob.post(`/api/ff/rooms/${rid}/start`)).status, 400);
+  const res = (await C.cora.get(`/api/ff/admin/rooms/${rid}/results`)).data;
+  const P = n => res.people.find(x => x.name.startsWith(n));
+  assert.ok(P('eli').flags.some(f => /Same answers as dee/.test(f)), JSON.stringify(P('eli').flags));
+  assert.equal(P('dee').flags.length, 0);
+  assert.ok(P('fay').flags.some(f => /under 2 seconds/.test(f)));
+  assert.equal(P('ann').qualifies, false, 'below the minimum % right');
+  assert.equal(P('eli').held, true); assert.equal(P('eli').qualifies, false);
+  // Fay is cleared after a look; Eli is disqualified.
+  assert.equal((await C.cora.post(`/api/ff/rooms/${rid}/plays/${P('fay').play}/review`, { review: 'ok' })).status, 200);
+  assert.equal((await C.cora.post(`/api/ff/rooms/${rid}/plays/${P('eli').play}/review`, { review: 'dq', note: 'Shared answers' })).status, 200);
+  const an = await C.cora.post(`/api/ff/rooms/${rid}/announce`);
+  assert.equal(an.status, 200, JSON.stringify(an.data));
+  const w = an.data.winners;
+  assert.equal(w.qualified, 2); assert.deepEqual(w.picked.map(x => x.name).sort(), ['dee T.', 'fay T.']);
+  assert.equal(w.fastest.name, 'fay T.'); assert.equal(w.accurate.name, 'fay T.');
+  assert.equal((await C.cora.post(`/api/ff/rooms/${rid}/announce`)).status, 400, 'no second announce without Draw again');
+  assert.equal((await C.cora.post(`/api/ff/rooms/${rid}/announce`, { redraw: true })).status, 200);
+  assert.ok(await one(`SELECT 1 FROM audit_log WHERE action='ff.redraw'`));
+  assert.ok(await one(`SELECT 1 FROM inbox WHERE employee_id=$1 AND tag=$2`, [id.fay, `ff-win-${rid}`]), 'winners get a notice');
+  // After the end: everyone sees the winners and their own answers.
+  const dd = (await C.dee.get(`/api/ff/rooms/${rid}/play`)).data;
+  assert.equal(dd.phase, 'over'); assert.equal(dd.winners.picked.length, 2); assert.ok(dd.winners.picked.some(x => x.me));
+  assert.equal(dd.right, 4); assert.equal(dd.review.length, 5); assert.ok(dd.review.some(x => x.answer === 'Nope' && x.ok === false && x.right === 'Red'));
+  assert.equal((await C.bob.get(`/api/ff/rooms/${rid}/board`)).data.top.length, 4);
+});
+
+test('auto-announce when time is up (worker)', async () => {
+  const mk = await C.cora.post('/api/ff/admin/rooms', { title: 'Auto', ...live(), winner_mode: 'top', winner_count: 1, min_pct: 0, auto_announce: true });
+  const rid = mk.data.id;
+  await C.cora.post(`/api/ff/admin/rooms/${rid}/rounds`, { type: 'tf', q: 'Sky is blue.', right: 'true' });
+  await C.cora.post(`/api/ff/admin/rooms/${rid}/publish`);
+  await C.bob.post(`/api/ff/rooms/${rid}/start`);
+  const g = (await C.bob.get(`/api/ff/rooms/${rid}/play`)).data;
+  await C.bob.post(`/api/ff/rooms/${rid}/answer`, { idx: g.idx, pick: 'True' });
+  await q(`UPDATE ff_rooms SET ends_at = now() - interval '1 minute' WHERE id=$1`, [rid]);
+  await FF.tick();
+  const rm = await one('SELECT winners, announced_at FROM ff_rooms WHERE id=$1', [rid]);
+  assert.ok(rm.announced_at); assert.equal(rm.winners.picked[0].name, 'bob T.');
+});
+
+test('on-demand team game: host, join code, start now, timer, top 3', async () => {
+  // Ann is a regular employee: can't host. An officer can.
+  id.gus = await addPerson({ one }, 'FF-8', 'gus.off', { officer: true });
+  C.gus = await new Client().login('gus.off');
+  assert.equal((await C.ann.get('/api/ff/host')).status, 403);
+  assert.ok((await C.gus.get('/api/mods')).data.perms.includes('ff.host'));
+  const h = (await C.gus.get('/api/ff/host')).data;
+  const src = h.sources.find(x => x.title === 'Test First Friday');
+  assert.ok(src, 'published rooms with every round cleared can be reused');
+  assert.ok(!h.sources.some(x => x.title.startsWith('Copy of')), 'drafts are not offered');
+  const mk = await C.gus.post('/api/ff/host', { title: 'Branch huddle', from: src.id, minutes: 5, random_count: 2 });
+  assert.equal(mk.status, 200, JSON.stringify(mk.data)); const gid = mk.data.id;
+  const hg = (await C.gus.get(`/api/ff/host/${gid}`)).data;
+  assert.equal(hg.phase, 'lobby'); assert.match(hg.code, /^[A-Z2-9]{5}$/);
+  // Not joined yet: can't start; not listed.
+  assert.equal((await C.bob.post(`/api/ff/rooms/${gid}/start`)).status, 403);
+  assert.ok(!(await C.bob.get('/api/ff')).data.rooms.some(x => x.id === gid));
+  assert.equal((await C.bob.post('/api/ff/join', { code: 'ZZZZZ' })).status, 404);
+  const j = await C.bob.post('/api/ff/join', { code: hg.code.toLowerCase() });
+  assert.equal(j.status, 200); assert.equal(j.data.id, gid);
+  await C.fay.post('/api/ff/join', { code: hg.code });
+  const lob = (await C.bob.get(`/api/ff/rooms/${gid}/play`)).data;
+  assert.equal(lob.phase, 'lobby'); assert.equal(lob.members, 2);
+  assert.equal((await C.bob.post(`/api/ff/rooms/${gid}/start`)).status, 400, 'waiting for the host');
+  assert.equal((await C.bob.post(`/api/ff/rooms/${gid}/go`)).status, 403, 'only the host starts it');
+  const go = await C.gus.post(`/api/ff/rooms/${gid}/go`);
+  assert.equal(go.status, 200);
+  assert.equal(Math.round((new Date(go.data.ends_at) - new Date(go.data.starts_at)) / 60000), 5);
+  assert.equal((await C.bob.get(`/api/ff/rooms/${gid}/play`)).data.phase, 'soon', '10-second countdown');
+  await q(`UPDATE ff_rooms SET starts_at = now() - interval '1 second' WHERE id=$1`, [gid]);
+  assert.equal((await C.bob.post(`/api/ff/rooms/${gid}/start`)).status, 200);
+  const g = (await C.bob.get(`/api/ff/rooms/${gid}/play`)).data;
+  assert.equal(g.total, 13, '11 reused rounds + 2 random');
+  const a = (await C.bob.post(`/api/ff/rooms/${gid}/answer`, { idx: g.idx, timeout: true })).data;
+  assert.equal(a.hidden, undefined, 'team games show answers as you go');
+  const hp = (await C.gus.get(`/api/ff/host/${gid}`)).data;
+  assert.equal(hp.people.length, 2); assert.equal(hp.people.find(x => x.name === 'bob T.').at, 1);
+  // Host ends it early; top 3 announced right away.
+  assert.equal((await C.gus.post(`/api/ff/rooms/${gid}/end`)).status, 200);
+  const an = await C.gus.post(`/api/ff/rooms/${gid}/announce`);
+  assert.equal(an.status, 200, JSON.stringify(an.data));
+  assert.equal(an.data.winners.mode, 'top');
+  assert.equal((await C.bob.post(`/api/ff/rooms/${gid}/answer`, { idx: 1, pick: 'x' })).status, 400, 'closed');
+  // The QR on the host screen opens the join page with the code.
+  const svg = await C.gus.get(`/api/ff/rooms/${gid}/qr.svg`);
+  assert.equal(svg.status, 200);
+  // Monthly admin lists don't fill up with team games.
+  assert.ok(!(await C.cora.get('/api/ff/admin/rooms')).data.rooms.some(x => x.id === gid));
 });
