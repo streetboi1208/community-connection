@@ -148,8 +148,7 @@
   // Five places on a phone: Home, Volunteer, Play, Activity, More. Everything else lives under More.
   function navItems() {
     const items = [['#/', 'Home', I.home], ['#/volunteer', 'Volunteer', I.heart], ['#/play', 'Play', I.game], ['#/activity', 'Activity', I.cal], ['#/more', 'More', I.more]];
-    // Ledger (the AI assistant) sits in the middle when it's turned on (Eddie, Dec 12 2026).
-    if (S.asst) items.splice(2, 0, ['#/ask', S.asst.name, `<span class="xledic">${I.chat}</span>`]);
+    // Ledger (the AI assistant) is no longer a tab: it floats in the bottom-right corner on every page (Eddie, Dec 15 2026).
     // People with a role get one more link on wide screens; on phones their tools are on Home and under More.
     if (hasAdmin()) items.splice(items.length - 1, 0, ['#/admin', 'Admin Desk', I.grid]);
     return items;
@@ -173,6 +172,7 @@
     $('#top').hidden = !signedIn;
     const tb = $('#tabbar');
     tb.hidden = !signedIn;
+    paintLedgerFab(signedIn, hash);
     if (!signedIn) return;
     const items = navItems();
     const tabs = items.filter(i => i[0] !== '#/admin'); // phones keep five tabs
@@ -194,6 +194,42 @@
     av.setAttribute('aria-label', 'Your account menu');
     paintAvMenu();
   }
+  // Ledger's floating button (bottom right, above the tab bar on phones). Tapping it opens a small chat panel over the
+  // page, so people can ask a question without losing their place. The full page (#/ask) still works from the menu.
+  function paintLedgerFab(signedIn, hash) {
+    let fab = document.getElementById('ledFab');
+    // Hidden on its own page and during a practice call (the call has its own microphone and send buttons there).
+    const show = signedIn && !!S.asst && !/^#\/(ask|practice\/\d+\/talk)/.test(String(hash || ''));
+    if (!show) { if (fab) fab.hidden = true; closeLedger(); return; }
+    if (!fab) {
+      fab = document.createElement('button'); fab.id = 'ledFab'; fab.type = 'button'; fab.className = 'ledfab';
+      fab.setAttribute('aria-haspopup', 'dialog'); fab.setAttribute('aria-expanded', 'false');
+      fab.addEventListener('click', () => (document.getElementById('ledPanel') ? closeLedger(true) : openLedger()));
+      $('#app').appendChild(fab);
+    }
+    fab.hidden = false;
+    fab.innerHTML = `${I.chat}<span class="ledfab-l">${esc(S.asst.name)}</span>`;
+    fab.setAttribute('aria-label', `Ask ${S.asst.name}, the AI assistant`);
+  }
+  function openLedger() {
+    if (document.getElementById('ledPanel')) return;
+    const p = document.createElement('section');
+    p.id = 'ledPanel'; p.className = 'ledpanel'; p.setAttribute('role', 'dialog'); p.setAttribute('aria-label', `Ask ${S.asst.name}`);
+    p.innerHTML = `<header class="ledhead"><span class="ledav">${I.chat}</span><b>${esc(S.asst.name)}</b><span class="aitag">AI assistant</span><span style="flex:1"></span>
+      <a class="linkbtn" href="#/ask" id="ledFull">Full page</a><button type="button" class="ledx" id="ledX" aria-label="Close">✕</button></header><div class="ledbody" id="ledBody"></div>`;
+    $('#app').appendChild(p);
+    const fab = document.getElementById('ledFab'); if (fab) { fab.setAttribute('aria-expanded', 'true'); fab.classList.add('open'); }
+    p.querySelector('#ledX').addEventListener('click', () => closeLedger(true));
+    p.querySelector('#ledFull').addEventListener('click', () => closeLedger());
+    p.addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); closeLedger(true); } });
+    vAsk(p.querySelector('#ledBody'));
+  }
+  function closeLedger(focusFab) {
+    const p = document.getElementById('ledPanel'); if (p) p.remove();
+    const fab = document.getElementById('ledFab');
+    if (fab) { fab.setAttribute('aria-expanded', 'false'); fab.classList.remove('open'); if (focusFab) fab.focus(); }
+  }
+
   // Tap your initials (top right) for a short menu: profile, activity, notifications, Admin Desk, Ledger, and Sign Out.
   // Keyboard friendly: Enter/Space or Down Arrow opens it, arrows move, Esc or a tap outside closes it.
   function paintAvMenu() {
@@ -2731,12 +2767,17 @@
     return `<a class="mrow xask" href="#/ask"><span class="xaskic">${I.chat}</span><span class="grow"><b>Ask ${esc(S.asst.name)}${AI_TAG}</b><small>Keeps track of your hours and points and helps you find your way around the bank</small></span>${I.right}</a>`;
   }
   const SUGGEST = ['How many points do I have?', 'How many hours have I given this year?', 'When is my next shift?', 'How do I log hours I did on my own?', 'How do I earn points?', 'What is the customer service number?'];
-  async function vAsk() {
+  // root: the floating panel's body; without it, the full page. A fresh holder each time, so listeners never pile up.
+  async function vAsk(root) {
+    const panel = !!root;
+    const into = document.createElement('div'); into.className = panel ? 'ledchat' : '';
+    (root || main).replaceChildren(into);
+    const $ = s => into.querySelector(s);
     if (!S.asst) { const r = await get('/assistant'); S.asst = r.assistant; }
-    if (!S.asst) { main.innerHTML = `<div class="panel"><h1>Not Available</h1><p class="muted">The chat helper isn't turned on right now. For help, ask the Culture Committee.</p><a class="btn ghost" href="#/">Go home</a></div>`; return; }
+    if (!S.asst) { into.innerHTML = `<div class="panel"><h1>Not Available</h1><p class="muted">The chat helper isn't turned on right now. For help, ask the Culture Committee.</p><a class="btn ghost" href="#/">Go home</a></div>`; return; }
     const name = esc(S.asst.name);
     S.chat = S.chat || [];
-    main.innerHTML = band(`<h1>Ask ${name}${AI_TAG}</h1><p>${name} keeps track of your hours and points and helps you find your way around the bank. It's an AI assistant that answers only from CNB's approved information, the app guide, and your own hours, points and sign-ups. If it doesn't know, it will say so.</p>`)
+    into.innerHTML = (panel ? '' : band(`<h1>Ask ${name}${AI_TAG}</h1><p>${name} keeps track of your hours and points and helps you find your way around the bank. It's an AI assistant that answers only from CNB's approved information, the app guide, and your own hours, points and sign-ups. If it doesn't know, it will say so.</p>`))
       + `<div class="chat" id="chat" aria-live="polite"></div>
       <div id="sugg"></div>
       <form class="chatbar" id="chatf"><label class="sr-only" for="chatq">Your question</label>
@@ -2796,9 +2837,9 @@
       try { rec.start(); } catch (e) { rec = null; mic.setAttribute('aria-pressed', 'false'); mic.classList.remove('on'); }
     });
     $('#chatq').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(e.target.value); } });
-    main.addEventListener('click', async e => {
+    into.addEventListener('click', async e => {
       const sg = e.target.closest('[data-s]'); if (sg) return send(sg.dataset.s);
-      if (e.target.closest('#chatClear')) { S.chat = []; return vAsk(); }
+      if (e.target.closest('#chatClear')) { S.chat = []; return vAsk(root); }
       const fb = e.target.closest('[data-fb]');
       if (fb) {
         const m = S.chat[Number(fb.dataset.fb)]; const v = fb.dataset.v === '1';

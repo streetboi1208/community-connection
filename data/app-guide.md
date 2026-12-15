@@ -2,7 +2,7 @@
 
 This is the employee how-to the chat helper answers from. It describes the live app, not the older mockup.
 Keep it short and true. If a screen changes, change this file in the same pull request, and update the date below.
-Last updated: 2026-12-12
+Last updated: 2026-12-15
 Based on the CNB Community Connection Site Guide (Nov 16, 2026), updated to match the live app (Dec 2026).
 
 ## Getting around
@@ -38,6 +38,8 @@ Based on the CNB Community Connection Site Guide (Nov 16, 2026), updated to matc
 - **Show my name:** You can choose whether your name shows on "Who's going" lists.
 - **Forgot your password:** Ask your Culture Committee lead or an admin to reset it. They can give you a temporary password right away, and you choose a new one when you sign in.
 - **Change your password:** More, "Change password".
+- **Where to find this helper:** Tap the round chat button in the bottom-right corner of any page. It opens a small chat window over the page you're on. "Full page" opens the bigger version, and it's also in the menu under your initials.
+- **Practice Conversations voice:** In Training, the pretend customer talks out loud. Tap "Customer voice" to turn it on or off, pick a different voice from the Voice list, or tap Play on any line to hear it again.
 
 ## Who to ask
 - **Anything this helper can't answer:** Ask the Culture Committee.

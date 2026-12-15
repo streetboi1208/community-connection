@@ -202,3 +202,46 @@ test('editing the steps clears both sign-offs and unpublishes; costs share Ledge
   assert.equal(blocked.status, 409); assert.match(blocked.data.error, /budget/);
   await q(`DELETE FROM settings WHERE key='assistant_cap'`);
 });
+
+test('natural voices: off without a key, only the customer\'s own lines, capped, no employee words sent', async () => {
+  const TTS = require('../src/tts');
+  const sent = [];
+  TTS._setFetch(async (url, opt) => { sent.push({ url, opt, body: JSON.parse(opt.body) }); return { ok: true, json: async () => ({ audioContent: Buffer.from('ID3fake-mp3').toString('base64') }) }; });
+  await q(`DELETE FROM settings WHERE key LIKE 'voice_%'`); await q('TRUNCATE tts_log');
+  delete process.env.GOOGLE_TTS_KEY;
+  assert.equal((await C.eve.get('/api/roleplay/voices')).data.natural, false);
+  const x = (await C.ada.post(`/api/roleplay/${sid}/start`, { path: 'general' })).data;
+  assert.equal(x.scenario.voice, 'charon', 'default voice');
+  assert.equal((await C.ada.get(`/api/roleplay/sessions/${x.id}/speak/0`)).status, 409, 'no key: the device voice is used');
+  process.env.GOOGLE_TTS_KEY = 'test-tts-key';
+  const v = (await C.eve.get('/api/roleplay/voices')).data;
+  assert.equal(v.natural, true); assert.ok(v.voices.length >= 8 && v.voices.every(y => !y.name), 'vendor voice names stay on the server');
+  // The opening line, in the voice the employee picked.
+  const r = await fetch(base + `/api/roleplay/sessions/${x.id}/speak/0?voice=kore`, { headers: { cookie: C.ada.cookie } });
+  assert.equal(r.status, 200); assert.equal(r.headers.get('content-type'), 'audio/mpeg');
+  assert.equal(sent.length, 1); assert.equal(sent[0].body.voice.name, 'en-US-Chirp3-HD-Kore');
+  assert.equal(sent[0].opt.headers['x-goog-api-key'], 'test-tts-key'); assert.ok(!sent[0].url.includes('test-tts-key'), 'key never in the URL');
+  // The employee's own words can't be spoken through this, and nobody else's conversation either.
+  await C.ada.post(`/api/roleplay/sessions/${x.id}/say`, { text: 'Hi, I am sorry about that. Let me help.' });
+  assert.equal((await C.ada.get(`/api/roleplay/sessions/${x.id}/speak/1`)).status, 404, 'line 1 is the employee');
+  assert.equal((await C.ada.get(`/api/roleplay/sessions/${x.id}/speak/2`)).status, 200, 'line 2 is the customer');
+  assert.ok(sent.every(y => !/Let me help/.test(y.body.input.text)));
+  assert.equal((await C.eve.get(`/api/roleplay/sessions/${x.id}/speak/0`)).status, 404);
+  // The same line again comes from the cache (not paid twice); the month's characters are counted.
+  await C.ada.get(`/api/roleplay/sessions/${x.id}/speak/2`);
+  assert.equal(sent.length, 2);
+  const st = (await C.ada.get('/api/admin/roleplay')).data.voice;
+  assert.ok(st.used > 50 && st.natural && st.cap === 900000);
+  // Scenario voice is saved without clearing sign-offs; admins can preview; the limit pauses natural voices.
+  const before = (await C.ada.get(`/api/admin/roleplay/${sid}`)).data.scenario;
+  assert.equal((await C.ada.get('/api/admin/roleplay-voice/preview?voice=sulafat')).status, 200);
+  assert.equal((await C.eve.get('/api/admin/roleplay-voice/preview?voice=sulafat')).status, 403);
+  assert.equal((await C.cora.put('/api/admin/roleplay-voice/settings', { enabled: true, cap: 10 })).status, 403);
+  assert.equal((await C.ada.put('/api/admin/roleplay-voice/settings', { enabled: true, cap: 10 })).data.natural, false);
+  assert.equal((await C.eve.get('/api/roleplay/voices')).data.natural, false);
+  await C.ada.put('/api/admin/roleplay-voice/settings', { enabled: false, cap: 900000 });
+  assert.match((await C.ada.get('/api/admin/roleplay')).data.voice.why, /turned off/);
+  await C.ada.put('/api/admin/roleplay-voice/settings', { enabled: true, cap: 900000 });
+  assert.equal(before.voice, null);
+  delete process.env.GOOGLE_TTS_KEY;
+});

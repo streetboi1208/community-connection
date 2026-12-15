@@ -23,12 +23,71 @@
   const svg = (n, s) => (C().I[n] || '').replace('<svg', `<svg width="${s}" height="${s}"`);
   const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition || null;
   const canSpeak = 'speechSynthesis' in window;
+  const canHear = () => canSpeak || !!(V.info && V.info.natural);
   const st = { voice: true, tab: 'scen' }; // the customer speaks out loud by default (Eddie, Dec 14)
   let S = null; // the conversation on screen
   let D = null; // the scenario being built
   const initials = n => String(n || '?').split(/\s+/).map(w => w[0]).join('').slice(0, 2).toUpperCase();
   const RES = { met: ['✓', 'Done'], partly: ['½', 'Partly'], missed: ['✕', 'Missed'] };
   const AI = '<span class="aitag">AI practice</span>';
+  css.textContent += `.rpvoice{display:flex;gap:6px;align-items:center;flex-wrap:wrap}.rpvoice span{font-size:.82rem;font-weight:600;color:var(--xmut,#666)}.rpvoice select{max-width:230px;height:36px;padding:4px 30px 4px 10px;border:1px solid var(--xline,#d9d9de);border-radius:999px;background:#fff;font:600 .85rem/1 inherit;color:var(--navy)}`;
+
+  // ================= the customer's voice =================
+  // Natural voices (Dec 15 2026): human-sounding voices from the server (src/tts.js) when an administrator has set them up.
+  // Otherwise, or if the natural voice fails, the device's own voice is used, picking its most natural-sounding one.
+  // Only the made-up customer's lines are ever spoken; nothing the employee says is sent anywhere for this.
+  const audio = new Audio(); audio.preload = 'auto';
+  const SILENT = 'data:audio/mpeg;base64,//NAxAAAAANIAAAAAExBTUUzLjEwMFVVVVVVVVVVVVVMQU1FMy4xMDBVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVX/80LEWwAAA0gAAAAAVVVVVVVVVVVVVVVVVVVVVVVVVVVMQU1FMy4xMDBVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVX/80DEpAAAA0gAAAAAVVVVVVVVVVVVVVVVVVVVVVVVVUxBTUUzLjEwMFVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVf/zQsSjAAADSAAAAABVVVVVVVVVVVVVVVVVVVVVVVVVVUxBTUUzLjEwMFVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVf/zQMSkAAADSAAAAABVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVV//NCxKMAAANIAAAAAFVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVV';
+  const V = { info: null, unlocked: false };
+  const LS = { natural: 'cc_rp_voice', device: 'cc_rp_dvoice' };
+  async function voiceInfo() {
+    if (V.info) return V.info;
+    try { V.info = await C().get('/roleplay/voices'); } catch (e) { V.info = { natural: false, voices: [] }; }
+    return V.info;
+  }
+  // Phones only allow sound after a tap, so every tap (Start, send, mic, Play) "unlocks" both kinds of voice.
+  function unlockAudio() {
+    if (V.unlocked) return; V.unlocked = true;
+    try { audio.src = SILENT; const p = audio.play(); if (p && p.catch) p.catch(() => { V.unlocked = false; }); } catch (e) { V.unlocked = false; }
+    if (canSpeak) { try { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u); } catch (e) { /* ignore */ } }
+  }
+  // Device voices, most natural first: the "Natural", "Premium", "Enhanced", "Neural" and online voices sound far less robotic.
+  function deviceVoices() {
+    if (!canSpeak) return [];
+    const rank = v => (/natural|neural/i.test(v.name) ? 0 : /premium/i.test(v.name) ? 1 : /enhanced|siri/i.test(v.name) ? 2 : /online|google/i.test(v.name) ? 3 : 5);
+    return speechSynthesis.getVoices().filter(v => /^en[-_]US/i.test(v.lang)).sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name));
+  }
+  function stopVoice() { try { audio.pause(); } catch (e) { /* ignore */ } if (canSpeak) speechSynthesis.cancel(); }
+  function deviceSay(text) {
+    if (!canSpeak) return;
+    try {
+      speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(text); u.lang = 'en-US';
+      const list = deviceVoices(); const want = localStorage.getItem(LS.device);
+      const v = list.find(x => x.name === want) || list[0]; if (v) u.voice = v;
+      u.rate = 0.98; speechSynthesis.speak(u);
+    } catch (e) { /* no voice on this device */ }
+  }
+  // Speaks line i of the current conversation (0 is what the customer says first).
+  function sayLine(i) {
+    const t = S && S.turns[i]; if (!t || t.who !== 'cust') return;
+    stopVoice();
+    if (!(V.info && V.info.natural) || st.natFail) return deviceSay(t.text);
+    const v = localStorage.getItem(LS.natural) || S.scenario.voice || V.info.default;
+    audio.onerror = () => { st.natFail = true; deviceSay(t.text); };
+    audio.src = `/api/roleplay/sessions/${S.id}/speak/${i}?voice=${encodeURIComponent(v)}`;
+    const p = audio.play(); if (p && p.catch) p.catch(() => deviceSay(t.text));
+  }
+  function voicePicker(sel) {
+    const { esc } = C(); const info = V.info || {};
+    if (info.natural) {
+      const cur = localStorage.getItem(LS.natural) || (S && S.scenario.voice) || info.default;
+      return `<label class="rpvoice"><span>Voice</span><select id="${sel}" aria-label="Customer's voice">${['Man', 'Woman'].map(g => `<optgroup label="${g}">${info.voices.filter(v => v.g === g).map(v => `<option value="${v.id}" ${v.id === cur ? 'selected' : ''}>${esc(v.label)}</option>`).join('')}</optgroup>`).join('')}</select></label>`;
+    }
+    const list = deviceVoices().slice(0, 12); if (list.length < 2) return '';
+    const cur = localStorage.getItem(LS.device) || list[0].name;
+    return `<label class="rpvoice"><span>Voice</span><select id="${sel}" aria-label="Customer's voice (from this device)">${list.map(v => `<option value="${esc(v.name)}" ${v.name === cur ? 'selected' : ''}>${esc(v.name.replace(/\s*\(.*\)$/, ''))}</option>`).join('')}</select></label>`;
+  }
 
   // ================= employees =================
   async function vPractice() {
@@ -49,7 +108,8 @@
   }
   async function start(id, path) {
     const { api, toast, go } = C();
-    try { S = await api('POST', `/roleplay/${id}/start`, path ? { path } : {}); go(`#/practice/${id}/talk`); } catch (e) { toast(e.message); }
+    unlockAudio(); st.natFail = false;
+    try { await voiceInfo(); S = await api('POST', `/roleplay/${id}/start`, path ? { path } : {}); go(`#/practice/${id}/talk`); } catch (e) { toast(e.message); }
   }
 
   async function vTalk(id) {
@@ -66,23 +126,20 @@
         <textarea id="rpq" rows="1" maxlength="400" placeholder="Type what you'd say to ${esc(sc.persona.name.split(' ')[0])}"></textarea>
         ${SpeechRec ? `<button class="btn ghost xmic" type="button" id="rpMic" aria-pressed="false" aria-label="Speak instead of typing">${C().I.mic || 'Mic'}</button>` : ''}
         <button class="btn red" type="submit" aria-label="Send">${C().I.send || 'Send'}</button></form>
-      <div class="rptools"><small class="muted" id="rpleft"></small><span style="display:flex;gap:8px;flex-wrap:wrap">${canSpeak ? `<button class="btn ghost sm" type="button" id="rpVoice" aria-pressed="${st.voice}">${st.voice ? 'Customer voice: on' : 'Customer voice: off'}</button>` : ''}<button class="btn sm" type="button" id="rpDone">End call and get feedback</button></span></div>
+      <div class="rptools"><small class="muted" id="rpleft"></small><span style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">${canHear() ? `<button class="btn ghost sm" type="button" id="rpVoice" aria-pressed="${st.voice}">${st.voice ? 'Customer voice: on' : 'Customer voice: off'}</button>${voicePicker('rpVoicePick')}` : ''}<button class="btn sm" type="button" id="rpDone">End call and get feedback</button></span></div>
       <p class="chatfine">${AI} The customer is played by AI and is made up. Feedback only uses steps approved by the department and Compliance.</p>`;
     const box = main.querySelector('#rpchat');
     const paint = () => {
-      box.innerHTML = S.turns.map((t, i) => t.who === 'emp' ? `<div class="msg me">${esc(t.text)}</div>` : `<div class="msg bot"><span class="who">${esc(sc.persona.name)} · pretend customer${canSpeak ? ` <button class="linkbtn" type="button" data-rpplay="${i}" aria-label="Play this out loud">▶ Play</button>` : ''}</span>${esc(t.text)}</div>`).join('')
+      box.innerHTML = S.turns.map((t, i) => t.who === 'emp' ? `<div class="msg me">${esc(t.text)}</div>` : `<div class="msg bot"><span class="who">${esc(sc.persona.name)} · pretend customer${canHear() ? ` <button class="linkbtn" type="button" data-rpplay="${i}" aria-label="Play this out loud">▶ Play</button>` : ''}</span>${esc(t.text)}</div>`).join('')
         + (S.ended ? `<div class="note">${esc(sc.persona.name.split(' ')[0])} has ended the call. Tap <b>End call and get feedback</b>.</div>` : '');
       main.querySelector('#rpleft').textContent = S.ended ? '' : `${S.turnsLeft} repl${S.turnsLeft === 1 ? 'y' : 'ies'} left`;
       main.querySelector('#rpq').disabled = S.ended;
     };
     paint();
-    // Spoken replies use the device's own voices (free, nothing leaves the phone). Phones only allow speech after a tap,
-    // so every tap (send, mic, Play) "unlocks" it; a deeper, US-English voice is preferred for John.
-    const pickVoice = () => { const vs = canSpeak ? speechSynthesis.getVoices().filter(v => /^en[-_]US/i.test(v.lang)) : []; return vs.find(v => /Aaron|Alex|Daniel|Fred|Tom|David|Mark|Guy|Male/i.test(v.name)) || vs[0] || null; };
-    const speak = (t, force) => { if ((!st.voice && !force) || !canSpeak) return; try { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(t); u.lang = 'en-US'; const v = pickVoice(); if (v) u.voice = v; u.rate = 1; speechSynthesis.speak(u); } catch (e) { /* no voice on this device */ } };
-    const unlock = () => { if (!canSpeak || st.unlocked) return; try { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u); st.unlocked = true; } catch (e) { /* ignore */ } };
-    if (S.turns.length === 1) speak(S.turns[0].text);
-    box.addEventListener('click', e => { const b = e.target.closest('[data-rpplay]'); if (b) speak(S.turns[+b.dataset.rpplay].text, true); });
+    const speak = (i, force) => { if (st.voice || force) sayLine(i); };
+    const unlock = unlockAudio;
+    if (S.turns.length === 1) speak(0);
+    box.addEventListener('click', e => { const b = e.target.closest('[data-rpplay]'); if (b) { unlock(); speak(+b.dataset.rpplay, true); } });
     let busy = false;
     const send = async () => {
       stopMic(true); unlock();
@@ -92,7 +149,7 @@
       box.insertAdjacentHTML('beforeend', `<div class="typing">${esc(sc.persona.name.split(' ')[0])} is answering…</div>`);
       try {
         const r = await C().api('POST', `/roleplay/sessions/${S.id}/say`, { text });
-        S.turns.push({ who: 'cust', text: r.reply }); S.ended = r.ended; S.turnsLeft = r.turnsLeft; speak(r.reply);
+        S.turns.push({ who: 'cust', text: r.reply }); S.ended = r.ended; S.turnsLeft = r.turnsLeft; speak(S.turns.length - 1);
       } catch (err) { S.turns.pop(); q.value = text; C().toast(err.message); busy = false; paint(); return false; }
       busy = false;
       paint(); box.lastElementChild && box.lastElementChild.scrollIntoView({ block: 'nearest' });
@@ -116,12 +173,19 @@
       mic.setAttribute('aria-pressed', 'true'); mic.classList.add('on'); rec.start();
     });
     const vb = main.querySelector('#rpVoice');
-    if (vb) vb.addEventListener('click', () => { st.voice = !st.voice; vb.setAttribute('aria-pressed', st.voice); vb.textContent = st.voice ? 'Customer voice: on' : 'Customer voice: off'; if (st.voice) unlock(); else speechSynthesis.cancel(); });
+    if (vb) vb.addEventListener('click', () => { st.voice = !st.voice; vb.setAttribute('aria-pressed', st.voice); vb.textContent = st.voice ? 'Customer voice: on' : 'Customer voice: off'; if (st.voice) unlock(); else stopVoice(); });
+    const vp = main.querySelector('#rpVoicePick');
+    if (vp) vp.addEventListener('change', () => {
+      localStorage.setItem(V.info && V.info.natural ? LS.natural : LS.device, vp.value);
+      unlock(); st.natFail = false;
+      // Hear the new voice right away on the customer's latest line.
+      for (let i = S.turns.length - 1; i >= 0; i--) if (S.turns[i].who === 'cust') { speak(i, true); break; }
+    });
     main.querySelector('#rpDone').addEventListener('click', async e => {
       const b = e.currentTarget; b.disabled = true;
       // Words still in the box (typed or spoken) are sent first, so nothing you said is lost.
       if (main.querySelector('#rpq').value.trim() && !S.ended) { if (!(await send())) { b.disabled = false; return; } }
-      b.textContent = 'Checking your conversation…'; stopMic(true); if (canSpeak) speechSynthesis.cancel();
+      b.textContent = 'Checking your conversation…'; stopMic(true); stopVoice();
       try { S = await C().api('POST', `/roleplay/sessions/${S.id}/finish`); vResult(); } catch (err) { C().toast(err.message); b.disabled = false; b.textContent = 'End call and get feedback'; }
     });
   }
@@ -163,7 +227,13 @@
     main.innerHTML = `<h1>Practice Conversations</h1><p class="muted" style="margin-top:-8px">AI customer role-play. A department writes or checks the steps, an Administrator records that validation, Compliance reviews, then an Administrator publishes. The AI plays the customer and checks conversations only against those approved steps.</p>
       ${r.unavailable ? `<div class="note">${esc(r.unavailable)}</div>` : ''}
       <div class="kpis"><div class="kpi"><span>This month</span><b>${money(r.spend.usd)}</b><small>${r.spend.n} conversation${r.spend.n === 1 ? '' : 's'}</small></div><div class="kpi"><span>Shared AI cap</span><b>${r.cap ? money(r.cap) : 'None'}</b><small>with ${'Ledger'}: ${money(r.allSpend)} used</small></div></div>
+      ${voicePanel(r)}
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:space-between">${tabs}${r.canManage ? '<a class="btn red sm" href="#/admin/practice/new">New scenario</a>' : ''}</div>${body}`;
+    const vf = main.querySelector('#rpVf');
+    if (vf) vf.addEventListener('submit', async e => {
+      e.preventDefault();
+      try { await C().api('PUT', '/admin/roleplay-voice/settings', { enabled: vf.enabled.checked, cap: Number(vf.cap.value) }); V.info = null; C().toast('Saved.'); vAdmin(); } catch (err) { C().toast(err.message); }
+    });
     main.querySelectorAll('[data-rptab]').forEach(b => b.addEventListener('click', () => { st.tab = b.dataset.rptab; vAdmin(); }));
     main.querySelectorAll('[data-rpsee]').forEach(b => b.addEventListener('click', async () => {
       const x = await get('/admin/roleplay/sessions/' + b.dataset.rpsee);
@@ -172,12 +242,27 @@
     }));
   }
 
+  // Natural voices: status, this month's use, on/off and the monthly limit (src/tts.js).
+  function voicePanel(r) {
+    const { esc } = C(); const v = r.voice; if (!v) return '';
+    const n = x => Number(x).toLocaleString('en-US');
+    const state = v.natural ? '<span class="pill ok">On</span>' : !v.keySet ? '<span class="pill warn">Not set up</span>' : '<span class="pill warn">Paused</span>';
+    return `<details class="panel" ${v.keySet ? '' : 'open'}><summary><b>Customer voices</b> ${state} <small class="muted">${n(v.used)} of ${v.cap ? n(v.cap) : 'unlimited'} characters this month</small></summary>
+      <p class="muted">Natural, human-sounding voices for the pretend customer (Google Cloud Text-to-Speech, Chirp 3 HD). Only the made-up customer's lines are sent; nothing employees say or type is. The first 1 million characters each month are free (about 500 practice conversations); after that it's about $30 per million.${v.estUsd ? ` Estimated cost this month: $${v.estUsd.toFixed(2)}.` : ''}</p>
+      ${!v.keySet ? '<p class="muted">To turn them on, an administrator adds <code>GOOGLE_TTS_KEY</code> in the Render environment settings. Until then, each device uses its own built-in voice.</p>' : ''}
+      ${r.canManage ? `<form id="rpVf" style="display:flex;gap:12px;flex-wrap:wrap;align-items:end"><label style="display:inline-flex;gap:6px;align-items:center"><input type="checkbox" name="enabled" ${v.enabled ? 'checked' : ''}> Use natural voices</label>
+        <label style="display:grid;gap:4px">Monthly character limit<input class="input" type="number" name="cap" min="0" step="10000" value="${v.cap}" style="width:160px"></label><button class="btn sm red" type="submit">Save</button></form>
+        <small class="muted">At the limit, natural voices pause until the 1st and devices use their own voice. 900,000 keeps it inside the free amount. 0 means no limit.</small>` : ''}
+      ${v.why && v.keySet ? `<p class="muted">${esc(v.why)}</p>` : ''}</details>`;
+  }
+
   const blank = () => ({ id: null, title: '', dept_id: null, aud: 'All', persona: { name: '', about: '', mood: '', opening: '', knows: '', screen: '' }, general: [], dept: [], never: [], pts: 1, pass: 80, raffle: true, max_turns: 12, status: 'Draft', blockers: [] });
   async function vBuild(id) {
     const { get } = C();
     const [meta, r, list] = await Promise.all([get('/admin/roleplay/meta'), id === 'new' ? Promise.resolve({ scenario: blank() }) : get('/admin/roleplay/' + id), get('/admin/roleplay')]);
     D = r.scenario; D._meta = meta; D._mng = list.canManage; D._comp = list.isComp;
     D._people = list.canManage && id !== 'new' ? (await get('/admin/reviews/people')).people : [];
+    D._voice = list.voice || null;
     paint();
   }
   function stepsEditor(key, label, help, crit) {
@@ -217,7 +302,8 @@
         ${f('name', 'Customer name (fictional)', 0, 'John Carter')}${f('about', 'About the customer', 2)}${f('mood', 'Mood and how they react', 2)}
         ${f('opening', 'What they say first', 2, "Hi, my debit card keeps getting declined...")}
         ${f('knows', "What the customer knows (one fact per line; the AI sticks to these)", 5)}
-        ${f('screen', "What the department employee's screen shows (fictional; only shown on the department path)", 5)}</div>
+        ${f('screen', "What the department employee's screen shows (fictional; only shown on the department path)", 5)}
+        ${voiceField(d, ro)}</div>
       <div class="panel rpedit"><h2>Who It's For</h2>
         <label>Department that owns this scenario<select data-rpd="dept_id" ${ro ? 'disabled' : ''}><option value="">Pick a department</option>${d._meta.departments.map(x => `<option value="${x.id}" ${+d.dept_id === x.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label>
         <small class="muted">People in this department practice its own steps. Everyone else practices getting the customer to this department.</small>
@@ -237,9 +323,17 @@
           ${d._mng ? `<div>${d.status === 'Published' ? '<button class="btn sm ghost" type="button" id="rpUnpub">Unpublish</button>' : `<button class="btn sm red" type="button" id="rpPub" ${d.blockers.length ? 'disabled' : ''}>Publish</button>`}</div>` : ''}</div></div>` : ''}`;
     wire();
   }
+  // The customer's natural voice. Changing it doesn't need new sign-offs (it isn't part of the approved content).
+  function voiceField(d, ro) {
+    const { esc } = C(); const vs = d._voice || {};
+    if (!vs.voices || !vs.voices.length) return '';
+    const cur = d.voice || 'charon';
+    return `<label>Customer's voice<span style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><select data-rpd="voice" style="flex:1;min-width:200px" ${ro ? 'disabled' : ''}>${['Man', 'Woman'].map(g => `<optgroup label="${g}">${vs.voices.filter(v => v.g === g).map(v => `<option value="${v.id}" ${v.id === cur ? 'selected' : ''}>${g}: ${esc(v.label)}</option>`).join('')}</optgroup>`).join('')}</select>${vs.natural ? '<button class="btn sm ghost" type="button" id="rpHear">▶ Hear it</button>' : ''}</span></label>
+      <small class="muted">${vs.natural ? 'Natural voice. Employees can still pick a different voice while they practice.' : esc(vs.why || 'Natural voices are off.') + ' Until then, each device uses its own voice.'}</small>`;
+  }
   function body() {
     const d = D;
-    return { title: d.title, dept_id: d.dept_id || null, aud: d.aud, persona: d.persona, general: d.general, dept: d.dept, never: d.never, pts: +d.pts, pass: +d.pass, raffle: !!d.raffle, max_turns: +d.max_turns };
+    return { voice: d.voice || null, title: d.title, dept_id: d.dept_id || null, aud: d.aud, persona: d.persona, general: d.general, dept: d.dept, never: d.never, pts: +d.pts, pass: +d.pass, raffle: !!d.raffle, max_turns: +d.max_turns };
   }
   function wire() {
     const { main, api, toast, go } = C(); const d = D;
@@ -248,6 +342,12 @@
     on('[data-rpd]', 'input', x => { if (x.type !== 'checkbox') d[x.dataset.rpd] = x.value; });
     on('[data-rpd]', 'change', x => { d[x.dataset.rpd] = x.type === 'checkbox' ? x.checked : x.value; if (x.dataset.rpd === 'dept_id') redraw(); });
     on('[data-rpp]', 'input', x => { d.persona[x.dataset.rpp] = x.value; });
+    on('#rpHear', 'click', () => {
+      unlockAudio(); stopVoice();
+      audio.onerror = () => toast('That voice could not play just now.');
+      audio.src = '/api/admin/roleplay-voice/preview?voice=' + encodeURIComponent(d.voice || 'charon');
+      const p = audio.play(); if (p && p.catch) p.catch(() => { /* onerror shows the message */ });
+    });
     on('[data-rps]', 'input', x => { const [k, i, f] = x.dataset.rps.split('|'); d[k][+i][f] = x.value; });
     on('[data-rpc]', 'change', x => { const [k, i] = x.dataset.rpc.split('|'); d[k][+i].crit = x.checked; });
     on('[data-rpadd]', 'click', x => { const k = x.dataset.rpadd; d[k].push(k === 'never' ? { t: '', coach: '' } : { t: '', coach: '', crit: false }); redraw(); });
