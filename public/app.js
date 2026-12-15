@@ -1710,8 +1710,11 @@
       ['settings.edit', '#/admin/settings', 'gear', 'Settings and Audit Log', 8],
       ['settings.edit', '#/admin/terms', 'doc', 'Terms and Disclosures', 8],
       ['security.view', '#/admin/security', 'lock', 'Security and Contact List', 8]
-    ].concat(modTools().filter(t => t[1] !== '#/admin/viewas')).filter(ok);  // View as lives on each person's page
+    ].concat(modTools().filter(t => t[1] !== '#/admin/viewas' && !IN_BOARDS.includes(t[1]))).filter(ok);  // View as lives on each person's page
   }
+  // Boards that live inside Interactive Boards (#/interactive) instead of their own Admin Desk row (Eddie, Dec 15 2026).
+  // Their pages and links are unchanged; only the Admin Desk row moved into the section.
+  const IN_BOARDS = ['#/admin/shirts', '#/admin/giveaways'];
   // The four tools on Home: the everyday ones first, whatever group they sit in.
   const HOME_TOOL_ORDER = ['#/admin/opp/new', '#/admin/approvals', '#/admin/opps', '#/admin/people', '#/admin/photos', '#/dashboard'];
   const homeToolPick = t => t.slice().sort((a, b) => { const i = x => { const k = HOME_TOOL_ORDER.indexOf(x[1]); return k < 0 ? 99 : k; }; return i(a) - i(b); }).slice(0, 4);
