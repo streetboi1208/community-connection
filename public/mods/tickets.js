@@ -103,7 +103,7 @@
       if (b.id === 'claimGo') {
         b.disabled = true;
         const GS = window.CC_GUESTS;
-        try { const r = await api('POST', `/tickets/${st.claimFor}/claim`, { guests: GS ? GS.clean(st.guests) : st.guests.map(x => x.name) }); if (GS && st.guests.length) await GS.load(true); toast(`You claimed ${r.seats} seat${r.seats > 1 ? 's' : ''}. See you there.`); st.claimFor = null; st.guests = []; vEvents(); }
+        try { const r = await api('POST', `/tickets/${st.claimFor}/claim`, { guests: GS ? GS.clean(st.guests) : st.guests.map(x => x.name) }); if (GS && st.guests.length) await GS.load(true); const tid = st.claimFor; if (window.CC_CONFIRM) window.CC_CONFIRM.signup({ ticket: tid, title: (ev(tid) || {}).title }); else toast(`You claimed ${r.seats} seat${r.seats > 1 ? 's' : ''}. See you there.`); st.claimFor = null; st.guests = []; vEvents(); }
         catch (err) { if (GS) GS.showConflict(err, () => st.guests, redrawGuests); toast(err.message); b.disabled = false; }
         return;
       }

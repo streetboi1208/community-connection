@@ -29,6 +29,8 @@ function mount(app) {
     } catch (e) { next(e); }
   });
   for (const m of mods) if (m.router) app.use('/api', m.router);
+  // Public pages a module serves outside /api (for example signed calendar files).
+  for (const m of mods) if (m.pub) m.pub(app);
 }
 
 const CLIENT_DIR = path.join(__dirname, '..', '..', 'public', 'mods');

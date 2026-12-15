@@ -1238,7 +1238,10 @@
         S.vg = null;
         const w = (r.waitlisted || []).length, a = (r.added || []).length;
         if (GS && vg.length) await GS.load(true);
-        toast(a && w ? `Signed up for ${a} shift${a > 1 ? 's' : ''} and waitlisted for ${w}.` : w ? "You're on the waitlist. We'll move you up if a spot opens." : "You're signed up. Thank you!"); vOpp(id);
+        // Confirmation that flashes on screen, with Add to calendar (public/mods/selfcheck.js).
+        if (window.CC_CONFIRM) window.CC_CONFIRM.signup({ title: o.title, shifts: r.added || [], waitlisted: w });
+        else toast(a && w ? `Signed up for ${a} shift${a > 1 ? 's' : ''} and waitlisted for ${w}.` : w ? "You're on the waitlist. We'll move you up if a spot opens." : "You're signed up. Thank you!");
+        vOpp(id);
       } catch (err) { if (GS && GS.showConflict(err, () => vg, () => { $('#vgl').innerHTML = guestRows(); })) $('#vgl').scrollIntoView({ block: 'center' }); showErr($('#se'), err); }
     });
     const vgl = $('#vgl');
