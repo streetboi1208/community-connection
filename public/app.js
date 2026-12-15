@@ -1322,12 +1322,17 @@
   // My Activity hero: pick a year with hours, see its months, and how it compares (Eddie, Dec 13 2026).
   // The math lives in activity-compare.js (tested on the server side too).
   async function vActivity() {
-    const { upcoming, hours, waiting = [], byDay = {}, pointsByYear = {}, today = S.meta.today } = await get('/activity');
+    const { upcoming, hours, waiting = [], byDay: recorded = {}, estDay = {}, estimates = [], pointsByYear = {}, today = S.meta.today } = await get('/activity');
     const C = window.ActCmp;
+    // Estimated hours (admin adjustment for a stretch with no records) count in this year view only, with a note.
+    const byDay = { ...recorded };
+    for (const [d, m] of Object.entries(estDay)) byDay[d] = (byDay[d] || 0) + Number(m || 0);
     const years = C.years(byDay, today);
     if (!years.includes(S.actYear)) S.actYear = years[0];
     const sm = C.summary(byDay, today, S.actYear);
     const year = sm.year;
+    const estHere = estimates.filter(e => Number(e.from.slice(0, 4)) === year);
+    const estNote = estHere.length ? `<p class="xnote" style="margin:0 0 4px">${year} includes ${estHere.map(e => `${hrs(e.minutes)} estimated hours (${esc(e.label)})`).join('; ')}. Estimates don't earn points and aren't in reports or your résumé.</p>` : '';
     const ok = hours.filter(h => h.status === 'approved' && !h.board);
     const months = sm.months.map(m => m / 60), prev = sm.prevMonths ? sm.prevMonths.map(m => m / 60) : null;
     const peak = Math.max(1, ...months, ...(prev || []));
@@ -1347,7 +1352,7 @@
         ${prev ? `<p class="xlegend"><span class="a"></span>${year}<span class="b"></span>${year - 1}</p>` : ''}`)
       + (cards ? `<section class="xcmp" aria-label="How ${year} compares">${cards}</section>` : '')
       + `<div class="xacts"><a class="btn red" href="#/log">${I.plus}Log hours</a><a class="btn xout" href="#/resume">${I.doc}Volunteer résumé</a></div>
-      ${hours.some(h => h.board) ? `<p class="xnote" style="margin:0 0 4px">Board hours are tracked on their own and aren't in the volunteer total above.</p>` : ''}
+      ${estNote}${hours.some(h => h.board) ? `<p class="xnote" style="margin:0 0 4px">Board hours are tracked on their own and aren't in the volunteer total above.</p>` : ''}
       <section class="xsec"><div class="xsh"><h2>Coming Up</h2></div>
         ${items.length ? `<div class="xtl">${items.map(u => `<div class="xit"><b><a href="#/opp/${u.opp_id}">${esc(u.title)}</a></b>
           <span class="xmeta">${I.cal}${fmtDate(u.date)}, ${fmtT(u.start)} to ${fmtT(u.end)}</span><span class="xmeta">${I.pin}${esc(u.location)}</span>
@@ -2265,7 +2270,8 @@
         return `<div class="note ${s.errorCount ? '' : 'ok'}"><b>${done ? `Imported: ${res.hoursAdded} hour records, ${res.boardHoursAdded ? res.boardHoursAdded + ' board service records, ' : ''}${res.eventHoursAdded || 0} event attendance records, ${res.guestsAdded} friends-and-family records, ${res.eventsCreated} events.` : 'Check complete.'}</b>
             ${s.rows} rows · ${s.newRecords} new (${s.employeeRecords} volunteer, ${s.boardRecords ? s.boardRecords + ' board service, ' : ''}${s.eventRecords || 0} event attendance, ${s.guestRecords} friends and family) · ${s.events} events · ${s.alreadyImported} already imported · ${s.duplicates} already in the app · ${s.notVolunteer} not counted (skipped)${s.zeroHours ? ` · ${s.zeroHours} with 0 hours` : ''}${s.formerEmployees ? ` · ${s.formerEmployees} former employees to add` : ''}${s.errorCount ? ` · <b>${s.errorCount} problem(s)</b>` : ''}</div>
           ${yrs.length ? `<h3>Employee Volunteer Hours by Year</h3>${tbl(['Year', 'In the app now', 'New from this file', 'Total after import'], yrs.map(y => { const a = (s.inApp || {})[y] || 0, b = done ? 0 : (s.hoursByYear[y] || 0); return `<tr><td>${y}</td><td class="num">${n1(a)}</td><td class="num">${done ? '—' : n1(b)}</td><td class="num">${n1(a + b)}</td></tr>`; }))}
-            <small class="muted">2025 should tie to the year-end total of 2,316.25 hours. The Galaxy history loaded at start-up shows 2,327.75; the 11.5-hour difference is branch adjustments not tied to a person.</small>` : ''}
+            <small class="muted">2025 should tie to the year-end total of 2,316.25 hours. The Galaxy history loaded at start-up shows 2,327.75; the 11.5-hour difference is branch adjustments not tied to a person.</small>
+            ${Object.keys(s.estimates || {}).length ? `<small class="muted" style="display:block">Estimated hours (admin adjustments, not in the numbers above or in any report): ${Object.entries(s.estimates).map(([y, h]) => `${y}: ${n1(h)}`).join(', ')}.</small>` : ''}` : ''}
           ${done ? '' : pointsPreview(s.points)}
           ${s.errorCount ? `<h3>Problems</h3>${problemsTable(s.errors)}<button class="btn sm ghost" id="iprob">Download problems (CSV)</button>` : ''}
           ${s.sample.length ? `<h3>First New Rows</h3>${tbl(['Row', 'Date', 'Who', 'Organization', 'Event', 'Hours', 'Type', 'Points'], s.sample.map(x => `<tr><td class="num">${x.line}</td><td>${esc(x.date)}</td><td>${esc(x.who)}</td><td>${esc(x.org || '')}</td><td>${esc(x.event)}</td><td class="num">${n1(x.hours)}</td><td>${PKIND[x.type === 'community' ? 'volunteer' : x.type] || ''}</td><td class="num">${x.points == null ? '' : n2(x.points)}</td></tr>`))}` : ''}

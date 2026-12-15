@@ -9,6 +9,7 @@ const { Bad, str, int, bool, isoDate, toCsv } = require('../util');
 const I = require('../imports');
 const pii = require('../pii');
 const Pts = require('../points');
+const Est = require('../estimates');
 
 const r = express.Router();
 const admin = A.requirePerm('data.import');
@@ -56,6 +57,7 @@ r.post('/history', admin, async (req, res) => {
     // Approved employee hours already in the app, by year, so the totals can be tied out before importing.
     summary.inApp = Object.fromEntries((await c.query(`SELECT to_char(date,'YYYY') y, round(sum(minutes)/60.0, 2)::float h FROM hours h JOIN employees e ON e.id=h.employee_id
       WHERE h.status='approved' AND e.emp_no NOT LIKE 'D-%' GROUP BY 1 ORDER BY 1`)).rows.map(x => [x.y, x.h]));
+    summary.estimates = await Est.byYear(c);
     if (!commit) return { ok: !p.errors.length, committed: false, summary };
     if (p.errors.length && b.skipErrors !== true) return { ok: false, committed: false, summary };
     const done = await I.commitHistory(c, p, { actorId: req.user.id, fileName: b.file && b.file.name, createEvents: b.createEvents !== false });
@@ -115,6 +117,46 @@ r.post('/year/:year/remove', admin, async (req, res) => {
     return result;
   });
   res.json({ ok: true, result: out });
+});
+
+// ---------- estimated hours (admin adjustment for a stretch with no records) ----------
+// Never written to `hours`: see src/estimates.js for where an estimate shows and where it doesn't.
+r.get('/estimates', admin, async (req, res) => {
+  res.json({ estimates: await many(`SELECT x.id, x.employee_id, e.first_name, e.last_name, to_char(x.period_from,'YYYY-MM-DD') AS period_from,
+      to_char(x.period_to,'YYYY-MM-DD') AS period_to, round(x.minutes/60.0, 2)::float AS hours, x.label, x.note, x.approved_by, to_char(x.approved_on,'YYYY-MM-DD') AS approved_on
+      FROM hour_estimates x JOIN employees e ON e.id=x.employee_id ORDER BY x.period_from, x.id`) });
+});
+r.post('/estimates', admin, async (req, res) => {
+  const b = req.body || {};
+  const empNo = str(b.emp_no, 'Employee number', { max: 40 });
+  const from = isoDate(b.period_from, 'From'), to = isoDate(b.period_to, 'To');
+  if (to < from) throw new Bad('"To" is before "From".');
+  const hours = Number(b.hours);
+  if (!(hours > 0 && hours <= 2000)) throw new Bad('Hours must be more than 0.');
+  const label = str(b.label, 'Label', { max: 200 });
+  const approvedBy = str(b.approved_by, 'Approved by', { max: 120 });
+  const approvedOn = isoDate(b.approved_on, 'Approved on');
+  const note = b.note ? str(b.note, 'Note', { max: 1000 }) : null;
+  const out = await tx(async c => {
+    const e = (await c.query(`SELECT id, first_name, last_name FROM employees WHERE emp_no=$1`, [empNo])).rows[0];
+    if (!e) throw new Bad(`Employee ${empNo} isn't in the app.`);
+    const row = (await c.query(`INSERT INTO hour_estimates (employee_id, period_from, period_to, minutes, label, note, approved_by, approved_on, created_by)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`, [e.id, from, to, Math.round(hours * 60), label, note, approvedBy, approvedOn, req.user.id])).rows[0];
+    await audit(req.user.id, 'hours.estimate_added', `estimate:${row.id}`, { employee: `${e.first_name} ${e.last_name}`, employee_id: e.id, period_from: from, period_to: to,
+      hours, label, note, approved_by: approvedBy, approved_on: approvedOn, kind: 'admin adjustment (estimate, not actual service)' }, c);
+    return { id: row.id, employee: `${e.first_name} ${e.last_name}` };
+  });
+  res.json({ ok: true, ...out });
+});
+r.delete('/estimates/:id', admin, async (req, res) => {
+  const id = int(req.params.id, 'Estimate', { min: 1 });
+  const out = await tx(async c => {
+    const x = (await c.query(`DELETE FROM hour_estimates WHERE id=$1 RETURNING employee_id, period_from, period_to, minutes, label`, [id])).rows[0];
+    if (!x) throw new Bad('Not found.', 404);
+    await audit(req.user.id, 'hours.estimate_removed', `estimate:${id}`, x, c);
+    return x;
+  });
+  res.json({ ok: true, removed: out });
 });
 
 // The 2026 albums built into the app (gallery/2026/albums.json), so a bulk upload can skip them.
