@@ -294,6 +294,23 @@ r.post('/photo-batch/:id/done', photosPerm, async (req, res) => {
   res.json({ ok: true, ...s });
 });
 
+// A 4-hour photo upload key for a script on the admin's own computer (e.g. a large drive of Final folders).
+// Only a signed-in person with photo rights who passed two-step can make one; the key itself can only add photos
+// and draft albums (src/auth.js UPLOAD_KEY_ROUTES), never publish. Shown once; stored hashed.
+r.post('/photo-upload-key', photosPerm, async (req, res) => {
+  if (req.user.uploadKey || req.viewAs || !req.user.mfa_ok) throw new Bad('Sign in yourself to make an upload key.', 403);
+  const key = crypto.randomBytes(32).toString('base64url');
+  await q(`INSERT INTO photo_upload_keys (key_hash, employee_id, expires_at) VALUES ($1,$2, now() + interval '4 hours')`, [A.sha(key), req.user.id]);
+  await audit(req.user.id, 'photos.upload_key', `employee:${req.user.id}`, { hours: 4 });
+  res.json({ key, hours: 4 });
+});
+r.post('/photo-upload-key/revoke', photosPerm, async (req, res) => {
+  if (req.user.uploadKey) throw new Bad('Not allowed.', 403);
+  const x = await q('UPDATE photo_upload_keys SET revoked_at = now() WHERE employee_id=$1 AND revoked_at IS NULL AND expires_at > now()', [req.user.id]);
+  await audit(req.user.id, 'photos.upload_key_revoked', `employee:${req.user.id}`, { keys: x.rowCount });
+  res.json({ ok: true, revoked: x.rowCount });
+});
+
 // One photo, already resized in the browser (which also drops camera and GPS data).
 r.post('/albums/:id/photos', photosPerm, async (req, res) => {
   const id = int(req.params.id, 'id', { min: 1 });

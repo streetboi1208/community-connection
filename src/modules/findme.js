@@ -15,7 +15,8 @@
 //  3. Their browser checks approved gallery photos one by one, compares every face it sees to their template, and tells
 //     the server only which photos matched. Faces of other people are compared in the phone's memory and thrown away:
 //     nothing about them is ever sent or stored.
-//  4. "Photos of You" lists the matches. Only the employee sees them (admins see counts, never anyone's photos or template).
+//  4. "Photos of You" lists the matches for the employee. Templates are never shown to anyone. Photo Search (Dec 15 2026,
+//     below) lets Administrators and anyone they allow see which gallery photos a person is in, with a logged reason.
 //
 // Who can use it:
 //  - Master switch (settings 'findme'.enabled) off: nobody sees anything.
@@ -144,7 +145,73 @@ async function perms(user) {
   if (await allowed(user)) p.push('findme.use');
   if (await canGroup(user)) p.push('findme.group');
   if (isAdmin(user)) p.push('findme.admin');
+  if (await canSearch(user)) p.push('findme.search');
   return p;
+}
+
+// ---------- photo search: every photo a person is in (Eddie, Dec 15 2026) ----------
+// For retirements, recognition and recaps. Eddie chose to turn it on now and decide who can use it: Administrators always
+// (while it's on), plus any groups he ticks (everyone, supervisors, Compliance, Marketing, HR, Culture Committee) and
+// people he adds by name; anyone he removes by name loses it even if a group includes them (not Administrators).
+// Every search needs a reason and is logged with it. People who said "don't recognize me" can't be searched.
+const SEARCH_KEY = 'findme_search';
+const SEARCH_GROUPS = { all: 'Every employee', supervisors: 'Supervisors (managers)', compliance: 'Compliance', marketing: 'Marketing', hr: 'HR', committee: 'Culture Committee' };
+const SEARCH_DEFAULT = { enabled: true, groups: [], allow: [], deny: [] };
+const REASONS = { retirement: 'Retirement', recognition: 'Recognition or anniversary', recap: 'Event recap or story', request: 'The employee asked', other: 'Other' };
+const searchCfg = async () => ({ ...SEARCH_DEFAULT, ...((await setting(SEARCH_KEY, null)) || {}) });
+async function searchGroupsOf(u) {
+  const g = new Set(['all']);
+  const r = u.roles || [];
+  const row = await one(`SELECT e.culture_committee, lower(COALESCE(d.name,'')) AS dept,
+      (e.active AND (e.is_manager OR EXISTS (SELECT 1 FROM employees x WHERE x.manager_id=e.id AND x.active AND x.id<>e.id))) AS mgr
+    FROM employees e LEFT JOIN departments d ON d.id=e.department_id WHERE e.id=$1`, [u.id]);
+  if (row && row.mgr) g.add('supervisors');
+  if (r.includes('comp') || (row && row.dept === 'compliance')) g.add('compliance');
+  if (r.includes('mkt') || (row && row.dept === 'marketing')) g.add('marketing');
+  if (row && ['hr', 'human resources'].includes(row.dept)) g.add('hr');
+  if (r.includes('ccm') || (row && row.culture_committee)) g.add('committee');
+  return g;
+}
+async function canSearch(u, cfg0, scfg0) {
+  if (!u || u.must_change) return false;
+  const cfg = cfg0 || await config();
+  if (!cfg.enabled) return false;
+  const sc = scfg0 || await searchCfg();
+  if (!sc.enabled) return false;
+  if (isAdmin(u)) return true;
+  if ((sc.deny || []).includes(u.id)) return false;
+  if ((sc.allow || []).includes(u.id)) return true;
+  if (!(sc.groups || []).length) return false;
+  const mine = await searchGroupsOf(u);
+  return sc.groups.some(x => mine.has(x));
+}
+// Photos of one person: their matches (minus "not me") plus every face found by Face Groups that is within the
+// strictness of any of their face samples (headshot, selfie, "that's me"). Only published gallery photos.
+async function photosOf(empId) {
+  const cfg = await config();
+  const all = new Map((await galleryPhotos()).map(p => [p.key, p]));
+  const out = new Map();
+  for (const m of await many('SELECT photo, distance, confirmed FROM findme_matches WHERE employee_id=$1 AND NOT not_me', [empId])) if (all.has(m.photo)) out.set(m.photo, { d: Number(m.distance), confirmed: m.confirmed });
+  const notMe = new Set((await many('SELECT photo FROM findme_matches WHERE employee_id=$1 AND not_me', [empId])).map(x => x.photo));
+  const samples = (await many('SELECT descriptor_enc FROM findme_samples WHERE employee_id=$1', [empId])).map(x => dec(x.descriptor_enc)).filter(Boolean);
+  if (samples.length) {
+    for (const f of await many('SELECT photo, descriptor_enc FROM findme_faces')) {
+      if (!all.has(f.photo) || notMe.has(f.photo)) continue;
+      const d = dec(f.descriptor_enc); if (!d) continue;
+      const x = Math.min(...samples.map(s2 => dist(d, s2)));
+      if (x <= cfg.threshold && (!out.has(f.photo) || x < out.get(f.photo).d)) out.set(f.photo, { d: x, confirmed: (out.get(f.photo) || {}).confirmed || false });
+    }
+  }
+  const albums = {}; try { for (const a of await require('../gallery').albums()) albums[a.id] = a.title; } catch (e) { /* titles are optional */ }
+  return [...out].map(([k, m]) => { const p = all.get(k); return { key: k, th: p.th, album: p.album, title: albums[p.album] || '', date: p.date, confirmed: m.confirmed, sure: m.d <= 0.42 }; })
+    .sort((a, b) => String(b.date).localeCompare(String(a.date)));
+}
+async function photoBytes(key) {
+  let m = /^\/api\/photos\/(\d+)$/.exec(key);
+  if (m) { const r = await one('SELECT full_jpg AS img FROM photos WHERE id=$1', [Number(m[1])]); return r && r.img; }
+  m = /^\/api\/gallery-share\/photo\/(\d+)$/.exec(key);
+  if (m) { const r = await one('SELECT full_jpg AS img FROM gallery_uploads WHERE id=$1 AND NOT removed', [Number(m[1])]); return r && r.img; }
+  return null;
 }
 
 // ---------- the gallery's approved photos, by their address (the address is the key) ----------
@@ -515,6 +582,43 @@ r.delete('/admin/findme/groups/:id', grouper, async (req, res) => {
   res.json({ ok: true });
 });
 // Take one wrong face out of a group (deleted, not moved).
+// "Who is this?" on a single face (Eddie, Dec 15 2026): move one face to an employee, out of a group it was wrongly put in.
+// It joins that person's named group (one is started if they have none), they get the photo as a match, and their
+// consent record uses the basis on file, the same as naming a whole group.
+async function recenter(c, gid) {
+  const left = (await c.query('SELECT descriptor_enc FROM findme_faces WHERE group_id=$1', [gid])).rows.map(x => dec(x.descriptor_enc)).filter(Boolean);
+  if (!left.length) { await c.query('DELETE FROM findme_groups WHERE id=$1', [gid]); return 0; }
+  await c.query('UPDATE findme_groups SET centroid_enc=$2, faces=$3 WHERE id=$1', [gid, enc(left[0].map((_, i) => left.reduce((t, d) => t + d[i], 0) / left.length)), left.length]);
+  return left.length;
+}
+r.put('/admin/findme/faces/:id', grouper, async (req, res) => {
+  const f = await one('SELECT f.*, g.employee_id FROM findme_faces f JOIN findme_groups g ON g.id=f.group_id WHERE f.id=$1', [Number(req.params.id) || 0]);
+  if (!f) throw new Bad('Face not found.', 404);
+  const empId = Number((req.body || {}).employee_id) || 0;
+  const e = await one('SELECT id, first_name, last_name FROM employees WHERE id=$1 AND active', [empId]);
+  if (!e) throw new Bad('Pick an employee from the list.');
+  if (f.employee_id === empId) return res.json({ ok: true, name: `${e.first_name} ${e.last_name}`, unchanged: true });
+  if (await one('SELECT 1 FROM findme_optouts WHERE employee_id=$1', [empId])) throw new Bad(`${e.first_name} turned off face recognition, so this face can't be named as them.`);
+  const cfg = await config();
+  const d = dec(f.descriptor_enc);
+  if (!d) throw new Bad('That face reading can\'t be read. Remove it instead.');
+  const result = await tx(async c => {
+    await c.query('SELECT pg_advisory_xact_lock($1)', [GROUP_LOCK]);
+    let target = (await c.query('SELECT id FROM findme_groups WHERE employee_id=$1 ORDER BY id LIMIT 1', [empId])).rows[0];
+    if (!target) target = (await c.query('INSERT INTO findme_groups (employee_id, centroid_enc, faces, named_by, named_at) VALUES ($1,$2,0,$3,now()) RETURNING id', [empId, enc(d), req.user.id])).rows[0];
+    await c.query('UPDATE findme_faces SET group_id=$2 WHERE id=$1', [f.id, target.id]);
+    // The old person loses this photo unless another of their faces is in it (or they confirmed it themselves).
+    if (f.employee_id) await c.query('DELETE FROM findme_matches WHERE employee_id=$1 AND photo=$2 AND NOT confirmed AND NOT EXISTS (SELECT 1 FROM findme_faces x JOIN findme_groups g ON g.id=x.group_id WHERE x.photo=$2 AND g.employee_id=$1)', [f.employee_id, f.photo]);
+    await recenter(c, f.group_id);
+    await recenter(c, target.id);
+    await c.query(`INSERT INTO findme_matches (employee_id, photo, distance) VALUES ($1,$2,0) ON CONFLICT (employee_id, photo) DO UPDATE SET not_me=false`, [empId, f.photo]);
+    const has = (await c.query(`SELECT 1 FROM findme_consents WHERE employee_id=$1 AND withdrawn_at IS NULL AND expires_at > now()`, [empId])).rows[0];
+    if (!has) await c.query(`INSERT INTO findme_consents (employee_id, terms_version, expires_at, basis) VALUES ($1,$2, now() + make_interval(days => $3), 'company')`, [empId, TERMS_VERSION, LIMITS.expireDays]);
+    return { group: target.id };
+  });
+  await audit(req.user.id, 'findme.face_assigned', `employee:${empId}`, { from_group: f.group_id, to_group: result.group, basis: cfg.consent_basis && cfg.consent_basis.document });
+  res.json({ ok: true, name: `${e.first_name} ${e.last_name}`, group: result.group });
+});
 r.delete('/admin/findme/faces/:id', grouper, async (req, res) => {
   const f = await one('SELECT f.*, g.employee_id FROM findme_faces f JOIN findme_groups g ON g.id=f.group_id WHERE f.id=$1', [Number(req.params.id) || 0]);
   if (!f) throw new Bad('Face not found.', 404);
@@ -530,6 +634,72 @@ r.delete('/admin/findme/faces/:id', grouper, async (req, res) => {
 });
 
 // ---------- Administrators ----------
+// ---------- photo search routes ----------
+const searcher = [signedIn, async (req, res, next) => (await canSearch(req.user) ? next() : res.status(403).json({ error: "Photo search isn't available to you." }))];
+function readReason(b) {
+  const reason = String((b || {}).reason || '');
+  if (!REASONS[reason]) throw new Bad('Pick a reason for this search.');
+  const note = String((b || {}).note || '').trim().slice(0, 200);
+  if (reason === 'other' && !note) throw new Bad('Say why in a few words.');
+  return { reason, note };
+}
+async function searchTarget(id) {
+  const e = await one('SELECT id, first_name, last_name, active FROM employees WHERE id=$1', [Number(id) || 0]);
+  if (!e) throw new Bad('Employee not found.', 404);
+  if (await one('SELECT 1 FROM findme_optouts WHERE employee_id=$1', [e.id])) throw new Bad(`${e.first_name} asked not to be recognized, so their photos can't be searched.`);
+  return e;
+}
+r.get('/findme/search', searcher, async (req, res) => {
+  const people = await many(`SELECT e.id, e.first_name || ' ' || e.last_name AS name, COALESCE(b.name, d.name, '') AS place, e.active
+    FROM employees e LEFT JOIN branches b ON b.id=e.branch_id LEFT JOIN departments d ON d.id=e.department_id
+    WHERE e.emp_no NOT LIKE 'D-%' AND NOT EXISTS (SELECT 1 FROM findme_optouts o WHERE o.employee_id=e.id)
+      AND (e.active OR EXISTS (SELECT 1 FROM findme_samples s WHERE s.employee_id=e.id) OR EXISTS (SELECT 1 FROM findme_groups g WHERE g.employee_id=e.id))
+    ORDER BY e.last_name, e.first_name`);
+  res.json({ people, reasons: REASONS });
+});
+r.post('/findme/search/:id', searcher, async (req, res) => {
+  const why = readReason(req.body);
+  const e = await searchTarget(req.params.id);
+  const photos = await photosOf(e.id);
+  await audit(req.user.id, 'findme.search', `employee:${e.id}`, { ...why, photos: photos.length });
+  res.json({ name: `${e.first_name} ${e.last_name}`, photos });
+});
+r.post('/findme/search/:id/zip', searcher, async (req, res) => {
+  const why = readReason(req.body);
+  const e = await searchTarget(req.params.id);
+  const photos = (await photosOf(e.id)).slice(0, 400);
+  const { zip } = require('../zip');
+  const entries = [];
+  for (const [i, p] of photos.entries()) {
+    const img = await photoBytes(p.key);
+    if (img) entries.push({ name: `${String(i + 1).padStart(3, '0')} ${p.date || ''} ${p.title || ''}.jpg`.replace(/\s+/g, ' '), data: img });
+  }
+  await audit(req.user.id, 'findme.search_download', `employee:${e.id}`, { ...why, photos: entries.length });
+  res.type('application/zip').attachment(`${e.first_name} ${e.last_name} photos.zip`.replace(/[^\w .-]/g, '')).send(zip(entries));
+});
+// Who can search: Administrators only.
+r.get('/admin/findme/search', admin, async (req, res) => {
+  const sc = await searchCfg();
+  const ids = [...new Set([...(sc.allow || []), ...(sc.deny || [])])];
+  const names = ids.length ? Object.fromEntries((await many(`SELECT id, first_name || ' ' || last_name AS name FROM employees WHERE id = ANY($1::int[])`, [ids])).map(x => [x.id, x.name])) : {};
+  const log = await many(`SELECT a.at AS created_at, a.action, a.target, a.detail, u.first_name || ' ' || u.last_name AS who, t.first_name || ' ' || t.last_name AS whom
+    FROM audit_log a LEFT JOIN employees u ON u.id=a.actor_id LEFT JOIN employees t ON 'employee:' || t.id = a.target
+    WHERE a.action IN ('findme.search','findme.search_download','findme.search_settings') ORDER BY a.id DESC LIMIT 100`);
+  res.json({ settings: sc, groups: SEARCH_GROUPS, reasons: REASONS, allow: (sc.allow || []).map(id => ({ id, name: names[id] || `#${id}` })), deny: (sc.deny || []).map(id => ({ id, name: names[id] || `#${id}` })), log });
+});
+r.put('/admin/findme/search', admin, async (req, res) => {
+  const b = req.body || {};
+  const ids = v => [...new Set((Array.isArray(v) ? v : []).map(Number).filter(n => Number.isInteger(n) && n > 0))].slice(0, 2000);
+  const next = { enabled: b.enabled === true, groups: (Array.isArray(b.groups) ? b.groups : []).filter(g => SEARCH_GROUPS[g]), allow: ids(b.allow), deny: ids(b.deny) };
+  next.allow = next.allow.filter(id => !next.deny.includes(id));
+  const known = new Set((await many('SELECT id FROM employees WHERE id = ANY($1::int[])', [[...next.allow, ...next.deny]])).map(x => x.id));
+  next.allow = next.allow.filter(id => known.has(id)); next.deny = next.deny.filter(id => known.has(id));
+  next.updated_at = new Date().toISOString(); next.updated_by = `${req.user.first_name} ${req.user.last_name}`;
+  await q(`INSERT INTO settings (key, value) VALUES ($1,$2) ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value`, [SEARCH_KEY, JSON.stringify(next)]);
+  await audit(req.user.id, 'findme.search_settings', 'findme', { enabled: next.enabled, groups: next.groups, allow: next.allow.length, deny: next.deny.length });
+  res.json({ ok: true, settings: next });
+});
+
 // ---------- headshots as starting faces (Eddie, Dec 15 2026) ----------
 // When an admin loads profile photos, their browser reads the face in each headshot and saves it here as that person's
 // 'profile' sample, so Find Me works for them without a selfie and Face Groups can suggest names. Relies on the consent

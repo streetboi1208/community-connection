@@ -80,9 +80,36 @@ function readCookie(req, name) {
 }
 
 // Loads req.user when a valid session cookie is present.
+// Calls a photo upload key may make (paths are relative to /api). Never publishing, never anything else.
+const UPLOAD_KEY_ROUTES = [
+  ['GET', /^\/admin\/import\/albums(\/\d+)?$/],
+  ['POST', /^\/admin\/import\/albums(\/\d+\/photos)?$/],
+  ['PATCH', /^\/admin\/import\/albums\/\d+$/],
+  ['POST', /^\/admin\/import\/photo-batch(\/\d+\/done)?$/],
+  ['DELETE', /^\/admin\/import\/photos\/\d+$/]
+];
+async function userFromUploadKey(req) {
+  const key = String(req.get('x-photo-upload-key') || '');
+  if (!/^[A-Za-z0-9_-]{30,100}$/.test(key)) return null;
+  if (!UPLOAD_KEY_ROUTES.some(([m, rx]) => m === req.method && rx.test(req.path))) return null;
+  // A key can fix an album's date but never publish it or confirm photo releases.
+  if (req.method === 'PATCH' && req.body && ('status' in req.body || 'releasesConfirmed' in req.body)) return null;
+  const u = await one(
+    `SELECT e.id, e.first_name, e.last_name, e.username, e.roles, e.market_id, m.name AS market, e.active, e.emp_no
+       FROM photo_upload_keys k JOIN employees e ON e.id = k.employee_id JOIN markets m ON m.id = e.market_id
+      WHERE k.key_hash = $1 AND k.expires_at > now() AND k.revoked_at IS NULL`, [sha(key)]);
+  if (!u || !u.active) return null;
+  return Object.assign(u, { token_hash: null, mfa_ok: true, heldRoles: u.roles, mfaPending: null, must_change: false, uploadKey: true });
+}
+
 async function loadUser(req, res, next) {
   try {
     const token = readCookie(req, COOKIE);
+    if (!token && req.get('x-photo-upload-key')) {
+      const ku = await userFromUploadKey(req);
+      if (ku) req.user = ku;
+      return next();
+    }
     if (token) {
       const u = await one(
         `SELECT e.id, e.first_name, e.last_name, e.username, e.roles, e.market_id, m.name AS market,
