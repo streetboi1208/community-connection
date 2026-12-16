@@ -2380,6 +2380,18 @@
   }
   const progressHtml = (d, n, o) => `<div class="prog"><span style="width:${n ? Math.round(d / n * 100) : 0}%"></span></div><small>${d} of ${n} photos · ${o.added} added · ${o.skipped} already there · ${o.failed.length} couldn't be read</small>`;
 
+  // After an upload, read the faces in the new photos right here so Find Me is up to date (Dec 16 2026: no separate Face
+  // Groups step). Needs the face finder and Face Groups access; if either is missing, Face Groups can still do it later.
+  async function findFacesAfterUpload(albums, el) {
+    if (!window.CC_FACES || !window.CC_FACES.scanAlbums || !can('findme.group') || !albums.length) return;
+    const box = document.createElement('div'); box.className = 'note'; el.appendChild(box);
+    const show = t => { box.innerHTML = `<b>Finding faces for Find Me.</b> Keep this page open. <small class="muted">${esc(t)}</small>`; };
+    show('Starting…');
+    try {
+      const r = await window.CC_FACES.scanAlbums([...new Set(albums)].map(a => 'u-' + a), show);
+      box.className = 'note ok'; box.innerHTML = `<b>Find Me is up to date.</b> ${r.faces} faces found in ${r.n} photos. Name new faces in <a href="#/admin/faces">Face Groups</a>.`;
+    } catch (err) { box.innerHTML = `Faces weren't read (${esc(err.message)}). Open <a href="#/admin/faces">Face Groups</a> to check these albums later.`; }
+  }
   async function impPhotos(el) {
     const [{ rows }, { sources }] = await Promise.all([get('/admin/import/albums'), get('/admin/import/gallery-sources')]);
     const mopts = sel => S.meta.markets.map(m => `<option value="${m.id}" ${m.name === sel ? 'selected' : ''}>${esc(m.name)}</option>`).join('');
@@ -2417,6 +2429,7 @@
         if (!$('#palb').value && !$('#pdate').value && o.dates[album]) await api('PATCH', `/admin/import/albums/${album}`, { event_date: o.dates[album] });
         $('#pone-out').innerHTML = `<div class="note ${o.failed.length ? '' : 'ok'}"><b>Done.</b> ${o.added} added, ${o.skipped} already there.${o.failed.length ? `<br>${o.failed.map(esc).join('<br>')}` : ''}</div><a class="btn sm ghost" href="#/admin/album/${album}">Open album to review and publish</a>`;
         drawAlbums();
+        if (o.added) await findFacesAfterUpload([album], $('#pone-out'));
       } catch (err) { toast(err.message); }
       $('#pone').disabled = false;
     });
@@ -2507,6 +2520,7 @@
         $('#pprog').innerHTML = `<div class="note ${o.failed.length ? '' : 'ok'}"><b>Done.</b> ${o.added} photos added to ${chosen.length} draft album(s), ${o.skipped} were already there.${o.failed.length ? `<br>${o.failed.length} couldn't be read:<br>${o.failed.slice(0, 40).map(esc).join('<br>')}` : ''}</div>
           <p class="muted">Event dates come from the photos' camera dates. Open each album below to check it, confirm photo releases, and publish.</p>`;
         drawAlbums();
+        if (o.added) await findFacesAfterUpload(chosen.map(x => x.album), $('#pprog'));
       } catch (err) { toast(err.message); go2.disabled = false; }
     });
   }

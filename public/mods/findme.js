@@ -287,7 +287,7 @@
       + `<div class="fm-wrap" style="max-width:1100px">
       <div class="fm-step"><h2>1. Find Faces in Albums</h2>
         <p class="muted" style="margin-top:0">Your browser finds the faces. Only the face readings go to the app (photos stay where they are), and nothing goes to any outside company. Look-alike faces are grouped together. Faces nobody names are deleted after ${gr.keepDays} days. Big albums take a few minutes: keep this page open.</p>
-        ${al.albums.length ? `<div class="fm-albums">${al.albums.map(a => `<label><input type="checkbox" value="${esc(a.id)}"><span style="flex:1"><b>${esc(photoDate(a.date) || 'No date')}</b> · ${esc(a.title)}${a.draft ? ' <span class="pill">Draft</span>' : ''}<br><small class="muted">${a.count} photos · ${esc(a.market)}${a.scanned ? ' · already checked' : ''}</small></span></label>`).join('')}</div>
+        ${al.albums.length ? `<div class="fm-albums">${al.albums.map(a => `<label><input type="checkbox" value="${esc(a.id)}" ${a.scanned ? '' : 'checked'}><span style="flex:1"><b>${esc(photoDate(a.date) || 'No date')}</b> · ${esc(a.title)}${a.draft ? ' <span class="pill">Draft</span>' : ''}<br><small class="muted">${a.count} photos · ${esc(a.market)}${a.scanned ? ' · already checked' : ''}</small></span></label>`).join('')}</div>
         ${al.albums.some(a => a.draft) ? '<p class="muted" style="margin:6px 0 0;font-size:.88rem">Draft albums can be checked and named now. Their photos show in people\'s Photos of You once the album is published.</p>' : ''}
         <div class="btnrow" style="margin-top:10px"><button class="btn red" id="fmRun" type="button">Find faces</button></div>`
         : `<div class="fm-note"><b>No albums yet.</b> Upload the event photos first (draft albums are fine), then come back here to find faces.${can('photos.manage') ? ' <a href="#/admin/photos">Go to Event Photos</a>' : ''}</div>`}
@@ -343,6 +343,36 @@
       if (e.target.id === 'fmRun') runGroups();
     });
   }
+  // Reads every face in the chosen albums (up to 50 per run) and sends them to the app, 10 photos at a time. Used by
+  // Face Groups and, since Dec 16 2026, automatically right after event photos are uploaded.
+  async function scanAlbums(ids, msg, me = { stop: false }, alive = () => true, bar = () => {}) {
+    const { get, api } = C();
+    await faceapi(msg);
+    let n = 0, faces = 0;
+    for (let s0 = 0; s0 < ids.length; s0 += 50) {
+      if (me.stop || !alive()) break;
+      const part = ids.slice(s0, s0 + 50);
+      const { run } = await api('POST', '/admin/findme/runs', { albums: part });
+      const photos = [];
+      for (const id of part) photos.push(...(await get(`/admin/findme/albums/${encodeURIComponent(id)}/photos`)).photos);
+      let k = 0, batch = { photos: [], faces: [] };
+      const flush = async () => { if (!batch.photos.length) return; const r = await api('POST', `/admin/findme/runs/${run}/faces`, batch); faces += r.faces; batch = { photos: [], faces: [] }; };
+      for (const p of photos) {
+        if (me.stop || !alive()) break;
+        try {
+          const fs = await facesIn(await canvasFrom(p.key));
+          batch.photos.push(p.key);
+          fs.forEach(f => batch.faces.push({ photo: p.key, box: f.box, descriptor: f.d }));
+        } catch (err) { console.error(err); }
+        n++; k++;
+        bar(Math.round(k / photos.length * 100));
+        msg(`Photo ${k} of ${photos.length}…`);
+        if (batch.photos.length >= 10) await flush();
+      }
+      await flush();
+    }
+    return { n, faces };
+  }
   async function runGroups() {
     const { get, api, toast } = C();
     const ids = [...document.querySelectorAll('.fm-albums input:checked')].map(x => x.value);
@@ -354,26 +384,7 @@
     const msg = t => { const el = document.getElementById('fmGMsg'); if (el) el.textContent = t; };
     document.getElementById('fmStop').addEventListener('click', () => { me.stop = true; msg('Stopping after this photo…'); });
     try {
-      await faceapi(msg);
-      const { run } = await api('POST', '/admin/findme/runs', { albums: ids });
-      const photos = [];
-      for (const id of ids) photos.push(...(await get(`/admin/findme/albums/${encodeURIComponent(id)}/photos`)).photos);
-      let n = 0, faces = 0, batch = { photos: [], faces: [] };
-      const flush = async () => { if (!batch.photos.length) return; const r = await api('POST', `/admin/findme/runs/${run}/faces`, batch); faces += r.faces; batch = { photos: [], faces: [] }; };
-      for (const p of photos) {
-        if (me.stop || !document.getElementById('fmRunBox')) break;
-        try {
-          const cv = await canvasFrom(p.key);
-          const fs = await facesIn(cv);
-          batch.photos.push(p.key);
-          fs.forEach(f => batch.faces.push({ photo: p.key, box: f.box, descriptor: f.d }));
-        } catch (err) { console.error(err); }
-        n++;
-        const b = document.getElementById('fmGBar'); if (b) b.style.width = Math.round(n / photos.length * 100) + '%';
-        msg(`Photo ${n} of ${photos.length}…`);
-        if (batch.photos.length >= 10) await flush();
-      }
-      await flush();
+      const { n, faces } = await scanAlbums(ids, msg, me, () => !!document.getElementById('fmRunBox'), pct => { const b = document.getElementById('fmGBar'); if (b) b.style.width = pct + '%'; });
       grun = null;
       toast(`Done: ${n} photos, ${faces} faces.`);
       if (location.hash === '#/admin/faces') vFaces();
@@ -546,7 +557,9 @@
       const fs = await facesIn(await canvasFrom(fileOrUrl));
       if (!fs.length) return null;
       return fs.sort((a, b) => b.px.width * b.px.height - a.px.width * a.px.height)[0].d;
-    }
+    },
+    // Event photos > after an upload: find the faces in the new albums so Find Me is up to date without a separate step.
+    scanAlbums: (ids, status) => scanAlbums(ids, status || (() => {}))
   };
   window.CC_MODS.push({
     name: 'findme',
