@@ -75,9 +75,9 @@
   async function vList() {
     const { get, api, esc, band, main, I, toast, showErr } = C();
     let d;
-    try { d = await get('/admin/policies'); } catch (e) { main.innerHTML = band('<h1>Policies for Ledger</h1>') + `<div class="empty">${esc(e.message)}</div>`; return; }
+    try { d = await get('/admin/policies'); } catch (e) { main.innerHTML = band('<h1>Policies</h1>') + `<div class="empty">${esc(e.message)}</div>`; return; }
     main.innerHTML = `<a class="back" href="#/admin/601">${I.left}The 601</a>`
-      + band(`<h1>Policies for Ledger</h1><p>Hidden sources for Ledger. Employees can ask Ledger about these policies, but only Administrators can see or open the files.</p>
+      + band(`<h1>Policies</h1><p>All CNB policies, HR and bank, in one place. They are hidden sources for Ledger: employees can ask Ledger about them, but only Administrators can see or open the files.</p>
         <div class="xstrip"><div><b>${d.policies.filter(p => p.active && p.version_id).length}</b><small>policies Ledger uses</small></div><div><b>${nf(d.policies.reduce((a, p) => a + (p.active ? p.section_count || 0 : 0), 0))}</b><small>sections Ledger can cite</small></div><div><b>${nf(d.answers30)}</b><small>answers from policies, last 30 days</small></div></div>`)
       + `<div class="note" style="max-width:980px"><b>How this works.</b> Ledger answers from the current version of each policy below, for the people each policy is open to, and cites the policy and section in the answer's Source link. For each question it reads only the sections that best match. It sticks to what the policy says, gives no legal advice, and sends people to Human Resources (HR topics) or their supervisor and Compliance (everything else). There is no employee page for these files and no download link outside this page.</div>
         <div class="panel" style="max-width:980px">
@@ -164,10 +164,10 @@
   async function vOne(id) {
     const { get, api, esc, band, main, I, toast, ask, download, showErr, go } = C();
     let p;
-    try { p = await get('/admin/policies/' + id); } catch (e) { main.innerHTML = `<a class="back" href="#/admin/policies">${I.left}Policies for Ledger</a><div class="empty">${esc(e.message)}</div>`; return; }
+    try { p = await get('/admin/policies/' + id); } catch (e) { main.innerHTML = `<a class="back" href="#/admin/policies">${I.left}Policies</a><div class="empty">${esc(e.message)}</div>`; return; }
     const cur = p.versions.find(v => v.is_current);
     const fileName = (v) => `${p.title} (effective ${v.effective_date})${v.file_type === 'pdf' ? '.pdf' : '.docx'}`;
-    main.innerHTML = `<a class="back" href="#/admin/policies">${I.left}Policies for Ledger</a>`
+    main.innerHTML = `<a class="back" href="#/admin/policies">${I.left}Policies</a>`
       + band(`<h1>${esc(p.title)}</h1><p>${cur ? `Effective ${dd(cur.effective_date)} · ${nf(cur.section_count)} sections Ledger can cite` : 'No file yet'}${p.active ? '' : ' · Off for Ledger'}</p>`)
       + `<div class="panel" style="max-width:980px"><div class="btnrow">
           ${cur ? `<button class="btn ghost" id="polDl">${I.download || ''}Download current file</button>` : ''}
@@ -238,6 +238,6 @@
   window.CC_MODS.push({
     name: 'policies',
     routes: [[/^#\/admin\/policies$/, vList], [/^#\/admin\/policies\/(\d+)$/, vOne]],
-    tools: () => [['policies.manage', '#/admin/policies', 'lock', 'Policies for Ledger', 3, 'Hidden CNB policies; Administrators only']]
+    tools: () => [['policies.manage', '#/admin/policies', 'lock', 'Policies', 3, 'All CNB policies, HR and bank, in one place. Hidden; Ledger answers from them']]
   });
 })();

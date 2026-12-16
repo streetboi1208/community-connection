@@ -1,4 +1,4 @@
-# Policies for Ledger (hidden sources)
+# Policies (hidden sources for Ledger)
 
 Added December 16, 2026 at Eddie's request: CNB's policies (first six HR policies, then the bank's full 2026 set of
 about 66 policies from Eddie's Research folder) sit behind The 601 so Ledger can answer employees' questions from them.
@@ -8,7 +8,7 @@ They are not pages on the site.
 
 | | Administrators | Everyone else |
 |---|---|---|
-| Policies for Ledger page (`#/admin/policies`, button on The 601, Admin Desk row) | Yes | No |
+| Policies page (`#/admin/policies`, button on The 601, Admin Desk row) | Yes | No |
 | Open or download a policy file | Yes (every download is in the audit log) | No |
 | Ask Ledger a policy question | Yes | Yes, for policies open to them |
 
@@ -38,7 +38,7 @@ There is no link to the file.
 
 ## Adding or replacing a policy
 
-1. Admin Desk > HR Policies for Ledger (or The 601 > HR Policies).
+1. Admin Desk > Policies (or The 601 > Policies (hidden)).
 2. **Choose files**: PDF or Word (.docx). A whole folder at once is fine; copies like "Policy (1).pdf" next to
    "Policy.pdf" are skipped. A file whose name matches a policy already here is added as its new version.
    Press **Save all** (or Save on each). Nothing is saved until you do.
