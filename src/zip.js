@@ -4,12 +4,13 @@
 const CRC = (() => { const t = new Int32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c; } return t; })();
 function crc32(buf) { let c = -1; for (let i = 0; i < buf.length; i++) c = CRC[(c ^ buf[i]) & 0xff] ^ (c >>> 8); return (c ^ -1) >>> 0; }
 
-function zip(entries, when = new Date()) {
+// opts.paths: keep folder names ("xl/styles.xml"), for building Office files.
+function zip(entries, when = new Date(), opts = {}) {
   const dosTime = (when.getHours() << 11) | (when.getMinutes() << 5) | (when.getSeconds() >> 1);
   const dosDate = ((when.getFullYear() - 1980) << 9) | ((when.getMonth() + 1) << 5) | when.getDate();
   const seen = new Set(); const locals = []; const central = []; let offset = 0;
   for (const e of entries) {
-    let base = String(e.name).replace(/[^\w .()-]/g, '').replace(/^[ .]+/, '').slice(0, 120) || 'file';
+    let base = String(e.name).replace(opts.paths ? /[^\w .()\[\]/-]/g : /[^\w .()-]/g, '').replace(/^[ .]+/, '').slice(0, 120) || 'file';
     let name = base, i = 2;
     while (seen.has(name.toLowerCase())) { name = base.replace(/(\.[^.]+)?$/, m => ` (${i++})${m}`); }
     seen.add(name.toLowerCase());

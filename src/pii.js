@@ -132,6 +132,17 @@ async function protectStoredData(pool) {
     await pool.query('UPDATE hub_members SET invited_email=$2 WHERE employee_id=$1', [h.employee_id, encrypt(plain)]);
     changed++;
   }
+  // Addresses employees typed for Money Power Sessions "Send to me" (src/modules/wellness.js).
+  if ((await pool.query(`SELECT to_regclass('wellness_events') AS t`)).rows[0].t) {
+    const ws = (await pool.query(`SELECT id, to_email FROM wellness_events WHERE to_email IS NOT NULL`)).rows;
+    for (const w of ws) {
+      if (isCurrent(w.to_email) && !rehash) continue;
+      const plain = safeDecrypt(w.to_email);
+      if (plain === null) { unreadable++; continue; }
+      await pool.query('UPDATE wellness_events SET to_email=$2, to_hash=$3 WHERE id=$1', [w.id, encrypt(plain), emailHash(plain)]);
+      changed++;
+    }
+  }
   await pool.query(`INSERT INTO settings (key, value) VALUES ('pii_lookup_key', $1) ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value`, [JSON.stringify(kid)]);
   if (!enabled()) {
     const level = process.env.NODE_ENV === 'production' ? 'error' : 'log';
