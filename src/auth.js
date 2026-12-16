@@ -246,7 +246,9 @@ const can = (user, perm) => {
     'texts.send': [],           // mass texts: Administrators only for now
     'settings.edit': [],
     'contacts.export': [],      // decrypted contact list (mail merge): Administrators only, logged and alerted
-    'security.view': []         // security alerts and two-step resets: Administrators only
+    'security.view': [],        // security alerts and two-step resets: Administrators only
+    'access.view': ['comp'],    // annual user access review: Compliance reads and exports, Administrators run it (Eddie, Dec 16 2026)
+    'access.manage': []
   }[perm] || [];
   return r.some(x => P.includes(x));
 };
