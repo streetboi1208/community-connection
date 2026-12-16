@@ -937,7 +937,7 @@
       + band(`<h1>The 601</h1><p>Everything CNB, from our first address. This is the source for training, games, trivia and new-employee material. If a fact isn't here, ask before using it. No customer information and no interest rates.</p>
         <div class="xstrip"><div><b>${k.active}</b><small>items in use</small></div><div><b>${k.due}</b><small>recheck due in 30 days</small></div><div><b>${k.unsettled}</b><small>not settled</small></div><div><b>${k.sources}</b><small>sources</small></div></div>`)
       + `<div class="note">Admin only. Some product wording comes from CNB's internal Products guide, so nothing here goes on a public page. Items marked "changes often" (people, hours, fees, balances) need a recheck every ${r.recheck.often} days; everything else yearly. A game written from an item stops automatically when that item is retired, not settled, or past its recheck.</div>
-        <div class="btnrow cl-actions">${r.canManage ? '<a class="btn red" href="#/admin/601/new">+ Add an item</a>' : ''}<button class="btn ghost" id="t6Games">${I.book}Games written from The 601</button>${can('policies.manage') ? `<a class="btn ghost" href="#/admin/policies">${I.lock}HR Policies (hidden, Ledger only)</a>` : ''}</div>
+        <div class="btnrow cl-actions">${r.canManage ? '<a class="btn red" href="#/admin/601/new">+ Add an item</a>' : ''}<button class="btn ghost" id="t6Games">${I.book}Games written from The 601</button>${can('policies.manage') ? `<a class="btn ghost" href="#/admin/policies">${I.lock}Policies (hidden)</a>` : ''}</div>
         <div class="toolbar cl-filters"><button class="chip ${k.due ? 'warnchip' : ''}" id="t6Due" aria-pressed="${S_601.due}">Recheck due <span class="muted">${k.due}</span></button><button class="chip" id="t6Often" aria-pressed="${S_601.often}">Changes often <span class="muted">${k.often}</span></button>${k.tips_pending || S_601.tips ? `<button class="chip ${k.tips_pending ? 'warnchip' : ''}" id="t6Tips" aria-pressed="${!!S_601.tips}">Ledger tips to review <span class="muted">${k.tips_pending}</span></button>` : ''}
           <label class="sr" for="t6Sec">Section</label><select class="input" id="t6Sec"><option value="">All sections</option>${secOpts}</select>
           <label class="sr" for="t6St">Status</label><select class="input" id="t6St"><option value="">Any status</option>${[['active', 'In use'], ['unsettled', 'Not settled yet'], ['retired', 'Retired']].map(([v, l]) => `<option value="${v}" ${S_601.status === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
@@ -2953,8 +2953,8 @@
     // (one line: chat bubbles keep line breaks, so no newlines inside this markup)
     // HR policy sources name the policy, section, page and effective date. There is no link: only Administrators open the files.
     const srcChip = x => (x.policy ? `<details class="srcd"><summary>Source</summary><span class="srcpop" role="note">`
-      + `<b>HR policy: ${esc(x.section)} › ${esc(x.title)}</b>${x.page ? `<span>Page ${esc(String(x.page))}</span>` : ''}`
-      + `<span>Effective ${sd(x.effective)}</span><span>Questions about your own situation: Human Resources</span></span></details>` : `<details class="srcd"><summary>Source</summary><span class="srcpop" role="note">`
+      + `<b>CNB policy: ${esc(x.section)} › ${esc(x.title)}</b>${x.page ? `<span>Page ${esc(String(x.page))}</span>` : ''}`
+      + `<span>Effective ${sd(x.effective)}</span></span></details>` : `<details class="srcd"><summary>Source</summary><span class="srcpop" role="note">`
       + `<b>${esc(x.id.startsWith('G') ? 'App guide' : 'The 601')}: ${esc(x.section)} › ${esc(x.title)}</b>`
       + `<span>Last updated ${sd(x.updated)}</span>`
       + (x.id.startsWith('G') ? '' : `<span>Last reviewed ${sd(x.reviewed)}${x.reviewedBy ? ' by ' + esc(x.reviewedBy) : ''}</span>`) + '</span></details>');

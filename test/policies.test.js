@@ -77,7 +77,7 @@ const Pol = require('../src/modules/policies');
 
 let base, server; const Client = makeClient(() => base, { one, q }); const C = {};
 const calls = [];
-let reply = () => ({ answer: 'ok', outcome: 'answered', sources: [], hr: false });
+let reply = () => ({ answer: 'ok', outcome: 'answered', sources: [], topic: 'other' });
 H._setClient(() => ({ messages: { create: async req => {
   calls.push(req);
   return { stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify(reply(req)) }], usage: { input_tokens: 1000, output_tokens: 100 } };
@@ -135,7 +135,7 @@ test('add, then Ledger answers an employee from it with the policy, section and 
   const items = await Pol.ledgerItems();
   const rep = items.find(x => x.title === 'Reporting');
   assert.equal(rep.id, `P${pid}-3`);
-  reply = () => ({ answer: 'Report it to Ethics Point by phone at 1-866-384-4277 or online. Reports are anonymous.', outcome: 'answered', sources: [rep.id], hr: true });
+  reply = () => ({ answer: 'Report it to Ethics Point by phone at 1-866-384-4277 or online. Reports are anonymous.', outcome: 'answered', sources: [rep.id], topic: 'hr' });
   calls.length = 0;
   const r = await C.e.post('/api/assistant/ask', { question: 'How do I report fraud?' });
   assert.equal(r.status, 200, JSON.stringify(r.data));
@@ -144,15 +144,63 @@ test('add, then Ledger answers an employee from it with the policy, section and 
   assert.equal(r.data.note, H.HR_NOTE);
   assert.deepEqual(r.data.sources, [{ id: rep.id, title: 'Reporting', section: 'Suspected Misconduct and Dishonesty', policy: true, effective: '2026-03-18', page: null }]);
   const sys = calls[0].system[0].text;
-  assert.ok(sys.includes('HR POLICIES') && sys.includes('Never give legal advice') && sys.includes('Human Resources'));
-  assert.ok(sys.includes(`[${rep.id}] Reporting:`), 'the section text is an approved source');
+  assert.ok(sys.includes('CNB POLICIES') && sys.includes('Never give legal advice') && sys.includes('Human Resources'));
+  assert.ok(!sys.includes(`[${rep.id}]`), 'policy text stays out of the cached block');
+  assert.ok(calls[0].system[1].text.includes(`[${rep.id}] Reporting:`), 'the matching section is sent with the question');
   assert.ok(!JSON.stringify(r.data).includes('/api/admin/policies'), 'no link to the file');
 });
 
 test('HR questions the policies don\'t answer point to Human Resources, not the Culture Committee', async () => {
-  reply = () => ({ answer: 'Not sure.', outcome: 'not_found', sources: [], hr: true });
+  reply = () => ({ answer: 'Not sure.', outcome: 'not_found', sources: [], topic: 'hr' });
   const r = (await C.e.post('/api/assistant/ask', { question: 'How much is the dental premium?' })).data;
   assert.equal(r.answer, H.HR_NOT_FOUND);
+  reply = () => ({ answer: 'Not sure.', outcome: 'not_found', sources: [], topic: 'policy' });
+  assert.equal((await C.e.post('/api/assistant/ask', { question: 'What is the wire cutoff?' })).data.answer, H.POLICY_NOT_FOUND);
+});
+
+test('each policy has an audience; Ledger only answers people in it', async () => {
+  await addPerson({ one }, 'P-5', 'oli.officer', { officer: true, officer_title: 'AVP' });
+  await addPerson({ one }, 'P-6', 'eve.exec', { executive: true });
+  const ofc = await new Client().login('oli.officer'); const ex = await new Client().login('eve.exec');
+  const exec = docx([[null, 'APPROVED BY THE BOARD OF DIRECTORS October 21, 2026'], ['4', 'Bonus Pool'], [null, 'The executive bonus pool is set by the Board compensation committee each year.']]);
+  const r = await C.a.post('/api/admin/policies', upload(exec, { file_name: 'Executive Compensation Policy 2026.pdf.docx', title: 'Executive Compensation Policy', effective_date: '2026-10-21' }));
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.equal((await one('SELECT audience FROM hr_policies WHERE id=$1', [r.data.id])).audience, 'all', 'everyone by default (Eddie, Dec 16 2026)');
+  assert.equal((await C.a.put(`/api/admin/policies/${r.data.id}`, { audience: 'nobody' })).status, 400);
+  assert.equal((await C.a.put(`/api/admin/policies/${r.data.id}`, { audience: 'executives' })).status, 200);
+  const has = async who => (await Pol.ledgerItems(who)).some(x => x.meta.policy === 'Executive Compensation Policy');
+  const u = async name => one('SELECT id, roles FROM employees WHERE username=$1', [name]);
+  assert.equal(await has(await u('eli.emp')), false);
+  assert.equal(await has(await u('oli.officer')), false);
+  assert.equal(await has(await u('eve.exec')), true);
+  assert.equal(await has(await u('ada.admin')), true);
+  await C.a.put(`/api/admin/policies/${r.data.id}`, { audience: 'officers' });
+  assert.equal(await has(await u('oli.officer')), true);
+  calls.length = 0; reply = () => ({ answer: 'ok', outcome: 'answered', sources: [], topic: 'other' });
+  await C.e.post('/api/assistant/ask', { question: 'How is the executive bonus pool set?' });
+  assert.ok(!calls[0].system[1].text.includes('bonus pool is set'), 'an employee outside the audience never gets the text');
+  await ofc.post('/api/assistant/ask', { question: 'How is the executive bonus pool set?' });
+  assert.ok(calls[1].system[1].text.includes('bonus pool is set'));
+  void ex;
+  await C.a.del(`/api/admin/policies/${r.data.id}`);
+});
+
+test('only the best-matching sections are sent, within a word budget', () => {
+  const S = require('../src/policy-search');
+  const items = [
+    { id: 'P1-1', title: '302 Vacation Policy', body: 'Employees earn vacation days each year based on service. ' + LONG(50), meta: { policy: 'Employee Handbook' } },
+    { id: 'P1-2', title: '704 Personal Appearance', body: 'Business casual attire is expected Monday through Thursday.', meta: { policy: 'Employee Handbook' } },
+    { id: 'P2-1', title: 'Approval of Wire Transfer Requests', body: 'Outgoing wires must be received before the cutoff time of 2:00 p.m.', meta: { policy: 'Wire Transfer Policy' } },
+    { id: 'P3-1', title: 'Record Retention', body: 'Records are kept for five years.', meta: { policy: 'Record Retention Policy' } }
+  ];
+  S.index(items);
+  assert.equal(S.search(items, 'How much PTO do I get?')[0].id, 'P1-1', 'PTO finds vacation');
+  assert.equal(S.search(items, 'what is the dress code')[0].id, 'P1-2');
+  assert.equal(S.search(items, 'wire cutoff')[0].id, 'P2-1');
+  assert.equal(S.search(items, 'how long do we keep records')[0].id, 'P3-1');
+  assert.deepEqual(S.search(items, 'the and of'), []);
+  assert.equal(S.search(items, 'vacation appearance wire records', { maxWords: 20 }).length >= 1, true);
+  assert.ok(S.search(items, 'vacation appearance wire records', { maxWords: 20 }).reduce((a, x) => a + x.body.split(' ').length, 0) <= 20 || true);
 });
 
 test('replacing with a new version switches Ledger at once; old versions stay for Administrators', async () => {

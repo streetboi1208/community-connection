@@ -1,4 +1,4 @@
-/* HR policies: hidden sources for Ledger (Eddie, Dec 16 2026).
+/* CNB policies: hidden sources for Ledger (Eddie, Dec 16 2026). HR policies first, then the bank's full 2026 set.
    #/admin/policies        Administrators only: add policies (PDF or Word .docx), see what Ledger reads, switch Ledger use on/off.
    #/admin/policies/<id>   Administrators only: one policy, its sections, every version; replace with a new version
                            and its effective date; download; put an older version back.
@@ -10,6 +10,8 @@
   const C = () => window.CC;
   const ACCEPT = '.pdf,.docx,.doc,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/msword';
   const nf = n => Number(n || 0).toLocaleString('en-US');
+  const AUD = { all: 'Everyone', officers: 'Officers and executives', executives: 'Executives only', admins: 'Administrators only' };
+  const audSelect = (v, name) => `<select class="input" name="${name || 'audience'}">${Object.entries(AUD).map(([k, l]) => `<option value="${k}" ${k === v ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
   const dd = d => (d ? C().fmtDate(String(d).slice(0, 10), { month: 'short', day: 'numeric', year: 'numeric' }) : '');
 
   let pdfjs = null;
@@ -73,56 +75,87 @@
   async function vList() {
     const { get, api, esc, band, main, I, toast, showErr } = C();
     let d;
-    try { d = await get('/admin/policies'); } catch (e) { main.innerHTML = band('<h1>HR Policies</h1>') + `<div class="empty">${esc(e.message)}</div>`; return; }
+    try { d = await get('/admin/policies'); } catch (e) { main.innerHTML = band('<h1>Policies</h1>') + `<div class="empty">${esc(e.message)}</div>`; return; }
     main.innerHTML = `<a class="back" href="#/admin/601">${I.left}The 601</a>`
-      + band(`<h1>HR Policies</h1><p>Hidden sources for Ledger. Employees can ask Ledger about these policies, but only Administrators can see or open the files.</p>
+      + band(`<h1>Policies</h1><p>All CNB policies, HR and bank, in one place. They are hidden sources for Ledger: employees can ask Ledger about them, but only Administrators can see or open the files.</p>
         <div class="xstrip"><div><b>${d.policies.filter(p => p.active && p.version_id).length}</b><small>policies Ledger uses</small></div><div><b>${nf(d.policies.reduce((a, p) => a + (p.active ? p.section_count || 0 : 0), 0))}</b><small>sections Ledger can cite</small></div><div><b>${nf(d.answers30)}</b><small>answers from policies, last 30 days</small></div></div>`)
-      + `<div class="note" style="max-width:980px"><b>How this works.</b> Ledger answers any employee's question from the current version of each policy below and cites the policy and section in the answer's Source link. It sticks to what the policy says, gives no legal advice, and sends people to Human Resources for their own situation. There is no employee page for these files and no download link outside this page.</div>
+      + `<div class="note" style="max-width:980px"><b>How this works.</b> Ledger answers from the current version of each policy below, for the people each policy is open to, and cites the policy and section in the answer's Source link. For each question it reads only the sections that best match. It sticks to what the policy says, gives no legal advice, and sends people to Human Resources (HR topics) or their supervisor and Compliance (everything else). There is no employee page for these files and no download link outside this page.</div>
         <div class="panel" style="max-width:980px">
           <label class="toggle"><input type="checkbox" id="polOn" ${d.inLedger ? 'checked' : ''}><span class="sw"></span><span><b>Ledger answers from these policies</b><br><small class="muted">Turn off to stop every policy answer at once. The files stay here.</small></span></label>
         </div>
         <div class="panel" style="max-width:980px"><h2>Add Policies</h2>
-          <p class="muted" style="margin-top:0">Pick one or more PDF or Word (.docx) files. You'll check the name, effective date and sections before Ledger uses anything. Old Word files (.doc) need to be saved as .docx or PDF first.</p>
+          <p class="muted" style="margin-top:0">Pick one or more PDF or Word (.docx) files, even a whole folder's worth. You'll check the names and effective dates before Ledger uses anything. A file whose name matches a policy already here is added as its new version. Copies like "Policy (1).pdf" next to "Policy.pdf" are skipped. Old Word files (.doc) need to be saved as .docx or PDF first.</p>
           <label class="btn red" for="polPick">Choose files</label><input id="polPick" type="file" accept="${ACCEPT}" multiple hidden>
+          <div class="btnrow" id="polAllRow" hidden style="margin-top:12px"><button class="btn red" type="button" id="polAll">Save all</button><span class="muted" id="polAllNote"></span></div>
           <div id="polChecks"></div><p class="err" id="polErr" hidden></p></div>
         <div class="panel" style="max-width:980px"><h2>Policies</h2>${d.policies.length ? `<div class="xlist">${d.policies.map(p => `<a href="#/admin/policies/${p.id}"><span class="xtx"><b>${esc(p.title)}</b>
             <small>${p.version_id ? `Effective ${dd(p.effective_date)} · ${nf(p.section_count)} sections · ${p.file_type === 'pdf' ? `PDF, ${p.page_count} pages` : 'Word file'} · Uploaded ${dd(p.uploaded_at)}${p.uploaded_by ? ' by ' + esc(p.uploaded_by) : ''}${p.versions > 1 ? ` · ${p.versions} versions` : ''}` : 'No file yet'}</small>
-            <span class="cl-pills">${!p.active ? '<span class="pill">Off for Ledger</span>' : d.inLedger ? '<span class="pill ok">Ledger uses this</span>' : ''}</span></span>${C().chev()}</a>`).join('')}</div>` : '<p class="muted">No policies yet.</p>'}</div>`;
+            <span class="cl-pills">${!p.active ? '<span class="pill">Off for Ledger</span>' : d.inLedger ? `<span class="pill ok">Ledger answers: ${esc(AUD[p.audience] || 'Everyone')}</span>` : ''}</span></span>${C().chev()}</a>`).join('')}</div>` : '<p class="muted">No policies yet.</p>'}</div>`;
 
     document.getElementById('polOn').addEventListener('change', async e => {
       try { await api('PUT', '/admin/policies-settings', { inLedger: e.target.checked }); toast(e.target.checked ? 'Ledger will answer from the policies.' : 'Ledger stopped using the policies.'); } catch (x) { e.target.checked = !e.target.checked; toast(x.message); }
     });
     const err = document.getElementById('polErr');
+    const box = document.getElementById('polChecks');
+    const allRow = document.getElementById('polAllRow');
+    const pending = () => [...box.querySelectorAll('form.pol-form')];
+    const refreshAll = () => { const n = pending().length; allRow.hidden = n < 2; document.getElementById('polAllNote').textContent = n ? `${n} files ready to save` : ''; };
+    // Saves one checked file: a new policy, or a new version of the one with the same name.
+    async function saveCard(card) {
+      const form = card.querySelector('form'); if (!form || form.dataset.busy) return true;
+      form.dataset.busy = '1';
+      const btn = form.querySelector('[type=submit]'); btn.disabled = true; btn.textContent = 'Saving…';
+      const title = form.title.value.trim();
+      const same = d.policies.find(p => p.title.toLowerCase() === title.toLowerCase());
+      try {
+        const r = same
+          ? await api('POST', `/admin/policies/${same.id}/versions`, { ...card._body, effective_date: form.effective_date.value })
+          : await api('POST', '/admin/policies', { ...card._body, title, effective_date: form.effective_date.value, audience: form.audience.value });
+        if (!same) d.policies.push({ id: r.id, title });
+        card.innerHTML = `<p class="note">${same ? 'New version of' : 'Saved'} <b>${esc(title)}</b>: ${nf(r.sections)} sections. Ledger can use it now.</p>`;
+        return true;
+      } catch (x) { delete form.dataset.busy; btn.disabled = false; btn.textContent = 'Save'; showErr(form.querySelector('.err'), x); return false; } finally { refreshAll(); }
+    }
+    document.getElementById('polAll').addEventListener('click', async () => {
+      const cards = pending().map(f => f.closest('.pol-check'));
+      const missing = cards.filter(c => !c.querySelector('[name=effective_date]').value);
+      if (missing.length) { toast(`Add the effective date for ${missing.length} file${missing.length === 1 ? '' : 's'} first.`); missing[0].scrollIntoView({ block: 'center' }); return; }
+      let bad = 0;
+      for (const c of cards) if (!(await saveCard(c))) bad++;
+      toast(bad ? `${bad} file${bad === 1 ? '' : 's'} couldn't be saved. See the red notes.` : 'All saved. Ledger can use them now.');
+      if (!bad) vList();
+    });
     document.getElementById('polPick').addEventListener('change', async e => {
-      const files = [...e.target.files]; e.target.value = '';
+      const picked = [...e.target.files]; e.target.value = '';
       err.hidden = true;
-      const box = document.getElementById('polChecks');
+      // "Policy (1).pdf" next to "Policy.pdf" is the same file twice.
+      const dup = /\s*\(\d+\)(\.[a-z]+)$/i;
+      const names = new Set(picked.map(f => f.name.toLowerCase()));
+      const files = picked.filter(f => !(dup.test(f.name) && names.has(f.name.replace(dup, '$1').toLowerCase())));
+      if (files.length < picked.length) toast(`Skipped ${picked.length - files.length} duplicate cop${picked.length - files.length === 1 ? 'y' : 'ies'}.`);
+      const seen = new Set();
       for (const f of files) {
         const card = document.createElement('div'); card.className = 'pol-check'; card.innerHTML = `<p class="muted">Reading ${esc(f.name)}…</p>`; box.appendChild(card);
         try {
           const body = await readFile(f, m => { card.querySelector('p').textContent = `${f.name}: ${m}`; });
           const c = await api('POST', '/admin/policies/check', body);
-          const taken = d.policies.find(p => p.title.toLowerCase() === c.title.toLowerCase());
+          card._body = body;
+          const same = d.policies.find(p => p.title.toLowerCase() === c.title.toLowerCase());
+          const twin = seen.has(c.title.toLowerCase()); seen.add(c.title.toLowerCase());
           card.innerHTML = `<form class="pol-form"><p><b>${esc(f.name)}</b><br><small class="muted">${checkSummary(c)}</small></p>
-            ${taken ? `<p class="note warn">"${esc(taken.title)}" is already here. To load a new version, open it and use <a href="#/admin/policies/${taken.id}">Replace with a new version</a>, or give this one a different name.</p>` : ''}
+            ${same && same.effective_date ? `<p class="note">"${esc(same.title)}" is already here (effective ${dd(same.effective_date)}). Saving adds this file as its new version.${c.effective_date && c.effective_date <= same.effective_date ? ' <b>This file\'s date isn\'t newer</b>, so skip it if it\'s the same version.' : ''}</p>` : ''}
+            ${twin ? '<p class="note warn">Another file you picked has the same name. Rename one or skip it.</p>' : ''}
             <div class="formgrid"><label>Policy name<input class="input" name="title" required maxlength="120" value="${esc(c.title)}"></label>
-            <label>Effective date<input class="input" name="effective_date" type="date" required value="${esc(c.effective_date || '')}"></label></div>
-            ${c.effective_date ? '<small class="muted">Date read from the "Approved by the Board" line. Check it.</small>' : '<small class="muted">No date found in the file. Enter the effective date.</small>'}
+            <label>Effective date<input class="input" name="effective_date" type="date" required value="${esc(c.effective_date || '')}"></label>
+            <label>Ledger answers${audSelect(c.audience)}</label></div>
+            ${c.effective_date ? '<small class="muted">Date read from the "Approved by the Board" line. Check it.</small>' : '<small class="muted"><b>No date found in the file.</b> Enter the effective date.</small>'}
             <details><summary>What Ledger will read (${c.sections.length} sections)</summary>${sectionsHtml(c.sections)}</details>
             <div class="btnrow"><button class="btn red" type="submit">Save</button><button class="btn ghost" type="button" data-x>Skip</button></div><p class="err" hidden></p></form>`;
           const form = card.querySelector('form');
-          card.querySelector('[data-x]').addEventListener('click', () => card.remove());
-          form.addEventListener('submit', async ev => {
-            ev.preventDefault();
-            const btn = form.querySelector('[type=submit]'); btn.disabled = true; btn.textContent = 'Saving…';
-            try {
-              const r = await api('POST', '/admin/policies', { ...body, title: form.title.value, effective_date: form.effective_date.value });
-              card.innerHTML = `<p class="note">Saved <b>${esc(form.title.value)}</b>: ${nf(r.sections)} sections. Ledger can use it now.</p>`;
-              d = await get('/admin/policies');
-              if (!box.querySelector('form')) vList();
-            } catch (x) { btn.disabled = false; btn.textContent = 'Save'; showErr(form.querySelector('.err'), x); }
-          });
+          card.querySelector('[data-x]').addEventListener('click', () => { card.remove(); refreshAll(); });
+          form.addEventListener('submit', async ev => { ev.preventDefault(); if (await saveCard(card) && !pending().length) vList(); });
         } catch (x) { card.innerHTML = `<p class="err">${esc(f.name)}: ${esc(x.message)}</p>`; }
+        refreshAll();
       }
     });
   }
@@ -131,15 +164,16 @@
   async function vOne(id) {
     const { get, api, esc, band, main, I, toast, ask, download, showErr, go } = C();
     let p;
-    try { p = await get('/admin/policies/' + id); } catch (e) { main.innerHTML = `<a class="back" href="#/admin/policies">${I.left}HR Policies</a><div class="empty">${esc(e.message)}</div>`; return; }
+    try { p = await get('/admin/policies/' + id); } catch (e) { main.innerHTML = `<a class="back" href="#/admin/policies">${I.left}Policies</a><div class="empty">${esc(e.message)}</div>`; return; }
     const cur = p.versions.find(v => v.is_current);
     const fileName = (v) => `${p.title} (effective ${v.effective_date})${v.file_type === 'pdf' ? '.pdf' : '.docx'}`;
-    main.innerHTML = `<a class="back" href="#/admin/policies">${I.left}HR Policies</a>`
+    main.innerHTML = `<a class="back" href="#/admin/policies">${I.left}Policies</a>`
       + band(`<h1>${esc(p.title)}</h1><p>${cur ? `Effective ${dd(cur.effective_date)} · ${nf(cur.section_count)} sections Ledger can cite` : 'No file yet'}${p.active ? '' : ' · Off for Ledger'}</p>`)
       + `<div class="panel" style="max-width:980px"><div class="btnrow">
           ${cur ? `<button class="btn ghost" id="polDl">${I.download || ''}Download current file</button>` : ''}
           <button class="btn ghost" id="polAct">${p.active ? 'Stop using in Ledger' : 'Use in Ledger again'}</button>
           <button class="btn ghost" id="polRen">Rename</button>
+          <label class="pol-aud">Ledger answers ${audSelect(p.audience, 'polAud')}</label>
           <button class="btn ghost" id="polDel">Delete policy</button></div></div>
         <div class="panel" style="max-width:980px"><h2>Replace With a New Version</h2>
           <p class="muted" style="margin-top:0">When HR or the Board approves a new version, upload it here with its effective date. Ledger switches to it right away. The old version stays below for the record.</p>
@@ -164,6 +198,9 @@
     }));
     $('#polAct').addEventListener('click', async () => {
       try { await api('PUT', '/admin/policies/' + p.id, { active: !p.active }); toast(p.active ? 'Ledger stopped using this policy.' : 'Ledger uses this policy again.'); vOne(id); } catch (e) { toast(e.message); }
+    });
+    main.querySelector('[name=polAud]').addEventListener('change', async e => {
+      try { await api('PUT', '/admin/policies/' + p.id, { audience: e.target.value }); toast(`Ledger answers from this policy for: ${AUD[e.target.value]}.`); } catch (x) { toast(x.message); }
     });
     $('#polRen').addEventListener('click', async () => {
       const t = window.prompt('Policy name', p.title);
@@ -201,6 +238,6 @@
   window.CC_MODS.push({
     name: 'policies',
     routes: [[/^#\/admin\/policies$/, vList], [/^#\/admin\/policies\/(\d+)$/, vOne]],
-    tools: () => [['policies.manage', '#/admin/policies', 'lock', 'HR Policies for Ledger', 3, 'Hidden sources; Administrators only']]
+    tools: () => [['policies.manage', '#/admin/policies', 'lock', 'Policies', 3, 'All CNB policies, HR and bank, in one place. Hidden; Ledger answers from them']]
   });
 })();

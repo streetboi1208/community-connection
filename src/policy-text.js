@@ -84,7 +84,7 @@ const LEADERS = /\.{4,}|…{2,}|_{4,}|(?:\. ){4,}/;
 const RUNNING = /^(?:page\s+\d+(?:\s+of\s+\d+)?|.{0,90}\bpage\s+\d+(?:\s+of\s+\d+)?)$/i;
 function isHeadingLine(line) {
   const s = line.trim();
-  if (!s || s.length > 80 || LEADERS.test(s)) return false;
+  if (!s || s.length > 80 || LEADERS.test(s) || !/^[A-Za-z0-9(]/.test(s)) return false;
   if (/[,;:]$/.test(s)) return false;
   // Handbook style: "302 VACATION POLICY" or "302 Vacation Policy"
   if (/^\d{3}\s+[A-Z][A-Z0-9 &/'’,()-]+$/.test(s)) return true;
@@ -106,7 +106,8 @@ const words = s => (String(s).match(/\S+/g) || []).length;
 const titleCase = s => s.toLowerCase().replace(/(^|[\s(/&-])([a-z])/g, (m, a, b) => a + b.toUpperCase())
   .replace(/\b(And|Of|The|To|For|In|On|Or|With|A|An|At|By)\b/g, (m, w, i) => (i === 0 ? m : m.toLowerCase()))
   .replace(/\b(Cnb|Ada|Cobra|Fmla|Eeo|Ai|Tcpa|Ftc|Usa|Pto|Fdic|Ii|Iii)\b/g, m => m.toUpperCase())
-  .replace(/\b(\d{3}\s+)([a-z])/, (m, a, b) => a + b.toUpperCase());
+  .replace(/\b(\d{3}\s+)([a-z])/, (m, a, b) => a + b.toUpperCase())
+  .replace(/^([ivx]{1,4})\./i, m => m.toUpperCase());
 // Headings in capitals read better in title case: "302 VACATION POLICY" -> "302 Vacation Policy".
 const niceHeading = h => { const s = h.replace(/\s+/g, ' ').trim(); return s === s.toUpperCase() && /[A-Z]{3}/.test(s) ? titleCase(s) : s; };
 
@@ -191,9 +192,9 @@ function guessDate(text) {
 // "CNB_Acceptable_Use_Policy__2_.docx" -> "Acceptable Use Policy"; "Employee_Handbook_2026__1_.pdf" -> "Employee Handbook".
 function guessTitle(fileName) {
   let s = String(fileName || '').replace(/\.(pdf|docx?|txt)$/i, '').replace(/^[0-9a-f]{8}-/i, '');
-  s = s.replace(/_+/g, ' ').replace(/\(\s*\d+\s*\)/g, ' ').replace(/\s\d\s*$/g, ' ').replace(/\b(19|20)\d{2}\b/g, ' ').replace(/^\s*CNB\s+/i, '');
+  s = s.replace(/_+/g, ' ').replace(/\b\d{1,2}\.(?=(?:19|20)\d{2}\b)/g, ' ').replace(/\(\s*\d+\s*\)/g, ' ').replace(/\s\d\s*$/g, ' ').replace(/\b(19|20)\d{2}\b/g, ' ').replace(/^\s*CNB\s+/i, '');
   s = s.replace(/\s+\d{1,2}\s*$/, '').replace(/\s+/g, ' ').trim();
-  return s ? s.replace(/\b[a-z]/g, c => c.toUpperCase()) : 'HR Policy';
+  return s ? s.replace(/(^|[\s(/-])([a-z])/g, (m, a, c) => a + c.toUpperCase()) : 'CNB Policy';
 }
 
 module.exports = { kind, unzip, docxLines, isHeadingLine, sections, guessDate, guessTitle, niceHeading, MAX_WORDS };
