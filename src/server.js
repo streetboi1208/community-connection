@@ -34,6 +34,8 @@ function createApp() {
   app.use('/api/admin/import', express.json({ limit: '12mb' }));
   app.use('/api/admin/content/import', express.json({ limit: '12mb' }));
   app.use('/api/hub', express.json({ limit: '8mb' }));
+  // HR policy files (Administrators only) arrive as base64 with their words: up to 15 MB files.
+  app.use('/api/admin/policies', express.json({ limit: '24mb' }));
   // Logged hours carry up to 4 resized proof photos.
   app.use('/api/hours', express.json({ limit: '8mb' }));
   app.use('/api', express.json({ limit: '3mb' }));
