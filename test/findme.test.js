@@ -294,6 +294,7 @@ test('headshots: the profile photo face is saved as a starting face, works witho
   assert.equal((await C.ada.del('/api/admin/import/profile-photos/' + ID.sam)).status, 200);
   assert.equal((await one(`SELECT count(*)::int n FROM findme_samples WHERE employee_id=$1 AND source='profile'`, [ID.sam])).n, 0);
   for (const g of gs) await C.mia.del('/api/admin/findme/groups/' + g.id);
+  await q('DELETE FROM findme_matches WHERE employee_id=$1', [ID.sam]);   // the scan above also matched Sam's headshot
 });
 
 test('"Who is this?": one face moves from a wrong group to the right employee', async () => {
@@ -432,4 +433,37 @@ test('the face finder files are served from our own server, nothing else from th
   assert.notEqual(no.headers.get('content-type') || '', 'application/json; charset=UTF-8');
   const no2 = await fetch(base + '/vendor/face-api/age_gender_model.bin');
   assert.ok(!/octet-stream/.test(no2.headers.get('content-type') || ''), 'unused models are not served');
+});
+
+test('faces from a Face Groups scan fill Photos of You without the phone re-reading every photo', async () => {
+  const kimId = await addPerson({ one }, 'F-9', 'kim.emp');
+  const kim = await new Client().login('kim.emp');
+  const KIM = person(13);
+  const m = await one(`SELECT id FROM markets WHERE name='Permian Basin'`);
+  const a = await one(`INSERT INTO photo_albums (title, event_date, market_id, status) VALUES ('Scan test', '2026-10-01', $1, 'published') RETURNING id`, [m.id]);
+  for (let i = 1; i <= 4; i++) await q(`INSERT INTO photos (album_id, sha, full_jpg, thumb_jpg, bytes, sort) VALUES ($1,$2,$3,$3,3,$4)`, [a.id, `k-${i}`, Buffer.from([1, 2, 3]), i]);
+  const target = (await C.mia.get('/api/admin/findme/albums')).data.albums.find(x => x.title === 'Scan test');
+  const ps = (await C.mia.get(`/api/admin/findme/albums/${target.id}/photos`)).data.photos.map(p => p.key);
+  const box = { x: 0.1, y: 0.1, w: 0.1, h: 0.1 };
+  // Scanned before Kim's headshot is loaded: the faces wait in the scan.
+  const run = (await C.mia.post('/api/admin/findme/runs', { albums: [target.id] })).data.run;
+  await C.mia.post(`/api/admin/findme/runs/${run}/faces`, { photos: ps, faces: [
+    { photo: ps[0], box, descriptor: near(KIM, 0.03, 30) }, { photo: ps[1], box, descriptor: near(KIM, 0.03, 31) },
+    { photo: ps[2], box, descriptor: person(14) }] });
+  assert.equal((await C.ada.put('/api/admin/findme/profile-faces/' + kimId, { descriptor: KIM })).status, 200);
+  // Opening Find Me matches her headshot against the stored faces; scanned photos count as checked.
+  const st = (await kim.get('/api/findme')).data;
+  assert.ok(st.checked >= ps.length, JSON.stringify(st));
+  const todo = (await kim.get('/api/findme/todo')).data;
+  assert.ok(!todo.photos.some(p => ps.includes(p.key)), 'scanned photos are not re-read on the phone');
+  const mine = (await kim.get('/api/findme/photos')).data.photos.map(p => p.key).sort();
+  assert.deepEqual(mine, [ps[0], ps[1]].sort());
+  // Faces scanned after the headshot exists are matched right away.
+  const run2 = (await C.mia.post('/api/admin/findme/runs', { albums: [target.id] })).data.run;
+  await C.mia.post(`/api/admin/findme/runs/${run2}/faces`, { photos: [ps[3]], faces: [{ photo: ps[3], box, descriptor: near(KIM, 0.03, 32) }] });
+  assert.ok(await one('SELECT 1 FROM findme_matches WHERE employee_id=$1 AND photo=$2', [kimId, ps[3]]));
+  // "Not me" still sticks.
+  assert.equal((await kim.post('/api/findme/photos/answer', { key: ps[0], answer: 'not_me' })).status, 200);
+  await kim.get('/api/findme');
+  assert.ok(!(await kim.get('/api/findme/photos')).data.photos.some(p => p.key === ps[0]));
 });

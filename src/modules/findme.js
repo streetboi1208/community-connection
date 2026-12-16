@@ -265,14 +265,49 @@ const canUse = [signedIn, async (req, res, next) => { if (await allowed(req.user
 const consented = [...canUse, async (req, res, next) => { const c = await activeConsent(req.user.id); if (!c) return res.status(403).json({ error: 'Please read and agree to the Find Me terms first.' }); req.consent = c; next(); }];
 const admin = [signedIn, (req, res, next) => (isAdmin(req.user) ? next() : res.status(403).json({ error: "You don't have access to that." }))];
 
+// Faces already read by a Face Groups scan (Dec 16 2026): an employee's phone shouldn't have to download and read all
+// 1,700+ gallery photos itself. The admin scan stored every face once, so the app compares this person's own face
+// (headshot, selfie, confirmed photos) against those stored faces here and records the matches. Photos covered by a scan
+// count as checked, so the browser only reads photos nobody has scanned yet.
+async function scannedKeys() {
+  const ids = (await many('SELECT DISTINCT jsonb_array_elements_text(albums) AS a FROM findme_runs')).map(x => x.a);
+  const out = new Set();
+  for (const id of ids) for (const k of (await scanPhotos(id).catch(() => null)) || []) out.add(k);
+  return out;
+}
+async function matchStoredFaces(empId, faceRows) {
+  const samples = (await many('SELECT descriptor_enc FROM findme_samples WHERE employee_id=$1', [empId])).map(x => dec(x.descriptor_enc)).filter(Boolean);
+  if (!samples.length) return 0;
+  if (!await activeConsent(empId)) return 0;
+  if (await one('SELECT 1 FROM findme_optouts WHERE employee_id=$1', [empId])) return 0;
+  const cfg = await config();
+  const rows = faceRows || await many('SELECT photo, descriptor_enc FROM findme_faces');
+  const best = new Map();
+  for (const f of rows) {
+    const d = f.d || dec(f.descriptor_enc); if (!d) continue;
+    const x = Math.min(...samples.map(s2 => dist(d, s2)));
+    if (x <= cfg.threshold && (!best.has(f.photo) || x < best.get(f.photo))) best.set(f.photo, x);
+  }
+  for (const [photo, x] of best) await q(`INSERT INTO findme_matches (employee_id, photo, distance) VALUES ($1,$2,$3)
+    ON CONFLICT (employee_id, photo) DO UPDATE SET distance=LEAST(findme_matches.distance, EXCLUDED.distance)`, [empId, photo, x]);
+  return best.size;
+}
+
 r.get('/findme', signedIn, async (req, res) => {
   const cfg = await config();
   const ok = await allowed(req.user, cfg);
   if (!ok) return res.json({ available: false });
   const c = await activeConsent(req.user.id);
   const samples = c ? (await one('SELECT count(*)::int AS n FROM findme_samples WHERE employee_id=$1', [req.user.id])).n : 0;
-  const total = (await galleryPhotos()).length;
-  const checked = c ? (await one('SELECT count(*)::int AS n FROM findme_checked WHERE employee_id=$1', [req.user.id])).n : 0;
+  const gallery = await galleryPhotos();
+  const total = gallery.length;
+  let checked = 0;
+  if (c) {
+    await matchStoredFaces(req.user.id);
+    const scanned = await scannedKeys();
+    const done = new Set((await many('SELECT photo FROM findme_checked WHERE employee_id=$1', [req.user.id])).map(x => x.photo));
+    checked = gallery.filter(p => scanned.has(p.key) || done.has(p.key)).length;
+  }
   const found = c ? (await one('SELECT count(*)::int AS n FROM findme_matches WHERE employee_id=$1 AND NOT not_me', [req.user.id])).n : 0;
   const paper = cfg.consent_basis && cfg.consent_basis.document ? { document: cfg.consent_basis.document, dated: cfg.consent_basis.dated || null } : null;
   res.json({ available: true, live: !!cfg.live, threshold: cfg.threshold, termsVersion: TERMS_VERSION, model: MODEL, paper,
@@ -337,7 +372,8 @@ r.get('/findme/me', consented, async (req, res) => {
 // Approved gallery photos this person's browser hasn't checked yet.
 r.get('/findme/todo', consented, async (req, res) => {
   const done = new Set((await many('SELECT photo FROM findme_checked WHERE employee_id=$1', [req.user.id])).map(x => x.photo));
-  const all = (await galleryPhotos()).filter(p => !done.has(p.key));
+  const scanned = await scannedKeys();
+  const all = (await galleryPhotos()).filter(p => !done.has(p.key) && !scanned.has(p.key));
   res.json({ left: all.length, photos: all.slice(0, LIMITS.batch).map(p => ({ key: p.key })) });
 });
 
@@ -363,6 +399,7 @@ r.post('/findme/results', consented, async (req, res) => {
 
 r.get('/findme/photos', consented, async (req, res) => {
   await q(`UPDATE findme_consents SET expires_at=now() + make_interval(days => $2) WHERE id=$1`, [req.consent.id, LIMITS.expireDays]);
+  await matchStoredFaces(req.user.id);
   const all = new Map((await galleryPhotos()).map(p => [p.key, p]));
   const rows = await many('SELECT photo, distance, confirmed FROM findme_matches WHERE employee_id=$1 AND NOT not_me ORDER BY distance', [req.user.id]);
   const photos = rows.filter(m => all.has(m.photo)).map(m => { const p = all.get(m.photo); return { key: p.key, th: p.th, src: p.key, album: p.album, date: p.date, confirmed: m.confirmed, sure: m.distance <= 0.42 }; });
@@ -502,6 +539,19 @@ r.post('/admin/findme/runs/:id/faces', grouper, async (req, res) => {
     for (const f of faces) { await place(c, groups, f, cfg.threshold, run.id); added++; }
     await c.query('UPDATE findme_runs SET photos=photos+$2, faces=faces+$3 WHERE id=$1', [run.id, photos.length, added]);
   });
+  // Match the new faces to everyone who has a face on file, so Photos of You fills in without each phone re-reading photos.
+  if (faces.length) {
+    const people = await many(`SELECT s.employee_id, s.descriptor_enc FROM findme_samples s
+      WHERE EXISTS (SELECT 1 FROM findme_consents c WHERE c.employee_id=s.employee_id AND c.withdrawn_at IS NULL AND c.expires_at > now())
+        AND NOT EXISTS (SELECT 1 FROM findme_optouts o WHERE o.employee_id=s.employee_id)`);
+    const by = new Map();
+    for (const x of people) { const d = dec(x.descriptor_enc); if (d) (by.get(x.employee_id) || by.set(x.employee_id, []).get(x.employee_id)).push(d); }
+    for (const [emp, samples] of by) for (const f of faces) {
+      const x = Math.min(...samples.map(s2 => dist(f.d, s2)));
+      if (x <= cfg.threshold) await q(`INSERT INTO findme_matches (employee_id, photo, distance) VALUES ($1,$2,$3)
+        ON CONFLICT (employee_id, photo) DO UPDATE SET distance=LEAST(findme_matches.distance, EXCLUDED.distance)`, [emp, f.photo, x]);
+    }
+  }
   res.json({ ok: true, photos: photos.length, faces: added });
 });
 // Groups to name (biggest first) and named groups. Each face comes with its photo and box so the browser can crop it.
