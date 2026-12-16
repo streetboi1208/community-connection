@@ -111,3 +111,10 @@ Eddie chose to build it and turn it on now, with access he controls. It lets som
 - **Retirements:** run the search before HR deactivates the person. Find Me deletes a person's face data shortly after they're deactivated, so their photos can no longer be found by face after that.
 - **Privacy Guide and terms:** the in-app Find Me terms now say that approved people can find the gallery photos you're in and that every search is logged. The Privacy Guide Claude Doc should say the same.
 - **Compliance:** this is a new purpose for biometric data: finding a specific person for someone else (Texas CUBI §503.001). Opening it to every employee means any coworker can pull every photo any other employee is in. Legal and HR should confirm the personnel policy covers this.
+
+## Faces from a Face Groups scan feed Photos of You (Dec 16 2026)
+Once an admin has scanned albums in Face Groups, every face in them is stored (encrypted). Employees' phones no longer
+read those photos again: when someone opens Find Me, the app compares their own face (headshot, selfie, confirmed photos)
+with the stored faces and fills in Photos of You. New scans are matched right away against everyone who has a face on file
+(consent active, not opted out). Photos in scanned albums count as checked; the phone only reads photos nobody has scanned.
+"Not me" answers still stick.
