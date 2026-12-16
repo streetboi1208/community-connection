@@ -42,6 +42,20 @@ async function seedSurveys() {
     await q(`UPDATE hub_products SET owner_id=$1 WHERE owner_id IS NULL AND lanes='b'`, [ids['demo.marketing']]);
     await q(`UPDATE sv_followups f SET owner_id=(SELECT owner_id FROM hub_products WHERE slug=f.products[1]) WHERE owner_id IS NULL AND cardinality(products) > 0`);
   }
+  // Eddie Montoya (emontoya) owns Community Connection and runs the surveys (asked 12/16/2026): Team Hub Admin,
+  // all branches, plus the confidential Survey results permission (view + export). Done once only, so if
+  // someone later changes or removes his access on purpose, a restart does not put it back.
+  const ownerDone = await one(`SELECT 1 FROM settings WHERE key='hub_owner_access_v1'`);
+  const owner = ownerDone ? null : await one(`SELECT id FROM employees WHERE lower(username)='emontoya' AND active`);
+  if (owner) {
+    await q(`INSERT INTO hub_members (employee_id, roles, scope) VALUES ($1, ARRAY['admin'], 'all')
+      ON CONFLICT (employee_id) DO UPDATE SET roles = (SELECT array_agg(DISTINCT r) FROM unnest(hub_members.roles || ARRAY['admin']) r), scope='all', scope_value=NULL, active=true, expires_on=NULL, updated_at=now()`, [owner.id]);
+    for (const perm of ['results.view', 'results.export']) {
+      await q(`INSERT INTO hub_overrides (employee_id, perm, effect) VALUES ($1,$2,'grant') ON CONFLICT (employee_id, perm) DO UPDATE SET effect='grant', expires_on=NULL`, [owner.id, perm]);
+    }
+    await q(`INSERT INTO settings (key, value) VALUES ('hub_owner_access_v1', $1) ON CONFLICT (key) DO NOTHING`, [JSON.stringify({ employee_id: owner.id, at: new Date().toISOString() })]);
+  }
+
   // ON CONFLICT DO NOTHING: if someone removes it on purpose (a "deny"), it stays removed.
   if (ids['demo.admin'] && await one('SELECT 1 FROM hub_members WHERE employee_id=$1', [ids['demo.admin']])) {
     for (const perm of ['results.view', 'results.export']) await q(`INSERT INTO hub_overrides (employee_id, perm, effect) VALUES ($1,$2,'grant') ON CONFLICT DO NOTHING`, [ids['demo.admin'], perm]);
