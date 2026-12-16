@@ -362,7 +362,6 @@ function pub(app) {
       const e = t && await eventFor(t);
       if (!e) return res.status(404).type('text/plain').send('This calendar link has expired or the event was cancelled.');
       res.set('Cache-Control', 'private, no-store');
-      res.set('X-Robots-Tag', 'noindex, nofollow');
       res.type('text/calendar; charset=utf-8').set('Content-Disposition', `inline; filename="cnb-event.ics"`).send(ics(e));
     } catch (err) { next(err); }
   });

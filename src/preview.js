@@ -105,7 +105,6 @@ module.exports = function preview(app) {
     if (!req.user || req.user.must_change) return res.redirect('/');
     res.set({
       'Cache-Control': 'no-store',
-      'X-Robots-Tag': 'noindex',
       // The mockup is one self-contained file with inline scripts, so it gets its own policy.
       'Content-Security-Policy': [
         "default-src 'self'",
@@ -120,6 +119,6 @@ module.exports = function preview(app) {
     });
     const isAdmin = (req.user.roles || []).length > 0;
     // Not tracked in View as, so the person being viewed doesn't get the visits.
-    res.type('html').send(await page() + boot(isAdmin) + (req.viewAs ? '' : TRACK) + '</body></html>');
+    res.type('html').send(require('./robots').addMeta(await page()) + boot(isAdmin) + (req.viewAs ? '' : TRACK) + '</body></html>');
   });
 };

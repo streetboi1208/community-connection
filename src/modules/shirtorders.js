@@ -349,7 +349,7 @@ const PRINT_HASH = 'sha256-' + crypto.createHash('sha256').update(PRINT_JS).dige
 const h = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const printPage = (res, title, css, body) => res.type('html').set('Cache-Control', 'no-store')
   .set('Content-Security-Policy', `default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src '${PRINT_HASH}'; frame-ancestors 'none'`)
-  .send(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>${h(title)}</title><style>${css}</style></head><body>${body}<script>${PRINT_JS}</script></body></html>`);
+  .send(`<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="robots" content="noindex, nofollow, noarchive, nosnippet, noimageindex, notranslate"><title>${h(title)}</title><style>${css}</style></head><body>${body}<script>${PRINT_JS}</script></body></html>`);
 const printed = () => new Date().toLocaleDateString('en-US', { timeZone: 'America/Chicago', month: 'long', day: 'numeric', year: 'numeric' });
 
 // Order summary (page 1: how many of each size to order) + detailed list (who gets what, branch, floor).
