@@ -30,6 +30,9 @@ function createApp() {
     strictTransportSecurity: process.env.NODE_ENV === 'production' ? { maxAge: 31536000, includeSubDomains: true } : false
   }));
 
+  // No search engines, AI crawlers or link previews, anywhere on the site (src/robots.js).
+  require('./robots').mount(app);
+
   // Team Hub CSV imports and admin data imports (spreadsheets, resized photos) can be larger than other requests.
   app.use('/api/admin/import', express.json({ limit: '12mb' }));
   app.use('/api/admin/content/import', express.json({ limit: '12mb' }));
@@ -102,7 +105,7 @@ function createApp() {
   app.use('/hub', loadUser, netlock.pageGuard);
   require('./hub/pages')(app);
   // Public survey page (customer survey links and QR codes).
-  app.get(/^\/s\/[a-z0-9]{6,20}$/, (req, res) => { res.set('X-Robots-Tag', 'noindex, nofollow'); res.sendFile(path.join(__dirname, '..', 'public', 'survey.html')); });
+  app.get(/^\/s\/[a-z0-9]{6,20}$/, (req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'survey.html')));
 
   // Find Me face matching runs in the browser (src/modules/findme.js): the face-api.js library and its three models,
   // served from our own server so no outside site is involved.

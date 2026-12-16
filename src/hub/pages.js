@@ -23,8 +23,7 @@ async function isMember(user) {
 }
 
 module.exports = function mountHub(app) {
-  app.get('/robots.txt', (req, res) => res.type('text/plain').send('User-agent: *\nDisallow: /hub\nDisallow: /api/\nDisallow: /preview\n'));
-  app.use(['/hub', '/api/hub'], (req, res, next) => { res.set('X-Robots-Tag', 'noindex, nofollow, noarchive'); next(); });
+  // robots.txt and the no-index header for every page, the Team Hub included, are in src/robots.js.
   app.use('/hub', loadUser, async (req, res, next) => {
     try {
       if (req.method !== 'GET' && req.method !== 'HEAD') return next();

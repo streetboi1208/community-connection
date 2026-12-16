@@ -68,9 +68,11 @@ test('signed-out visitors see nothing; search engines are told to stay out', asy
   assert.equal(page.status, 200);
   assert.match(page.data, /Sign in/);
   assert.doesNotMatch(page.data, /hub\.js|Brainstorm|Calendar/, 'sign-in page holds no hub content');
-  assert.equal(page.headers.get('x-robots-tag'), 'noindex, nofollow, noarchive');
+  assert.equal(page.headers.get('x-robots-tag'), require('../src/robots').TAG);
   assert.equal((await anon.get('/hub/hub.js')).status, 302, 'app code is not served to signed-out visitors');
-  assert.match((await anon.get('/robots.txt')).data, /Disallow: \/hub/);
+  const robots = (await anon.get('/robots.txt')).data;
+  assert.match(robots, /User-agent: \*\nDisallow: \/\n/);
+  assert.doesNotMatch(robots, /hub/, 'robots.txt does not name the hub');
   const sw = await anon.get('/sw.js'); assert.match(sw.data, /api\|preview\|kiosk\|hub/, 'service worker skips /hub');
   const home = await anon.get('/'); assert.doesNotMatch(home.data, /\/hub/, 'not linked from public pages');
 });

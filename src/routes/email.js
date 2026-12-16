@@ -143,7 +143,7 @@ adm.post('/:id/send', send, async (req, res) => {
 // ---------- the stop-these-emails link (public) ----------
 const pub = express.Router();
 pub.use(express.urlencoded({ extended: false, limit: '4kb' }));
-const page = (title, inner) => `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
+const page = (title, inner) => `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex, nofollow, noarchive, nosnippet, noimageindex, notranslate">
 <title>${title}</title><style>body{margin:0;font-family:Arial,Helvetica,sans-serif;background:#f3f4f6;color:#1f2933}header{background:#0B2341;color:#fff;padding:16px 20px;font-weight:bold}
 main{max-width:520px;margin:24px auto;background:#fff;border-radius:8px;padding:24px}button{background:#CC0000;color:#fff;border:0;border-radius:6px;padding:12px 20px;font-size:16px;font-weight:bold;cursor:pointer}</style></head>
 <body><header>CNB Community Connection</header><main>${inner}</main></body></html>`;
