@@ -255,3 +255,21 @@ test('scorecard puts the year-end questions on the pulse trend line', async () =
   assert.ok(ye && Number.isFinite(ye.enps) && Number.isFinite(ye.recognized) && Number.isFinite(ye.product_confidence));
   assert.ok(r.data.series.filter(x => x.kind === 'Quarterly pulse').length >= 3);
 });
+
+test("Eddie's own account (emontoya) gets Team Hub Admin + Survey results once, and a later removal sticks", async () => {
+  const mk = await one(`SELECT id FROM markets WHERE name='Permian Basin'`);
+  await q(`DELETE FROM employees WHERE username='emontoya'`);
+  await q(`DELETE FROM settings WHERE key='hub_owner_access_v1'`);
+  const e = await one(`INSERT INTO employees (emp_no, first_name, last_name, market_id, username, pass_hash, must_change) VALUES ('T-emontoya','Eddie','Montoya',$1,'emontoya',$2,false) RETURNING id`, [mk.id, hashPassword(PW)]);
+  const { seedSurveys } = require('../db/survey-seed');
+  await seedSurveys();
+  const m = await one('SELECT roles, scope FROM hub_members WHERE employee_id=$1', [e.id]);
+  assert.deepEqual(m.roles, ['admin']); assert.equal(m.scope, 'all');
+  const eddie = await as('emontoya');
+  assert.equal((await eddie.get('/api/hub/surveys')).status, 200);
+  assert.equal((await eddie.get(`/api/hub/surveys/${S.year_end.id}/results`)).status, 200);
+  // Someone takes results away on purpose: a restart does not put it back.
+  await q(`UPDATE hub_overrides SET effect='deny' WHERE employee_id=$1 AND perm='results.view'`, [e.id]);
+  await seedSurveys();
+  assert.equal((await one(`SELECT effect FROM hub_overrides WHERE employee_id=$1 AND perm='results.view'`, [e.id])).effect, 'deny');
+});
