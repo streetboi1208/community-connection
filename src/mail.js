@@ -113,14 +113,15 @@ function bodyHtml(text) {
 }
 const baseUrl = () => (env('PUBLIC_BASE_URL') || '').replace(/\/+$/, '');
 // One email for one person. firstName fills {first_name}.
-function render({ subject, body, button }, { firstName = 'there' } = {}) {
+// footer: replaces the standard "you're getting this at your CNB work email" line (Money Power Sessions sends to any address).
+function render({ subject, body, button }, { firstName = 'there', footer: footerText = null } = {}) {
   const fill = s => String(s || '').replace(/\{first_name\}/g, firstName);
   const text = fill(body);
   const site = baseUrl();
   // No link given: the button opens the app (with the author's button text, if any).
   const label = (button && button.label) || null;
   const btn = button && button.url ? { label: label || 'Open', url: button.url } : (site ? { label: label || 'Open Community Connection', url: site } : null);
-  const footer = `You're getting this at your CNB work email because you're a CNB employee in Community Connection.`;
+  const footer = footerText ? esc(footerText) : `You're getting this at your CNB work email because you're a CNB employee in Community Connection.`;
   const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(fill(subject))}</title></head>
 <body style="margin:0;padding:0;background:#f3f4f6;font-family:Arial,Helvetica,sans-serif;color:#1f2933">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f3f4f6"><tr><td align="center" style="padding:24px 12px">
@@ -131,7 +132,7 @@ ${btn ? `<p style="margin:8px 0 0"><a href="${esc(btn.url)}" style="display:inli
 </td></tr>
 <tr><td style="padding:16px 24px;background:#f9fafb;color:#5b6472;font-size:12px;line-height:1.5">${footer}<br>Community National Bank · Midland, Texas</td></tr>
 </table></td></tr></table></body></html>`;
-  const plain = `${text}\n\n${btn ? `${btn.label}: ${btn.url}\n\n` : ''}--\nYou're getting this at your CNB work email because you're a CNB employee in Community Connection.\n`;
+  const plain = `${text}\n\n${btn ? `${btn.label}: ${btn.url}\n\n` : ''}--\n${footerText || "You're getting this at your CNB work email because you're a CNB employee in Community Connection."}\n`;
   return { subject: fill(subject), html, text: plain };
 }
 
@@ -149,10 +150,12 @@ async function getGraphToken() {
   return graphToken.value;
 }
 // Sends one email to one address. Returns { id } or throws with a readable message.
-async function deliver(to, msg) {
+// opts.anyDomain: only for an email the employee asked for themselves, to an address they typed (Money Power Sessions
+// "Send to me", src/modules/wellness.js). Everything else still goes to CNB work email only.
+async function deliver(to, msg, opts = {}) {
   const c = config();
   if (!c.configured) throw new Error('The sending service is not set up yet.');
-  if (!allowed(to, c.domains)) throw new Error('That address is not a CNB work email.');
+  if (!opts.anyDomain && !allowed(to, c.domains)) throw new Error('That address is not a CNB work email.');
   if (c.provider === 'graph') {
     const token = await getGraphToken();
     const r = await fetchImpl(`https://graph.microsoft.com/v1.0/users/${encodeURIComponent(c.from)}/sendMail`, {

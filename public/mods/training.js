@@ -3,7 +3,7 @@
    The server keeps the answer key: each answer is checked there, and the score is worked out there. */
 (function () {
   const C = () => window.CC;
-  const TYPES = ['Product of the Month', 'Product', 'Policy & process', 'App & systems', 'Culture & service'];
+  const TYPES = ['Product of the Month', 'Product', 'Policy & process', 'App & systems', 'Culture & service', 'Financial wellness'];
   const QKINDS = [['mc', 'Multiple choice'], ['scen', 'What would you do?'], ['tap', 'Tap where it is'], ['match', 'Match it up']];
   const REMW = [['publish', 'When it goes live'], ['before', "Days before it's due"], ['due', 'On the due date'], ['after', "Days after it's due (overdue)"]];
   const MSG = 'Hi {name}, this is a friendly reminder to finish {lessons} in the Community Connection app by {due}. It takes about 5 minutes. Thank you!';
@@ -87,6 +87,8 @@
     const adm = L.preview;
     return `<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><a class="back" href="${adm ? '#/admin/training' : '#/training'}">${C().I.left}${adm ? 'Training admin' : 'Training'}</a><span style="flex:1"></span><button class="btn sm ghost" type="button" data-trpdf="${L.lesson.id}">${svg('download', 14)} Save as PDF</button></div>`;
   }
+  // Extra boxes other features add under a lesson (Money Power Sessions worksheets, mods/wellness.js).
+  function slots() { (window.CC_MODS || []).forEach(m => m.lessonSlot && m.lessonSlot(C().main, L.lesson)); }
   function paintLesson() {
     const { esc, main } = C(); const t = L.lesson; const st0 = L.step; const hasF = !!t.facts; const n = t.cards.length + (hasF ? 1 : 0);
     const dots = `<div class="trdots">${[...Array(n).keys(), 'q'].map((x, i) => `<i class="${i === st0 ? 'on' : i < st0 ? 'done' : ''}"></i>`).join('')}</div>`;
@@ -99,7 +101,8 @@
         ${st0 === n - 1 && t.ask ? `<div class="trfaq"><div style="flex-direction:row;align-items:center;gap:10px;flex-wrap:wrap;border-style:dashed"><span style="flex:1"><b>Still have a question?</b><br><small class="muted">It goes to the training team. Answers show here for everyone.</small></span><button class="btn sm ghost" type="button" data-trask>${L.ask ? 'Cancel' : 'Ask a question'}</button></div>
           ${L.ask ? `<div><textarea class="input" id="trask-q" rows="2" maxlength="600" placeholder="What do you want to know?"></textarea><button class="btn sm red" type="button" data-trasksend style="align-self:flex-start">Send question</button></div>` : ''}
           ${t.faq.map(f => `<div><b>Q: ${esc(f.q)}</b><span>A: ${esc(f.a)}</span><small class="muted">Asked by ${esc(f.by || 'an employee')}</small></div>`).join('')}${t.waiting ? `<small class="muted">${t.waiting} question${t.waiting === 1 ? '' : 's'} waiting on an answer.</small>` : ''}</div>` : ''}
-        <div style="display:flex;gap:10px;justify-content:space-between">${st0 ? '<button class="btn ghost" type="button" data-trstep="-1">Back</button>' : '<span></span>'}<button class="btn red" type="button" data-trstep="1">${st0 === n - 1 ? 'Take the quiz' : 'Next'}</button></div></div>`;
+        <div style="display:flex;gap:10px;justify-content:space-between">${st0 ? '<button class="btn ghost" type="button" data-trstep="-1">Back</button>' : '<span></span>'}<button class="btn red" type="button" data-trstep="1">${st0 === n - 1 ? 'Take the quiz' : 'Next'}</button></div></div><div id="trKitSlot"></div>`;
+      slots();
       return wireLesson();
     }
     const ord = L.ord || (L.ord = shuffle(t.quiz.length)); const a = L.ans; const N = ord.length;
@@ -109,7 +112,8 @@
         <div class="trscore ${res.pass ? 'ok' : 'bad'}"><b>${res.score}%</b><span>${res.right} of ${res.total} right${L.best >= 2 ? ' · best streak 🔥 ' + L.best : ''}</span></div>
         <div class="note ${res.pass ? 'ok' : ''}" style="font-size:1rem"><b>${res.pass ? 'You passed.' : 'Not quite. You need ' + t.pass + '% to pass.'}</b> ${res.pass ? (res.award ? (res.points ? '+' + pts(res.points) + ' point' + (res.points === 1 ? '' : 's') : '') + (res.entries ? (res.points ? ' and ' : '') + (res.entries === 2 ? '2 raffle entries (perfect-score bonus!)' : '1 raffle entry') : '') + (res.points || res.entries ? ' added.' : '') : res.late ? 'This lesson is closed, so it no longer adds points or raffle entries. Thanks for finishing it.' : 'Nice refresher. You already earned the points for this one.') : 'Review what you missed, then retake it. The questions come in a new order each time.'}</div>
         ${res.missed.length ? `<h3 style="margin:0">What You Missed</h3>${res.missed.map(m => `<div class="trmiss"><b>${esc(m.q)}</b><span class="bad">You picked: ${esc(m.picked)}</span><span class="ok">${m.kind === 'scen' ? 'Best answer' : 'Right answer'}: ${esc(m.right)}</span>${m.why ? `<small>${esc(m.why)}</small>` : ''}</div>`).join('')}` : ''}
-        <div style="display:flex;gap:10px;flex-wrap:wrap">${res.pass ? `<a class="btn red" href="${L.preview ? '#/admin/training' : '#/training'}">Done</a>${res.missed.length ? '<button class="btn ghost" type="button" data-trretry>Retake anyway</button>' : ''}` : '<button class="btn ghost" type="button" data-trstep="-99">Review the cards</button><button class="btn red" type="button" data-trretry>Retake the quiz</button>'}</div></div>`;
+        <div style="display:flex;gap:10px;flex-wrap:wrap">${res.pass ? `<a class="btn red" href="${L.preview ? '#/admin/training' : '#/training'}">Done</a>${res.missed.length ? '<button class="btn ghost" type="button" data-trretry>Retake anyway</button>' : ''}` : '<button class="btn ghost" type="button" data-trstep="-99">Review the cards</button><button class="btn red" type="button" data-trretry>Retake the quiz</button>'}</div></div><div id="trKitSlot"></div>`;
+      slots();
       return wireLesson();
     }
     const pos = L.qi, qi = ord[pos], q = t.quiz[qi], kind = q.kind, pick = a[qi], chk = L.chk, right = chk && chk.right;

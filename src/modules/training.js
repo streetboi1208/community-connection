@@ -22,7 +22,7 @@ const SW = require('../sendwindow');
 const P = require('../points');
 
 const name = 'training';
-const TYPES = ['Product of the Month', 'Product', 'Policy & process', 'App & systems', 'Culture & service'];
+const TYPES = ['Product of the Month', 'Product', 'Policy & process', 'App & systems', 'Culture & service', 'Financial wellness'];
 const KINDS = ['mc', 'scen', 'tap', 'match'];
 const isProd = t => /Product/.test(t.type || '');
 const REMDEF = () => [{ w: 'publish', n: 0 }, { w: 'before', n: 7 }, { w: 'before', n: 2 }, { w: 'after', n: 1 }];

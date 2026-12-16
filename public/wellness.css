@@ -1,0 +1,22 @@
+/* Money Power Sessions (public/mods/wellness.js). Navy bars, Texas Tech red buttons, white and gray backgrounds. */
+.wlhero{background:var(--navy);color:#fff;border-radius:var(--r,14px);padding:18px 18px 16px;border-bottom:4px solid var(--red);display:flex;flex-direction:column;gap:4px}
+.wlhero h1{color:#fff;margin:0}
+.wlhero p{margin:0;color:#dfe3f5}
+.wlhero .eyebrow{color:#ffd27a}
+.wlsess{flex-direction:row;align-items:center;gap:12px}
+.wlsess .grow{display:flex;flex-direction:column;min-width:0;flex:1}
+.wln{width:34px;height:34px;border-radius:50%;background:var(--navy);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700;flex:none}
+.wlsess.done .wln{background:var(--ok,#2e8b57)}
+.wlkit{border-top:4px solid var(--navy)}
+.wlkith{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.wlkith .grow{display:flex;flex-direction:column;flex:1;min-width:180px}
+.wlkith small{color:var(--muted)}
+.wlmat{display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid #eceef1}
+.wlmat .grow{display:flex;flex-direction:column;min-width:0;flex:1}
+.wlic{width:36px;height:36px;border-radius:10px;background:#f3f4f6;color:var(--navy);display:flex;align-items:center;justify-content:center;flex:none}
+.wlsend{max-height:90vh;overflow:auto}
+.wlpick{border:0;padding:0;margin:0;display:flex;flex-direction:column;gap:6px}
+.wlpick legend{font-weight:700;margin-bottom:4px}
+.wlrow{display:flex;align-items:flex-start;gap:10px;padding:8px 10px;border:1px solid #e4e4e4;border-radius:10px;cursor:pointer}
+.wlrow input{margin-top:3px;accent-color:var(--red);width:18px;height:18px;flex:none}
+.wlrow span{display:flex;flex-direction:column}
