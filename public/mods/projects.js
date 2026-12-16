@@ -312,7 +312,7 @@ span.pb-st{display:inline-block;min-width:0;padding:3px 9px !important;font-size
     const span = hi - lo;
     const x = ms => ((ms - lo) / span * 100).toFixed(3) + '%';
     let head = '';
-    for (let m = new Date(lo); m.getTime() <= hi; m.setUTCMonth(m.getUTCMonth() + 1, 1)) { const ms = Math.max(lo, m.getTime()); head += `<span class="pb-mo" style="left:${x(ms)}">${m.toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' })}</span>`; }
+    for (let m = new Date(lo); m.getTime() <= hi; m.setUTCMonth(m.getUTCMonth() + 1, 1)) { const ms = Math.max(lo, m.getTime()); const next = Date.UTC(m.getUTCFullYear(), m.getUTCMonth() + 1, 1); if (ms === lo && next - lo < 12 * DAY) continue; /* too little of this month shows to fit its name */ head += `<span class="pb-mo" style="left:${x(ms)}">${m.toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' })}</span>`; }
     for (let w = lo; w <= hi; w += 7 * DAY) head += `<span class="pb-wk" style="left:${x(w)}">${new Date(w).getUTCDate()}</span>`;
     const today = `<div class="pb-today" style="left:${x(t)}"><span>Today</span></div>`;
     const bar = i => {
