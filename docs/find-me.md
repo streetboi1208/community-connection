@@ -124,3 +124,10 @@ Event photos (one event or a folder of events): when the upload finishes, the sa
 albums (needs Face Groups access: Marketing or Administrators) and shows "Find Me is up to date". Keep the page open
 until it says so. If it's interrupted, Face Groups pre-ticks every album that hasn't been checked yet, and can check more
 than 50 albums in one go.
+
+## "That's not me" goes to an administrator (Dec 16 2026, Eddie)
+Every match counts as the person. Employees no longer confirm photos; the only button is "That's not me". It does not
+untag: the photo stays in their list marked "Sent to an admin to check", and every Administrator gets a bell/push
+notice. Admin Desk > Find Me > "That's Not Me" Reports shows the photo, who reported it and how many reports they've
+made in 90 days (5+ is flagged, to catch shy untagging). "Not them" hides it from that person; "It is them" keeps it
+and they can't report that photo again. Photo Search keeps showing reported photos until an admin says "Not them".

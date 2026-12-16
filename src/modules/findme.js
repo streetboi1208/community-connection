@@ -87,6 +87,13 @@ async function migrate(pool) {
     confirmed boolean NOT NULL DEFAULT false,
     created_at timestamptz NOT NULL DEFAULT now(),
     PRIMARY KEY (employee_id, photo))`);
+  // "That's not me" reports (Eddie, Dec 16 2026): matches count as the person by default. "That's not me" doesn't untag;
+  // it sends the photo to an administrator, who decides (review: pending -> removed or kept). So nobody can quietly
+  // untag themselves from appreciation videos or recaps.
+  await pool.query(`ALTER TABLE findme_matches ADD COLUMN IF NOT EXISTS review text`);
+  await pool.query(`ALTER TABLE findme_matches ADD COLUMN IF NOT EXISTS reported_at timestamptz`);
+  await pool.query(`ALTER TABLE findme_matches ADD COLUMN IF NOT EXISTS reviewed_by int REFERENCES employees(id) ON DELETE SET NULL`);
+  await pool.query(`ALTER TABLE findme_matches ADD COLUMN IF NOT EXISTS reviewed_at timestamptz`);
   await pool.query(`CREATE TABLE IF NOT EXISTS findme_checked (
     employee_id int NOT NULL REFERENCES employees(id) ON DELETE CASCADE,
     photo text NOT NULL,
@@ -401,8 +408,8 @@ r.get('/findme/photos', consented, async (req, res) => {
   await q(`UPDATE findme_consents SET expires_at=now() + make_interval(days => $2) WHERE id=$1`, [req.consent.id, LIMITS.expireDays]);
   await matchStoredFaces(req.user.id);
   const all = new Map((await galleryPhotos()).map(p => [p.key, p]));
-  const rows = await many('SELECT photo, distance, confirmed FROM findme_matches WHERE employee_id=$1 AND NOT not_me ORDER BY distance', [req.user.id]);
-  const photos = rows.filter(m => all.has(m.photo)).map(m => { const p = all.get(m.photo); return { key: p.key, th: p.th, src: p.key, album: p.album, date: p.date, confirmed: m.confirmed, sure: m.distance <= 0.42 }; });
+  const rows = await many('SELECT photo, distance, confirmed, review FROM findme_matches WHERE employee_id=$1 AND NOT not_me ORDER BY distance', [req.user.id]);
+  const photos = rows.filter(m => all.has(m.photo)).map(m => { const p = all.get(m.photo); return { key: p.key, th: p.th, src: p.key, album: p.album, date: p.date, confirmed: m.confirmed, review: m.review || null, sure: m.distance <= 0.42 }; });
   photos.sort((x, y) => String(y.date).localeCompare(String(x.date)));
   res.json({ photos });
 });
@@ -414,9 +421,14 @@ r.post('/findme/photos/answer', consented, async (req, res) => {
   const m = await one('SELECT * FROM findme_matches WHERE employee_id=$1 AND photo=$2', [req.user.id, String(b.key || '')]);
   if (!m) throw new Bad('That photo isn\'t in your list.');
   if (b.answer === 'not_me') {
-    await q('UPDATE findme_matches SET not_me=true, confirmed=false WHERE employee_id=$1 AND photo=$2', [req.user.id, m.photo]);
-    await audit(req.user.id, 'findme.not_me', `employee:${req.user.id}`, { distance: m.distance });
-    return res.json({ ok: true });
+    if (m.review === 'kept') throw new Bad("An administrator already checked this photo and it's you. Questions? Talk to HR or the Community Connection team.");
+    if (m.review !== 'pending') {
+      await q(`UPDATE findme_matches SET review='pending', reported_at=now() WHERE employee_id=$1 AND photo=$2`, [req.user.id, m.photo]);
+      await audit(req.user.id, 'findme.not_me', `employee:${req.user.id}`, { distance: m.distance, photo: m.photo });
+      const admins = (await many(`SELECT id FROM employees WHERE active AND 'admin' = ANY(roles)`)).map(x => x.id);
+      if (admins.length) try { await require('../push').sendTo(admins, { title: 'Find Me: "That\'s not me"', body: `${req.user.first_name || 'An employee'} ${req.user.last_name || ''} says a photo isn't them. Please check it.`.replace(/\s+/g, ' '), url: '/#/admin/findme' }); } catch (e) { console.error('findme notify:', e.message); }
+    }
+    return res.json({ ok: true, review: 'pending' });
   }
   if (b.answer !== 'me') throw new Bad('Answer "me" or "not_me".');
   await q('UPDATE findme_matches SET confirmed=true WHERE employee_id=$1 AND photo=$2', [req.user.id, m.photo]);
@@ -785,6 +797,29 @@ r.put('/admin/findme/profile-faces/:id', loader, async (req, res) => {
   res.json({ ok: true });
 });
 
+// "That's not me" reports for administrators: the photo, who reported it, and how often that person has reported photos
+// (so someone untagging themselves out of shyness stands out). Not them = hidden from that person; It is them = stays.
+r.get('/admin/findme/reports', admin, async (req, res) => {
+  const all = new Map((await galleryPhotos()).map(p => [p.key, p]));
+  const rows = await many(`SELECT m.employee_id, m.photo, m.distance, m.review, m.reported_at, m.reviewed_at,
+      e.first_name || ' ' || e.last_name AS name, r.first_name || ' ' || r.last_name AS reviewed_by,
+      (SELECT count(*)::int FROM findme_matches x WHERE x.employee_id=m.employee_id AND x.reported_at > now() - interval '90 days') AS reports_90d,
+      (SELECT count(*)::int FROM findme_matches x WHERE x.employee_id=m.employee_id AND x.review='kept') AS kept_total
+    FROM findme_matches m JOIN employees e ON e.id=m.employee_id LEFT JOIN employees r ON r.id=m.reviewed_by
+    WHERE m.review IS NOT NULL ORDER BY (m.review='pending') DESC, m.reported_at DESC LIMIT 300`);
+  res.json({ reports: rows.map(x => ({ ...x, th: (all.get(x.photo) || {}).th || x.photo, distance: Number(x.distance) })) });
+});
+r.put('/admin/findme/reports', admin, async (req, res) => {
+  const b = req.body || {};
+  const empId = Number(b.employee_id) || 0, photo = String(b.photo || '');
+  if (!['not_them', 'them'].includes(b.decision)) throw new Bad('Choose "Not them" or "It is them".');
+  const m = await one('SELECT * FROM findme_matches WHERE employee_id=$1 AND photo=$2 AND review IS NOT NULL', [empId, photo]);
+  if (!m) throw new Bad('That report is gone.', 404);
+  if (b.decision === 'not_them') await q(`UPDATE findme_matches SET not_me=true, confirmed=false, review='removed', reviewed_by=$3, reviewed_at=now() WHERE employee_id=$1 AND photo=$2`, [empId, photo, req.user.id]);
+  else await q(`UPDATE findme_matches SET not_me=false, confirmed=true, review='kept', reviewed_by=$3, reviewed_at=now() WHERE employee_id=$1 AND photo=$2`, [empId, photo, req.user.id]);
+  await audit(req.user.id, 'findme.report_decided', `employee:${empId}`, { decision: b.decision, photo });
+  res.json({ ok: true });
+});
 r.get('/admin/findme', admin, async (req, res) => {
   const cfg = await config();
   const people = await many(`SELECT c.employee_id, e.first_name || ' ' || e.last_name AS name, c.basis, c.consented_at, c.expires_at, c.withdrawn_at, c.ended_reason,
@@ -796,6 +831,7 @@ r.get('/admin/findme', admin, async (req, res) => {
       (SELECT count(*)::int FROM findme_consents WHERE ended_reason='withdrawn') AS withdrawn,
       (SELECT count(*)::int FROM findme_matches WHERE NOT not_me) AS matches,
       (SELECT count(*)::int FROM findme_matches WHERE not_me) AS not_me,
+      (SELECT count(*)::int FROM findme_matches WHERE review='pending') AS reports_pending,
       (SELECT count(*)::int FROM findme_matches WHERE confirmed) AS confirmed,
       (SELECT count(*)::int FROM findme_groups WHERE employee_id IS NULL) AS open_groups,
       (SELECT count(*)::int FROM findme_groups WHERE employee_id IS NOT NULL) AS named_groups,

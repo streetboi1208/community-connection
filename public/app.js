@@ -2368,7 +2368,17 @@
         const j = jobs[i++];
         try {
           const p = await preparePhoto(j.file);
-          const r = await api('POST', `/admin/import/albums/${j.album}/photos`, { ...p, batch, sort: j.sort || 0 });
+          // The app can be briefly unreachable (an update restarting it, a dropped connection): wait and try again, so
+          // a short blip doesn't leave a run of photos behind. Photos already saved are never duplicated.
+          let r;
+          for (let t = 0; ; t++) {
+            try { r = await api('POST', `/admin/import/albums/${j.album}/photos`, { ...p, batch, sort: j.sort || 0 }); break; }
+            catch (e) {
+              const blip = !e.status || e.status >= 500 || e.status === 429;
+              if (!blip || t >= 4) { if (blip) e.message = "the app couldn't be reached (it may have been restarting). Upload the same folder again: photos already saved are skipped"; else if (e.status === 413) e.message = 'this photo is too large to send'; throw e; }
+              await new Promise(res => setTimeout(res, [3, 8, 15, 30][t] * 1000));
+            }
+          }
           if (r.added) out.added++; else out.skipped++;
           if (p.taken_on && (!out.dates[j.album] || p.taken_on < out.dates[j.album])) out.dates[j.album] = p.taken_on;
         } catch (e) { out.failed.push(`${j.label || j.file.name}: ${/decode|source|Image/i.test(e.message) || e.name === 'EncodingError' ? "this browser can't open that file type (try Safari for HEIC, or convert to JPG)" : e.message}`); }

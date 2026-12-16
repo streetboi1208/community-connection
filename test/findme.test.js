@@ -138,10 +138,26 @@ test('checking photos: only real gallery photos count, matches above the strictn
 test('"not me" hides a photo; "that\'s me" confirms and adds a sample up to the limit', async () => {
   const keys = (await C.eve.get('/api/findme/todo')).data.photos.map(p => p.key);
   await C.eve.post('/api/findme/results', { checked: keys.slice(0, 6), matches: keys.slice(0, 6).map(k => ({ key: k, distance: 0.4 })) });
-  assert.equal((await C.eve.post('/api/findme/photos/answer', { key: keys[0], answer: 'not_me' })).status, 200);
-  assert.ok(!(await C.eve.get('/api/findme/photos')).data.photos.some(p => p.key === keys[0]));
+  // "That's not me" doesn't untag: the photo stays, marked for an administrator to check (Eddie, Dec 16 2026).
+  const rep = await C.eve.post('/api/findme/photos/answer', { key: keys[0], answer: 'not_me' });
+  assert.equal(rep.status, 200); assert.equal(rep.data.review, 'pending');
+  assert.equal((await C.eve.get('/api/findme/photos')).data.photos.find(p => p.key === keys[0]).review, 'pending');
+  assert.ok(await one(`SELECT 1 FROM inbox WHERE employee_id=$1 AND title LIKE 'Find Me%'`, [ID.ada]), 'administrators are told');
+  assert.equal((await C.mia.get('/api/admin/findme/reports')).status, 403);
+  let reps = (await C.ada.get('/api/admin/findme/reports')).data.reports;
+  assert.equal(reps.length, 1); assert.equal(reps[0].employee_id, ID.eve); assert.equal(reps[0].reports_90d, 1);
+  // "It is them": stays, and the person can't report it again.
+  assert.equal((await C.ada.put('/api/admin/findme/reports', { employee_id: ID.eve, photo: keys[0], decision: 'them' })).status, 200);
+  assert.equal((await C.eve.post('/api/findme/photos/answer', { key: keys[0], answer: 'not_me' })).status, 400);
+  // "Not them": hidden from the person.
+  await C.eve.post('/api/findme/photos/answer', { key: keys[5], answer: 'not_me' });
+  assert.equal((await C.ada.put('/api/admin/findme/reports', { employee_id: ID.eve, photo: keys[5], decision: 'not_them' })).status, 200);
+  const left = (await C.eve.get('/api/findme/photos')).data.photos;
+  assert.ok(!left.some(p => p.key === keys[5])); assert.ok(left.some(p => p.key === keys[0]));
+  reps = (await C.ada.get('/api/admin/findme/reports')).data.reports;
+  assert.deepEqual(reps.map(r => r.review).sort(), ['kept', 'removed']);
   let added = 0;
-  for (const k of keys.slice(1, 6)) added += (await C.eve.post('/api/findme/photos/answer', { key: k, answer: 'me', descriptor: near(EVE) })).data.added ? 1 : 0;
+  for (const k of keys.slice(1, 5)) added += (await C.eve.post('/api/findme/photos/answer', { key: k, answer: 'me', descriptor: near(EVE) })).data.added ? 1 : 0;
   assert.equal(added, FM.MAX_SAMPLES - 1, 'selfie + 4 more');
   assert.equal((await one('SELECT count(*)::int AS n FROM findme_samples WHERE employee_id=$1', [ID.eve])).n, FM.MAX_SAMPLES);
   assert.equal((await C.eve.post('/api/findme/photos/answer', { key: '/not/in/list.jpg', answer: 'me' })).status, 400);
@@ -462,8 +478,9 @@ test('faces from a Face Groups scan fill Photos of You without the phone re-read
   const run2 = (await C.mia.post('/api/admin/findme/runs', { albums: [target.id] })).data.run;
   await C.mia.post(`/api/admin/findme/runs/${run2}/faces`, { photos: [ps[3]], faces: [{ photo: ps[3], box, descriptor: near(KIM, 0.03, 32) }] });
   assert.ok(await one('SELECT 1 FROM findme_matches WHERE employee_id=$1 AND photo=$2', [kimId, ps[3]]));
-  // "Not me" still sticks.
+  // A "not me" an administrator upheld still sticks after the next sync.
   assert.equal((await kim.post('/api/findme/photos/answer', { key: ps[0], answer: 'not_me' })).status, 200);
+  await C.ada.put('/api/admin/findme/reports', { employee_id: kimId, photo: ps[0], decision: 'not_them' });
   await kim.get('/api/findme');
   assert.ok(!(await kim.get('/api/findme/photos')).data.photos.some(p => p.key === ps[0]));
 });

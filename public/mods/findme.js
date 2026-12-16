@@ -128,7 +128,7 @@
     <li>The 128 numbers are a biometric identifier under Texas law. They're stored encrypted in the app, used only to find you in CNB's photo gallery, and <b>never sold, shared or sent to any outside company</b>.</li>
     <li>Your phone checks gallery photos and tells the app which ones look like you. Other people's faces are compared on your phone and thrown away, never saved.</li>
     <li>Your Photos of You list is yours. Nobody ever sees your face template. When Photo Search is on, people CNB allows (Administrators, and any groups or people they add) can look up the gallery photos you're in for a stated reason, such as a retirement or recognition. Every search is logged with who searched and why.</li>
-    <li>It can be wrong. You'll be asked "That's me" or "Not me", and you can hide any photo.</li>
+    <li>It can be wrong. If a photo isn't you, tap "That's not me" and an administrator will check it. Photos stay in your list until they do.</li>
     <li><b>Deleting:</b> your face template and matches are deleted when you leave CNB, after 12 months without using Find Me, or if CNB stops using Find Me. HR can also have them deleted.</li>
     <li>Questions: ask HR or Eddie Montoya. Terms version ${d.termsVersion}.</li></ul></div>`;
 
@@ -191,10 +191,10 @@
         ${left ? '<div class="btnrow" style="margin-top:8px"><button class="btn red sm" id="fmGo" type="button">Check now</button></div>' : ''}</div>`
       : `<div class="fm-step"><h2>Find More Photos</h2><p class="muted" style="margin-top:0">These photos came from face groups an admin named. Add a selfie and your phone can find more.</p><button class="btn red sm" id="fmNew" type="button">Add a selfie</button></div>`}
       <div class="fm-step"><h2>Photos of You <small class="muted" style="font-size:1rem">(${photos.length})</small></h2>
-        ${photos.length ? '<p class="muted" style="margin:0">Tap "That\'s me" to confirm, or "Not me" to hide a photo. Confirming helps find you better.</p>' : '<p class="muted">None yet.</p>'}
+        ${photos.length ? '<p class="muted" style="margin:0">These are the photos you\'re in. If one isn\'t you, tap "That\'s not me" and an administrator will check it.</p>' : '<p class="muted">None yet.</p>'}
         <div class="fm-grid" id="fmGrid">${photos.map((p, i) => `<div class="fm-ph" data-i="${i}"><button class="open" type="button" data-open="${i}" aria-label="Open photo"><img src="${esc(p.th)}" alt="" loading="lazy"></button>
           <small>${esc(photoDate(p.date))}</small>
-          ${p.confirmed ? '<div class="tag">✓ You</div>' : `<div class="acts"><button class="yes" data-me="${i}" type="button">That's me</button><button data-not="${i}" type="button">Not me</button></div>`}</div>`).join('')}</div></div>
+          ${p.review === 'pending' ? '<div class="tag">Sent to an admin to check</div>' : p.review === 'kept' ? '<div class="tag">✓ You</div>' : `<div class="acts"><button data-not="${i}" type="button">That's not me</button></div>`}</div>`).join('')}</div></div>
       <div class="fm-step"><h2>Your Find Me Settings</h2>
         <p style="margin:0 0 6px">${d.consent.basis === 'in_app' ? `You agreed on ${esc(fmtDate(d.consent.at))}.` : `On since ${esc(fmtDate(d.consent.at))}${d.consent.basisDoc ? `, under ${esc(d.consent.basisDoc)}` : ''}.`} Using Find Me keeps your face data; after 12 months without use it's deleted.</p>
         <p class="muted" style="margin:0 0 10px">${d.samples} face sample${d.samples === 1 ? '' : 's'} saved (up to ${d.maxSamples}).</p>
@@ -208,7 +208,7 @@
       const o = e.target.closest('[data-open]'), me = e.target.closest('[data-me]'), no = e.target.closest('[data-not]');
       if (o) { const p = photos[Number(o.dataset.open)]; const ov = document.createElement('div'); ov.className = 'fm-big'; ov.innerHTML = `<img src="${esc(p.src)}" alt=""><button class="btn ghost sm" type="button">Close</button>`; ov.addEventListener('click', () => ov.remove()); document.body.appendChild(ov); return; }
       if (no) {
-        try { await api('POST', '/findme/photos/answer', { key: photos[Number(no.dataset.not)].key, answer: 'not_me' }); no.closest('.fm-ph').remove(); toast('Hidden.'); } catch (err) { toast(err.message); }
+        try { await api('POST', '/findme/photos/answer', { key: photos[Number(no.dataset.not)].key, answer: 'not_me' }); no.closest('.acts').outerHTML = '<div class="tag">Sent to an admin to check</div>'; toast('Thanks. An administrator will check this photo.'); } catch (err) { toast(err.message); }
         return;
       }
       if (me) {
@@ -393,7 +393,7 @@
 
   // ---------- Administrators: #/admin/findme ----------
   const ACT = { 'findme.consented': 'Started Find Me', 'findme.renewed': 'Renewed', 'findme.enrolled': 'Took a selfie', 'findme.checked': 'Checked photos', 'findme.confirmed': 'That\'s me', 'findme.search': 'Photo search', 'findme.search_download': 'Photo search ZIP', 'findme.search_settings': 'Photo search access', 'findme.face_assigned': 'Moved a face', 'findme.profile_face': 'Headshot face',
-    'findme.not_me': 'Not me', 'findme.deleted': 'Face data deleted', 'findme.deleted_all': 'Deleted everyone\'s face data', 'findme.settings': 'Settings changed',
+    'findme.not_me': '"That\'s not me" report', 'findme.report_decided': 'Decided a "not me" report', 'findme.deleted': 'Face data deleted', 'findme.deleted_all': 'Deleted everyone\'s face data', 'findme.settings': 'Settings changed',
     'findme.group_run': 'Found faces in albums', 'findme.group_named': 'Named a face group', 'findme.group_deleted': 'Deleted a face group', 'findme.face_removed': 'Removed a face from a group',
     'findme.unnamed_deleted': 'Unnamed faces deleted (30 days)' };
   async function vAdmin() {
@@ -436,8 +436,10 @@
         <div class="panel"><h2>How It's Built</h2><p class="muted" style="margin:0">Model: ${esc(d.model)} (open source, MIT license), runs in each person's browser. Selfies and photos are never uploaded for this. Templates are stored encrypted. Face data is deleted after ${Math.round(d.limits.expireDays / 30)} months without use, when someone leaves, or by an admin here.</p></div></div></div>
       <div class="panel"><h2>Consent Records</h2><p class="muted" style="margin-top:0">Who has Find Me on, under what consent, and when it ended. No face data is shown here. Employees can't delete their own face data (personnel policy); delete it here if HR asks.</p>
         <table class="fm-log"><thead><tr><th>Person</th><th>How</th><th>Since</th><th>Ends</th><th>Ended</th><th></th></tr></thead><tbody>${d.people.map(p => `<tr><td>${esc(p.name)}</td><td>${{ company: 'Named in a face group', profile: 'Headshot (profile photo)', paper: 'Paper form (took own selfie)', in_app: 'Agreed in app' }[p.basis] || esc(p.basis)}</td><td>${esc(fmtDate(p.consented_at))}</td><td>${p.withdrawn_at ? '' : esc(fmtDate(p.expires_at))}</td><td>${p.withdrawn_at ? `${esc(fmtDate(p.withdrawn_at))} (${esc(why[p.ended_reason] || p.ended_reason || '')})` : ''}</td><td>${p.withdrawn_at ? '' : `<button class="linkbtn" type="button" data-del="${p.employee_id}" data-name="${esc(p.name)}">Delete face data</button>`}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">None yet.</td></tr>'}</tbody></table></div>
+      <div id="fmReportBox"></div>
       <div id="fmSearchBox"></div>
       <div class="panel"><h2>Activity Log</h2><table class="fm-log"><tbody>${d.log.map(x => `<tr><td>${esc(new Date(x.created_at).toLocaleString('en-US', { dateStyle: 'short', timeStyle: 'short' }))}</td><td>${esc(x.who || 'Automatic')}</td><td>${esc(ACT[x.action] || x.action)}</td><td>${detail(x)}</td></tr>`).join('') || '<tr><td class="muted">Nothing yet.</td></tr>'}</tbody></table></div>`;
+    reportPanel(document.getElementById('fmReportBox'));
     searchPanel(document.getElementById('fmSearchBox'));
     const f = document.getElementById('fmSet');
     f.threshold.addEventListener('input', () => { document.getElementById('fmThV').textContent = Number(f.threshold.value).toFixed(2); });
@@ -499,6 +501,24 @@
     });
   }
   // Administrators: who may use Photo Search (panel on #/admin/findme).
+  // "That's not me" reports: an administrator decides. Many reports from one person stand out (shy untagging).
+  async function reportPanel(el) {
+    const { get, api, toast } = C();
+    let rs;
+    try { rs = (await get('/admin/findme/reports')).reports; } catch (err) { el.innerHTML = ''; return; }
+    const open = rs.filter(r => r.review === 'pending'), done = rs.filter(r => r.review !== 'pending').slice(0, 30);
+    const when = t => t ? new Date(t).toLocaleString('en-US', { dateStyle: 'short', timeStyle: 'short' }) : '';
+    el.innerHTML = `<div class="panel"><h2>"That's Not Me" Reports ${open.length ? `<span class="pill">${open.length} to check</span>` : ''}</h2>
+      <p class="muted" style="margin-top:0">Find Me counts every match as the person. "That's not me" doesn't untag anyone: it comes here. Check the photo, then choose. People with many reports are flagged so shy untagging stands out.</p>
+      ${open.length ? `<div class="fm-grid">${open.map((r, i) => `<div class="fm-ph"><a href="${esc(r.photo)}" target="_blank" rel="noopener"><img src="${esc(r.th)}" alt="" loading="lazy"></a>
+        <small><b>${esc(r.name)}</b> · ${esc(when(r.reported_at))}<br>${r.reports_90d} report${r.reports_90d === 1 ? '' : 's'} in 90 days${r.reports_90d >= 5 ? ' <b style="color:var(--red)">· check with them</b>' : ''}</small>
+        <div class="acts"><button data-rep="${i}" data-dec="not_them" type="button">Not them</button><button class="yes" data-rep="${i}" data-dec="them" type="button">It is them</button></div></div>`).join('')}</div>` : '<p class="muted">Nothing to check.</p>'}
+      ${done.length ? `<details style="margin-top:8px"><summary>Decided (${done.length})</summary><table class="fm-log"><tbody>${done.map(r => `<tr><td>${esc(when(r.reviewed_at))}</td><td>${esc(r.name)}</td><td>${r.review === 'kept' ? 'It is them (kept)' : 'Not them (removed)'}</td><td>${esc(r.reviewed_by || '')}</td></tr>`).join('')}</tbody></table></details>` : ''}</div>`;
+    el.querySelectorAll('[data-rep]').forEach(b => b.addEventListener('click', async () => {
+      const r = open[Number(b.dataset.rep)];
+      try { await api('PUT', '/admin/findme/reports', { employee_id: r.employee_id, photo: r.photo, decision: b.dataset.dec }); toast('Saved.'); reportPanel(el); } catch (err) { toast(err.message); }
+    }));
+  }
   async function searchPanel(el) {
     const { get, api, esc, toast } = C();
     const [d, pp] = await Promise.all([get('/admin/findme/search'), get('/admin/findme/people').catch(() => ({ people: [] }))]);
