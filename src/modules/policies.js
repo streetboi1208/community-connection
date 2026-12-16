@@ -1,5 +1,6 @@
 'use strict';
-// HR policies as hidden sources for Ledger (Eddie, Dec 16 2026).
+// CNB policies as hidden sources for Ledger (Eddie, Dec 16 2026). Started with six HR policies, then the bank's
+// full 2026 policy set (about 66 files, 170,000+ words) from Eddie's Research folder.
 // Eddie gave six CNB policies (Acceptable Use, Employee Handbook, Suspected Misconduct and Dishonesty, Insider Trading,
 // ADA, Arbitration) to sit "hidden within The 601 in case people ask questions".
 // Rules:
@@ -10,11 +11,16 @@
 //   - HR and legal topics: Ledger says what the policy says, never decides how it applies to someone, never gives legal
 //     advice, and points people to Human Resources for their own situation (src/assistant.js).
 //   - A new version replaces the old one in Ledger at once; old versions stay for the record (Administrators only).
+//   - Each policy has an audience: who Ledger may answer from it (everyone, officers, executives, Administrators).
+//     Every policy starts as "everyone" (Eddie, Dec 16 2026); Administrators can narrow one on its page.
+//   - The whole set is far too long to send with every question, so Ledger gets only the sections that best match
+//     the question (relevant() below: keyword ranking over policy name, section heading and words).
 // Files are small (largest is about 550 KB), so the original file is kept in Postgres with its words and sections.
 const express = require('express');
 const { q, one, many, audit, setting } = require('../db');
 const { Bad, str, int, isoDate } = require('../util');
 const T = require('../policy-text');
+const S = require('../policy-search');
 
 const name = 'policies';
 const FILE_MAX = 15 * 1024 * 1024;
@@ -28,6 +34,9 @@ async function migrate(pool) {
     created_by int REFERENCES employees(id) ON DELETE SET NULL,
     created_at timestamptz NOT NULL DEFAULT now(),
     updated_at timestamptz NOT NULL DEFAULT now())`);
+  await pool.query(`ALTER TABLE hr_policies ADD COLUMN IF NOT EXISTS audience text NOT NULL DEFAULT 'all'`);
+  await pool.query(`DO $$ BEGIN ALTER TABLE hr_policies ADD CONSTRAINT hr_policies_audience_chk CHECK (audience IN ('all','officers','executives','admins'));
+    EXCEPTION WHEN duplicate_object THEN NULL; END $$`);
   await pool.query(`CREATE UNIQUE INDEX IF NOT EXISTS hr_policies_title_idx ON hr_policies (lower(title))`);
   await pool.query(`CREATE TABLE IF NOT EXISTS hr_policy_versions (
     id serial PRIMARY KEY,
@@ -51,9 +60,24 @@ const isAdmin = u => !!u && (u.roles || []).includes('admin');
 async function perms(user) { return isAdmin(user) ? ['policies.manage'] : []; }
 const admin = (req, res, next) => {
   if (!req.user) return res.status(401).json({ error: 'Please sign in.' });
-  if (!isAdmin(req.user)) return res.status(403).json({ error: 'Only Administrators can see HR policies.' });
+  if (!isAdmin(req.user)) return res.status(403).json({ error: 'Only Administrators can see these policies.' });
   next();
 };
+
+// ---------- who Ledger may answer from a policy ----------
+const AUDIENCES = ['all', 'officers', 'executives', 'admins'];
+// Everyone, for every policy, until Eddie revisits the split (Eddie, Dec 16 2026: "everyone for now, we'll look at
+// this later"). Administrators can narrow any policy on its page.
+const suggestAudience = () => 'all';
+// The audiences this person is in. Administrators are in all of them.
+async function audiencesFor(user) {
+  if (!user) return ['all'];
+  if ((user.roles || []).includes('admin')) return AUDIENCES;
+  const e = await one('SELECT officer, executive, officer_title FROM employees WHERE id=$1', [user.id]).catch(() => null);
+  const exec = !!(e && (e.executive || require('../auth').EXEC_TITLE.test(e.officer_title || '')));
+  const officer = exec || !!(e && (e.officer || e.officer_title));
+  return ['all', ...(officer ? ['officers'] : []), ...(exec ? ['executives'] : [])];
+}
 
 // ---------- reading an upload ----------
 // body: { file_name, data (base64), pages: [text per page] (PDFs, read in the admin's browser) }
@@ -88,7 +112,7 @@ function readUpload(body) {
     guess: { title: T.guessTitle(fileName), effective_date: T.guessDate(all.replace(/\u0001/g, '')) } };
 }
 const preview = u => ({ file_name: u.fileName, file_type: u.type, page_count: u.pageCount, words: u.words, blank_pages: u.blank,
-  title: u.guess.title, effective_date: u.guess.effective_date,
+  title: u.guess.title, effective_date: u.guess.effective_date, audience: suggestAudience(u.guess.title),
   sections: u.sections.map(s => ({ n: s.n, heading: s.heading, page: s.page, words: s.words, start: s.body.slice(0, 160) })) });
 
 async function addVersion(client, policyId, u, effective, note, userId) {
@@ -101,21 +125,38 @@ async function addVersion(client, policyId, u, effective, note, userId) {
 }
 
 // ---------- for Ledger ----------
-// Every section of the current version of each switched-on policy. Ids look like "P3-12" (policy 3, section 12).
-async function ledgerItems() {
-  if ((await setting('hr_policies_in_ledger', true)) === false) return [];
-  const rows = await many(`SELECT p.id, p.title, to_char(v.effective_date,'YYYY-MM-DD') AS effective, v.sections, v.file_type
+// Every section of the current version of each switched-on policy, with a search index, kept in memory until a
+// policy changes. Ids look like "P3-12" (policy 3, section 12).
+let cache = { key: null, items: [] };
+async function allItems() {
+  const k = await one(`SELECT COALESCE(string_agg(p.id || ':' || v.id || ':' || p.active || ':' || p.audience || ':' || md5(p.title), ',' ORDER BY p.id), '') AS k
+      FROM hr_policies p JOIN hr_policy_versions v ON v.policy_id=p.id AND v.is_current`).catch(() => null);
+  if (!k) return [];
+  if (cache.key === k.k) return cache.items;
+  const rows = await many(`SELECT p.id, p.title, p.audience, to_char(v.effective_date,'YYYY-MM-DD') AS effective, v.sections
       FROM hr_policies p JOIN hr_policy_versions v ON v.policy_id=p.id AND v.is_current
-     WHERE p.active ORDER BY lower(p.title)`).catch(() => []);
-  const out = [];
+     WHERE p.active ORDER BY lower(p.title)`);
+  const items = [];
   for (const p of rows) {
     for (const s of p.sections || []) {
-      out.push({ id: `P${p.id}-${s.n}`, section: `HR policy: ${p.title} (effective ${p.effective})`, title: s.heading, body: s.body, product: false, policy: true,
-        meta: { policy: p.title, effective: p.effective, page: s.page || null } });
+      items.push({ id: `P${p.id}-${s.n}`, section: `CNB policy: ${p.title} (effective ${p.effective})`, title: s.heading, body: s.body, product: false, policy: true,
+        audience: p.audience, meta: { policy: p.title, effective: p.effective, page: s.page || null } });
     }
   }
-  return out;
+  S.index(items);
+  cache = { key: k.k, items };
+  return items;
 }
+// The sections this person may get answers from (all of them when no user is given: tests and admin tools).
+async function ledgerItems(user) {
+  if ((await setting('hr_policies_in_ledger', true)) === false) return [];
+  const items = await allItems();
+  if (!user) return items;
+  const aud = await audiencesFor(user);
+  return items.filter(x => aud.includes(x.audience));
+}
+// The sections that best match a question (and the person's earlier questions), up to a word budget.
+const relevant = (items, query, opts) => S.search(items, query, opts);
 
 // ---------- routes (Administrators only) ----------
 const r = express.Router();
@@ -123,7 +164,7 @@ const pid = req => int(req.params.id, 'Policy', { min: 1 });
 const send = fn => async (req, res, next) => { try { await fn(req, res); } catch (e) { if (e instanceof Bad) return res.status(e.status).json({ error: e.message }); next(e); } };
 
 r.get('/admin/policies', admin, send(async (req, res) => {
-  const list = await many(`SELECT p.id, p.title, p.active, p.updated_at,
+  const list = await many(`SELECT p.id, p.title, p.active, p.audience, p.updated_at,
       v.id AS version_id, to_char(v.effective_date,'YYYY-MM-DD') AS effective_date, v.file_name, v.file_type, v.page_count, v.word_count,
       jsonb_array_length(v.sections) AS section_count, v.uploaded_at, ub.first_name || ' ' || ub.last_name AS uploaded_by,
       (SELECT count(*)::int FROM hr_policy_versions x WHERE x.policy_id=p.id) AS versions
@@ -134,7 +175,7 @@ r.get('/admin/policies', admin, send(async (req, res) => {
 }));
 
 r.get('/admin/policies/:id', admin, send(async (req, res) => {
-  const p = await one('SELECT id, title, active FROM hr_policies WHERE id=$1', [pid(req)]);
+  const p = await one('SELECT id, title, active, audience FROM hr_policies WHERE id=$1', [pid(req)]);
   if (!p) throw new Bad('That policy was not found.', 404);
   const versions = await many(`SELECT v.id, to_char(v.effective_date,'YYYY-MM-DD') AS effective_date, v.file_name, v.file_type, v.page_count, v.word_count, v.note, v.is_current,
       v.uploaded_at, ub.first_name || ' ' || ub.last_name AS uploaded_by, jsonb_array_length(v.sections) AS section_count
@@ -159,7 +200,8 @@ r.post('/admin/policies', admin, send(async (req, res) => {
   let id;
   try {
     await client.query('BEGIN');
-    id = (await client.query('INSERT INTO hr_policies (title, created_by) VALUES ($1,$2) RETURNING id', [title, req.user.id])).rows[0].id;
+    const aud = AUDIENCES.includes(b.audience) ? b.audience : suggestAudience(title);
+    id = (await client.query('INSERT INTO hr_policies (title, audience, created_by) VALUES ($1,$2,$3) RETURNING id', [title, aud, req.user.id])).rows[0].id;
     await addVersion(client, id, u, eff, str(b.note, 'Note', { max: 300, required: false }), req.user.id);
     await client.query('COMMIT');
   } catch (e) { await client.query('ROLLBACK'); throw e; } finally { client.release(); }
@@ -187,14 +229,16 @@ r.post('/admin/policies/:id/versions', admin, send(async (req, res) => {
 
 // Rename, or switch a policy on or off for Ledger.
 r.put('/admin/policies/:id', admin, send(async (req, res) => {
-  const p = await one('SELECT id, title, active FROM hr_policies WHERE id=$1', [pid(req)]);
+  const p = await one('SELECT id, title, active, audience FROM hr_policies WHERE id=$1', [pid(req)]);
   if (!p) throw new Bad('That policy was not found.', 404);
   const b = req.body || {};
   const title = b.title != null ? str(b.title, 'Policy name', { max: 120 }) : p.title;
   const active = b.active != null ? !!b.active : p.active;
+  if (b.audience != null && !AUDIENCES.includes(b.audience)) throw new Bad('Pick who Ledger may answer.');
+  const audience = b.audience != null ? b.audience : p.audience;
   if (title.toLowerCase() !== p.title.toLowerCase() && await one('SELECT 1 FROM hr_policies WHERE lower(title)=lower($1)', [title])) throw new Bad(`"${title}" is already here.`, 409);
-  await q('UPDATE hr_policies SET title=$2, active=$3, updated_at=now() WHERE id=$1', [p.id, title, active]);
-  await audit(req.user.id, 'hr_policy.edit', `hr_policy:${p.id}`, { title, active });
+  await q('UPDATE hr_policies SET title=$2, active=$3, audience=$4, updated_at=now() WHERE id=$1', [p.id, title, active, audience]);
+  await audit(req.user.id, 'hr_policy.edit', `hr_policy:${p.id}`, { title, active, audience });
   res.json({ ok: true });
 }));
 
@@ -255,4 +299,4 @@ r.put('/admin/policies-settings', admin, send(async (req, res) => {
   res.json({ ok: true, inLedger: on });
 }));
 
-module.exports = { name, migrate, perms, router: r, ledgerItems, readUpload, FILE_MAX };
+module.exports = { name, migrate, perms, router: r, ledgerItems, relevant, readUpload, suggestAudience, audiencesFor, AUDIENCES, FILE_MAX };
