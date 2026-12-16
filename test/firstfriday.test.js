@@ -271,15 +271,17 @@ test('game clock, hidden answers, per-person questions, cheat flags, drawing 3 w
     }
   };
   const right = r => r.opts.find(o => qs.includes(o));
-  // Dee: all right except "Color 0" where she picks "Nope".
-  const dg = await playAll('dee', r => (r.q === 'Color 0?' ? 'Nope' : right(r)), 4);
+  // Dee: all right except her first round, where she picks "Nope". (Each person gets 5 of the 6 rounds at random,
+  // so a fixed question such as "Color 0" is missing from her set 1 time in 6 and the copy check had nothing to find.)
+  let wrongQ = null;
+  const dg = await playAll('dee', r => { wrongQ = wrongQ || r.q; return r.q === wrongQ ? 'Nope' : right(r); }, 4);
   assert.equal(dg.hidden, true); assert.equal(dg.score, undefined);
   const deeItems = (await one('SELECT items FROM ff_plays WHERE room_id=$1 AND employee_id=$2', [rid, id.dee])).items;
   assert.equal(deeItems.length, 5, '5 of the 6 rounds per person');
   // Eli gets the same set as Dee (so the copy check has something to compare) and copies her answers.
   await C.eli.post(`/api/ff/rooms/${rid}/start`);
   await q('UPDATE ff_plays SET items=$3 WHERE room_id=$1 AND employee_id=$2', [rid, id.eli, JSON.stringify(deeItems)]);
-  await playAll('eli', r => (r.q === 'Color 0?' ? 'Nope' : right(r)), 4);
+  await playAll('eli', r => (r.q === wrongQ ? 'Nope' : right(r)), 4);
   await playAll('fay', right, 1);   // fast: answers in about a second each
   await playAll('ann', r => 'Nope', 4);  // under the 50% minimum
   // Leaderboard hides scores until the end; winners can't be drawn early.
@@ -312,7 +314,7 @@ test('game clock, hidden answers, per-person questions, cheat flags, drawing 3 w
   // After the end: everyone sees the winners and their own answers.
   const dd = (await C.dee.get(`/api/ff/rooms/${rid}/play`)).data;
   assert.equal(dd.phase, 'over'); assert.equal(dd.winners.picked.length, 2); assert.ok(dd.winners.picked.some(x => x.me));
-  assert.equal(dd.right, 4); assert.equal(dd.review.length, 5); assert.ok(dd.review.some(x => x.answer === 'Nope' && x.ok === false && x.right === 'Red'));
+  assert.equal(dd.right, 4); assert.equal(dd.review.length, 5); assert.ok(dd.review.some(x => x.answer === 'Nope' && x.ok === false && x.right === qs[Number(wrongQ.match(/\d+/)[0])]));
   assert.equal((await C.bob.get(`/api/ff/rooms/${rid}/board`)).data.top.length, 4);
 });
 
