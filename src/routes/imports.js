@@ -7,6 +7,7 @@ const { q, one, many, tx, audit } = require('../db');
 const A = require('../auth');
 const { Bad, str, int, bool, isoDate, toCsv } = require('../util');
 const I = require('../imports');
+const Org = require('../org-import');
 const pii = require('../pii');
 const Pts = require('../points');
 const Est = require('../estimates');
@@ -43,6 +44,22 @@ r.post('/roster', admin, async (req, res) => {
     const done = await I.commitRoster(c, p, { deactivateMissing, actorId: req.user.id, fileName: b.file && b.file.name });
     await audit(req.user.id, 'import.roster', `batch:${done.batch}`, { ...done, file: b.file && b.file.name }, c);
     return { ok: true, committed: true, summary, result: done };
+  });
+  res.json(out);
+});
+
+// ---------- supervisors and floors (HR's "Active Employees and Supervisors" file) ----------
+r.post('/org', admin, async (req, res) => {
+  const b = req.body || {};
+  const commit = b.commit === true;
+  const out = await tx(async c => {
+    const pv = await Org.previewOrg(c, b);
+    const s = pv.summary;
+    if (!commit) return { ok: !s.loopsOpen, committed: false, summary: s };
+    if (s.loopsOpen) throw new Bad('Pick who is at the top of each reporting loop first.');
+    const done = await Org.commitOrg(c, pv, { actorId: req.user.id, fileName: b.file && b.file.name });
+    await audit(req.user.id, 'import.org', `batch:${done.batch}`, { file: b.file && b.file.name, ...done, floorScope: s.hqOnly ? 'hq' : 'all' }, c);
+    return { ok: true, committed: true, summary: s, result: done };
   });
   res.json(out);
 });

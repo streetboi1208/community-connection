@@ -1,4 +1,5 @@
 'use strict';
+const { normFloor, floorLabel } = require('../floors');
 // Shirt order boards (Eddie, Dec 15 2026): one board per event or opportunity that gives out shirts, e.g. the CNB
 // Wrapping Party. Names wait on the side until someone drags (or taps) them onto a size, XS to 4XL. The board
 // builds the order list with a count per size and the names in it, as a CSV or a printable sheet.
@@ -302,7 +303,7 @@ r.put('/shirt-orders/:id/people/:pid', async (req, res) => {
   // Floor lives on the employee (so the next order has it too). Only for people linked to an employee.
   if (b.floor !== undefined) {
     if (!p.employee_id) throw new Bad('Floors are kept for employees only.');
-    const f = String(b.floor || '').trim().slice(0, 20) || null;
+    const f = normFloor(String(b.floor || '').slice(0, 40));
     await q('UPDATE employees SET floor=$2 WHERE id=$1', [p.employee_id, f]);
     await audit(req.user.id, 'shirtorder.floor', 'employees:' + p.employee_id, { floor: f });
   }
@@ -400,7 +401,7 @@ ul{list-style:none;margin:0;padding:0;font-size:11pt;line-height:1.3}li{display:
     if (!l) return '<div class="lab"></div>';
     const me = l.shirts[0], fam = l.shirts.slice(1), n = l.shirts.length;
     return `<div class="lab ${fam.length >= 5 ? 'n7' : fam.length >= 3 ? 'n5' : ''}"><div class="ev">${h(o.title)}</div>
-<div class="top"><div><div class="nm">${h(l.name)}</div><div class="wh">${l.branch ? `<b>${h(l.branch)}</b>` : ''}${l.floor ? `${l.branch ? ' · ' : ''}Floor ${h(l.floor)}` : ''}</div></div>
+<div class="top"><div><div class="nm">${h(l.name)}</div><div class="wh">${l.branch ? `<b>${h(l.branch)}</b>` : ''}${l.floor ? `${l.branch ? ' · ' : ''}${h(floorLabel(l.floor))}` : ''}</div></div>
 <div class="sz${me.size ? '' : ' q'}">${h(me.size ? shirtText(o, me) : '?')}</div></div>
 ${fam.length ? `<div class="fh">Family shirts</div><ul>${fam.map(x => `<li><span>${h(x.name)}</span><b>${h(shirtText(o, x))}</b></li>`).join('')}</ul>` : ''}
 <div class="cnt">${n} shirt${n === 1 ? '' : 's'} in this bag</div></div>`;

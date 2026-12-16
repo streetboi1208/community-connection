@@ -29,7 +29,7 @@ r.get('/me', async (req, res) => {
   if (!req.user) return res.json({ user: null });
   const p = await one(
     `SELECT e.id, e.first_name, e.last_name, e.username, e.roles, e.market_id, m.name AS market, b.name AS branch,
-            d.name AS department, e.branch_id, e.department_id, e.emp_no, e.manager_name, e.manager_id, e.info_confirmed_at,
+            d.name AS department, e.branch_id, e.department_id, e.emp_no, e.manager_name, e.manager_id, e.info_confirmed_at, e.floor,
             COALESCE((SELECT mm.first_name || ' ' || mm.last_name FROM employees mm WHERE mm.id=e.manager_id), e.manager_name) AS manager,
             e.title, e.officer, e.culture_committee, e.phone, e.personal_email, e.text_consent_at, e.shirt_size, e.must_change,
             EXISTS (SELECT 1 FROM profile_photos pp WHERE pp.employee_id=e.id) AS has_photo

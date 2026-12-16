@@ -12,6 +12,8 @@
   const roles = () => (S.me && S.me.roles) || [];
   const hasAdmin = () => roles().length > 0;
   const n1 = x => (Math.round(x * 10) / 10).toLocaleString('en-US');
+  // Headquarters floor: stored "10" or "Ground", shown "10th floor" / "Ground floor".
+  const floorLabel = f => { if (!f) return ''; const n = Number(f); if (!Number.isInteger(n)) return /floor/i.test(f) ? f : `${f} floor`; return `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' })[n % 10] || 'th'} floor`; };
   const n2 = x => (Math.round(x * 100) / 100).toLocaleString('en-US', { maximumFractionDigits: 2 });
   const money = x => '$' + Math.round(x).toLocaleString('en-US');
   const d8 = iso => new Date(iso + 'T12:00:00');
@@ -1473,7 +1475,7 @@
     const { user: p } = await get('/me');
     main.innerHTML = `<h1>${esc(p.first_name + ' ' + p.last_name)}</h1>
       <div class="detail even"><div class="panel"><h2>About You</h2>
-        <dl class="facts"><dt>${I.org}Market</dt><dd>${esc(p.market)}</dd><dt>${I.pin}Branch</dt><dd>${esc(p.branch || '—')}</dd><dt>${I.people}Department</dt><dd>${esc(p.department || '—')}</dd>
+        <dl class="facts"><dt>${I.org}Market</dt><dd>${esc(p.market)}</dd><dt>${I.pin}Branch</dt><dd>${esc(p.branch || '—')}</dd>${p.floor ? `<dt>${I.pin}Floor</dt><dd>${esc(floorLabel(p.floor))}</dd>` : ''}<dt>${I.people}Department</dt><dd>${esc(p.department || '—')}</dd>
         <dt>${I.star}Title</dt><dd>${esc(p.title || '—')}</dd><dt>${I.user}Manager</dt><dd>${esc(p.manager || p.manager_name || '—')}</dd>
         <dt>${I.list}Employee #</dt><dd>${esc(p.emp_no)}</dd>
         <dt>${I.user}Username</dt><dd>${esc(p.username)}</dd>${p.roles.length ? `<dt>${I.star}Roles</dt><dd>${p.roles.map(r => ROLE[r]).join(', ')}</dd>` : ''}</dl>
@@ -1969,7 +1971,7 @@
         <button class="btn ghost">Search</button>${filtersOn ? '<button class="btn ghost" type="button" id="pclr">Clear</button>' : ''}
       </form>
       <div class="tablewrap"><table class="stbl tight" data-nosmart><thead><tr>${sortTh('name', 'Name')}${sortTh('market', 'Market / branch')}${full ? sortTh('dept', 'Department') : ''}${sortTh('signin', 'Sign-in')}<th>Roles</th>${full ? sortTh('hours', 'Hours this year', 'num') : ''}</tr></thead><tbody>
-      ${rows.length ? rows.map(p => `<tr class="click" data-id="${p.id}"><td><a href="#/admin/person/${p.id}">${esc(p.first_name + ' ' + p.last_name)}</a>${p.active ? '' : ' <span class="pill">Inactive</span>'}<br><small class="muted">${esc(p.emp_no)}</small></td><td>${esc(p.market)}<br><small class="muted">${esc(p.branch || '')}</small></td>${full ? `<td>${esc(p.department || '')}</td>` : ''}<td>${p.username ? esc(p.username) : '<span class="muted">None yet</span>'}</td><td>${p.roles.map(r => ROLE[r]).join(', ')}</td>${full ? `<td class="num">${p.ytd_min == null ? '—' : hrs(p.ytd_min)}</td>` : ''}</tr>`).join('') : `<tr><td colspan="${full ? 6 : 4}" class="muted">No one matches. Try clearing a filter.</td></tr>`}
+      ${rows.length ? rows.map(p => `<tr class="click" data-id="${p.id}"><td><a href="#/admin/person/${p.id}">${esc(p.first_name + ' ' + p.last_name)}</a>${p.active ? '' : ' <span class="pill">Inactive</span>'}<br><small class="muted">${esc(p.emp_no)}</small></td><td>${esc(p.market)}<br><small class="muted">${esc([p.branch, floorLabel(p.floor)].filter(Boolean).join(' · '))}</small></td>${full ? `<td>${esc(p.department || '')}</td>` : ''}<td>${p.username ? esc(p.username) : '<span class="muted">None yet</span>'}</td><td>${p.roles.map(r => ROLE[r]).join(', ')}</td>${full ? `<td class="num">${p.ytd_min == null ? '—' : hrs(p.ytd_min)}</td>` : ''}</tr>`).join('') : `<tr><td colspan="${full ? 6 : 4}" class="muted">No one matches. Try clearing a filter.</td></tr>`}
       </tbody></table></div>
       <div class="btnrow pager" style="justify-content:space-between;align-items:center"><small class="muted">${total ? `${((page - 1) * per + 1).toLocaleString('en-US')} to ${Math.min(page * per, total).toLocaleString('en-US')} of ${total.toLocaleString('en-US')} people` : '0 people'}</small>
         ${pages > 1 ? `<span class="btnrow"><button class="btn sm ghost" type="button" data-pg="${page - 1}" ${page <= 1 ? 'disabled' : ''}>Previous</button><span class="muted">Page ${page} of ${pages}</span><button class="btn sm ghost" type="button" data-pg="${page + 1}" ${page >= pages ? 'disabled' : ''}>Next</button></span>` : ''}</div>`;
@@ -2004,6 +2006,7 @@
           <div class="field"><label>Branch</label><select class="input" name="branch_id"><option value="">—</option>${brs.map(b => `<option value="${b.id}" ${b.id === p.branch_id ? 'selected' : ''}>${esc(b.name)}</option>`).join('')}</select></div>
           <div class="field"><label>Department</label><select class="input" name="department_id"><option value="">—</option>${S.meta.departments.map(dd => `<option value="${dd.id}" ${dd.id === p.department_id ? 'selected' : ''}>${esc(dd.name)}</option>`).join('')}</select></div>
           <div class="field"><label>Title</label><input class="input" name="title" value="${esc(p.title || '')}"></div>
+          <div class="field"><label for="pfloor">Floor</label><input class="input" id="pfloor" name="floor" value="${esc(p.floor || '')}" maxlength="20" placeholder="${p.branch === 'Midland HQ' ? 'For example 10 or Ground' : 'Headquarters only'}"><small>${p.floor ? esc(floorLabel(p.floor)) + '. ' : ''}From HR's file (Data imports). Used on shirt labels.</small></div>
           ${org ? `<div class="span"><div id="pmgr"></div><small class="muted">${p.manager_name && p.manager_name !== p.manager_link ? `HR roster says: ${esc(p.manager_name)}. ` : ''}Managers see their own team's volunteering and can ask ${esc(S.asst ? S.asst.name : 'the AI assistant')} about the people who report to them, and only them.</small></div>`
             : `<div class="field"><label>Manager</label><input class="input" value="${esc(p.manager_link || p.manager_name || '')}" disabled></div>`}
         </div>
@@ -2040,7 +2043,7 @@
     $('#ef').addEventListener('submit', async e => {
       e.preventDefault();
       const f = e.target;
-      const body = { first_name: f.first_name.value, last_name: f.last_name.value, title: f.title.value, officer: f.officer.checked, active: f.active.checked,
+      const body = { first_name: f.first_name.value, last_name: f.last_name.value, title: f.title.value, floor: f.floor.value, officer: f.officer.checked, active: f.active.checked,
         ...(f.is_manager && !f.is_manager.disabled ? { is_manager: f.is_manager.checked } : {}),
         ...(f.executive && !f.executive.disabled ? { executive: f.executive.checked } : {}),
         branch_id: f.branch_id.value || null, department_id: f.department_id.value || null,
@@ -2137,7 +2140,7 @@
   }
 
   // ================= Data imports (Administrators; Marketing sees Event photos) =================
-  const IMPORT_TABS = [['roster', 'Employee profiles', 'data.import'], ['history', 'Past events and hours', 'data.import'], ['photos', 'Event photos', 'photos.manage'],
+  const IMPORT_TABS = [['roster', 'Employee profiles', 'data.import'], ['org', 'Supervisors & floors', 'data.import'], ['history', 'Past events and hours', 'data.import'], ['photos', 'Event photos', 'photos.manage'],
     ['faces', 'Profile photos', 'data.import'], ['sample', 'Sample data', 'data.import'], ['log', 'Import history', 'data.import']];
   const fileB64 = file => new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(String(fr.result).split(',')[1] || ''); fr.onerror = () => rej(new Error('Could not read that file.')); fr.readAsDataURL(file); });
   const blobB64 = blob => fileB64(blob);
@@ -2160,7 +2163,7 @@
       <p class="muted" style="margin:0">Load CNB's real employees, past events, hours and photos. Every file is checked first and nothing is saved until you press Import. Importing the same file again won't create duplicates.</p>
       <div class="toolbar" role="tablist">${tabs.map(t => `<a class="chip" role="tab" href="#/admin/import/${t[0]}" aria-pressed="${t[0] === tab}">${esc(t[1])}</a>`).join('')}</div><div id="itab"></div>`;
     const el = $('#itab');
-    ({ roster: impRoster, history: impHistory, photos: impPhotos, faces: impFaces, sample: impSample, log: impLog })[tab](el);
+    ({ roster: impRoster, org: impOrg, history: impHistory, photos: impPhotos, faces: impFaces, sample: impSample, log: impLog })[tab](el);
   }
 
   // A file picker + Check + Import flow shared by the roster and history imports.
@@ -2216,6 +2219,51 @@
             s.sample.map(x => `<tr><td class="num">${x.line}</td><td>${esc(x.emp_no)}</td><td>${esc(x.name)}</td><td>${esc(x.email || '')}</td><td>${esc(x.market)}</td><td>${esc(x.branch || '')}</td><td>${esc(x.department || '')}</td><td>${esc(x.title || '')}${x.officer_title ? `<br><small class="muted">${esc(x.officer_title)}</small>` : ''}</td><td>${x.active ? 'Yes' : 'No'}</td><td>${A2[x.action]}${x.link_from ? ` (${esc(x.link_from)})` : ''}</td></tr>`))}`;
       }
     });
+  }
+
+  // Supervisors and floors from HR's "Active Employees and Supervisors" file: updates only who people report to and their floor.
+  function impOrg(el) {
+    el.innerHTML = `<div class="panel" style="max-width:980px"><h2>Supervisors &amp; Floors (from HR)</h2>
+      <p class="muted" style="margin:0">Upload HR's active employees file with each person's supervisor and headquarters floor. This updates only <b>who each person reports to</b> and <b>their floor</b>; names, titles and branches stay as they are (use Employee profiles for those). People are matched by work email, then employee number, then name.</p>
+      <p style="margin:0"><b>Columns read:</b> work email (or employee number, or name), supervisor (HR's "Supervisor_Primary" works, as LAST, FIRST), floor ("HeadquarterFloor#" works: 10th, 2nd, Ground). Phone numbers and other columns are ignored.</p>
+      <div class="field"><label for="impf">Excel (.xlsx) or CSV file</label><input class="input" type="file" id="impf" accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"></div>
+      <label class="toggle"><input type="checkbox" id="hqOnly" checked><span class="sw"></span><small>Floors for Midland HQ people only (remote and other branches get no floor, even if HR lists one)</small></label>
+      <div class="btnrow"><button class="btn ghost" id="ichk" disabled>Check file</button><button class="btn red" id="igo" disabled>Import</button></div>
+      <div id="iout" aria-live="polite"></div><small class="muted">The file is read on the server and not stored. Every import can be undone from Import history.</small></div>`;
+    let file = null; const tops = {};
+    const reset = () => { $('#igo').disabled = true; $('#iout').innerHTML = ''; };
+    $('#hqOnly').addEventListener('change', reset);
+    $('#impf').addEventListener('change', async e => {
+      const f = e.target.files[0]; reset(); if (!f) return;
+      if (f.size > 8 * 1024 * 1024) { file = null; return toast('That file is over 8 MB.'); }
+      file = { name: f.name, data: await fileB64(f) }; $('#ichk').disabled = false;
+    });
+    const render = (r, done) => {
+      const s = r.summary;
+      const ch = s.changes.filter(x => x.manager || x.floor);
+      return `<div class="note ${s.loopsOpen || s.unmatched.length ? '' : 'ok'}"><b>${done ? 'Imported.' : 'Check complete.'}</b> ${s.matched} of ${s.rows} rows matched · ${s.supervisorsLinked} supervisors found · ${s.managerChanges} manager changes · ${s.floorChanges} floors set${s.floorCleared ? ` · ${s.floorCleared} floors cleared` : ''}${s.floorSkipped ? ` · ${s.floorSkipped} floors outside Midland HQ not loaded` : ''}${s.loopsOpen ? ` · <b>${s.loopsOpen} reporting loop${s.loopsOpen === 1 ? '' : 's'} to settle before importing</b>` : ''}</div>
+        ${s.loops.length ? `<h3>Reporting Loops</h3><p class="muted" style="margin:0">These people are listed as reporting to each other. Pick who is at the top; that person won't have a manager in the app.</p>
+          ${s.loops.map(l => `<div class="field"><label>${l.people.map(x => esc(x.name)).join(' ↔ ')}</label><select class="input" data-loop="${esc(l.key)}"><option value="">Who is at the top?</option>${l.people.map(x => `<option value="${x.id}" ${l.top === x.id ? 'selected' : ''}>${esc(x.name)}${x.title ? ` (${esc(x.title)})` : ''}</option>`).join('')}</select></div>`).join('')}` : ''}
+        ${s.unmatched.length ? `<h3>Not Matched (skipped)</h3>${problemsTable(s.unmatched)}` : ''}
+        ${s.supervisorProblems.length ? `<h3>Supervisors Not Found (skipped)</h3>${tbl(['Supervisor in file', 'Rows', 'Problem'], s.supervisorProblems.map(x => `<tr><td>${esc(x.name)}</td><td class="num">${x.count}</td><td>${esc(x.problem)}</td></tr>`))}` : ''}
+        ${s.warnings.length ? `<h3>Please Check</h3><ul>${s.warnings.map(w => `<li>Row ${w.line}: ${esc(w.problem)}</li>`).join('')}</ul>` : ''}
+        ${s.outsideHq.length ? `<h3>Floors Outside Midland HQ</h3><p class="muted" style="margin:0">HR lists a floor for these people, but their branch isn't Midland HQ.${s.hqOnly ? ' They get no floor.' : ' They will be loaded because "Floors for Midland HQ people only" is off.'}</p>${tbl(['Name', 'Branch', 'Floor'], s.outsideHq.map(x => `<tr><td>${esc(x.name)}</td><td>${esc(x.branch || '')}</td><td>${esc(floorLabel(x.floor))}</td></tr>`))}` : ''}
+        ${s.ignoredColumns && s.ignoredColumns.length ? `<p class="muted" style="margin:0">Not loaded: ${s.ignoredColumns.map(esc).join(', ')}.</p>` : ''}
+        <h3>What Changes (${ch.length})</h3>${tbl(['Name', 'Branch', 'Reports to', 'Floor'], ch.map(x => `<tr><td>${esc(x.name)}</td><td>${esc(x.branch)}</td><td>${x.manager ? `${x.manager.from ? `<s class="muted">${esc(x.manager.from)}</s> → ` : ''}${x.manager.to ? esc(x.manager.to) : '<i>No manager (top)</i>'}` : '<span class="muted">No change</span>'}</td><td>${x.floor ? `${x.floor.from ? `<s class="muted">${esc(floorLabel(x.floor.from))}</s> → ` : ''}${x.floor.to ? esc(floorLabel(x.floor.to)) : '<i>Cleared</i>'}` : '<span class="muted">No change</span>'}</td></tr>`))}`;
+    };
+    const run = async commit => {
+      const btn = commit ? $('#igo') : $('#ichk'); btn.disabled = true; const label = btn.textContent; btn.textContent = commit ? 'Importing…' : 'Checking…';
+      try {
+        const r = await api('POST', '/admin/import/org', { file, commit, floorScope: $('#hqOnly').checked ? 'hq' : 'all', tops });
+        $('#iout').innerHTML = render(r, commit && r.committed);
+        $('#iout').querySelectorAll('[data-loop]').forEach(sel => sel.addEventListener('change', () => { tops[sel.dataset.loop] = Number(sel.value) || null; run(false); }));
+        $('#igo').disabled = !r.ok || (commit && r.committed);
+        if (commit && r.committed) toast('Supervisors and floors updated.');
+      } catch (err) { $('#iout').innerHTML = `<p class="err">${esc(err.message)}</p>`; }
+      btn.textContent = label; if (!commit) btn.disabled = false;
+    };
+    $('#ichk').addEventListener('click', () => run(false));
+    $('#igo').addEventListener('click', async () => { if (await ask('Update supervisors and floors from this file?', { yes: 'Import', danger: false })) run(true); });
   }
 
   const PKIND = { volunteer: 'Volunteer (nonprofit)', bank: 'CNB volunteer event', board: 'Board service', evening: 'Evening dinner or event', luncheon: 'Luncheon', social: 'Off-the-clock event', training: 'Training' };
@@ -2616,22 +2664,23 @@
 
   async function impLog(el) {
     const { rows } = await get('/admin/import/batches');
-    const K = { roster: 'Employee roster', history: 'Events and hours', photos: 'Event photos', profile_photos: 'Profile photos', sample_clear: 'Sample data cleared', remove_year: 'Year removed' };
+    const K = { roster: 'Employee roster', history: 'Events and hours', photos: 'Event photos', profile_photos: 'Profile photos', sample_clear: 'Sample data cleared', remove_year: 'Year removed', org: 'Supervisors & floors' };
     const what = b => {
       const s = b.summary || {};
       if (b.kind === 'roster') return `${s.added || 0} new, ${s.updated || 0} updated, ${s.linked || 0} linked${s.deactivated ? `, ${s.deactivated} marked former` : ''}`;
       if (b.kind === 'history') return `${s.hoursAdded || 0} hour records, ${s.boardHoursAdded ? s.boardHoursAdded + ' board service, ' : ''}${s.eventHoursAdded ? s.eventHoursAdded + ' event attendance, ' : ''}${s.guestsAdded || 0} friends and family, ${s.eventsCreated || 0} events`;
       if (b.kind === 'remove_year') return `Removed ${s.year}: ${s.hours || 0} hour records, ${s.eventHours || 0} event attendance, ${s.guests || 0} friends and family, ${s.events || 0} events`;
+      if (b.kind === 'org') return `${s.managers || 0} supervisors set, ${s.floors || 0} floors set${s.unmatched ? `, ${s.unmatched} rows not matched` : ''}`;
       if (b.kind === 'photos') return `${s.photos || 0} photos in ${s.albums || 0} album(s)`;
       if (b.kind === 'sample_clear') return `${s.fictionalPeople || 0} people, ${s.events || 0} events${s.keptDemo ? '' : `, ${s.demoAccountsRemoved || 0} demo sign-ins`}`;
       return '';
     };
     el.innerHTML = `<div class="panel" style="max-width:980px"><h2>Import History</h2>${tbl(['When', 'What', 'File', 'Result', 'By', ''], rows.map(b => `<tr><td>${esc(new Date(b.created_at).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' }))}</td><td>${K[b.kind] || b.kind}</td><td><small>${esc(b.file_name || '')}</small></td><td>${esc(what(b))}</td><td>${esc(b.by || '')}</td>
-      <td>${b.undone_at ? '<span class="pill">Undone</span>' : ['history', 'photos'].includes(b.kind) ? `<button class="btn sm ghost" data-undo="${b.id}">Undo</button>` : ''}</td></tr>`))}
-      <small class="muted">Undo removes the hours, friends-and-family records, events and photos that import added. Roster imports can't be undone; import a corrected file instead.</small></div>`;
+      <td>${b.undone_at ? '<span class="pill">Undone</span>' : ['history', 'photos', 'org'].includes(b.kind) ? `<button class="btn sm ghost" data-undo="${b.id}">Undo</button>` : ''}</td></tr>`))}
+      <small class="muted">Undo removes the hours, friends-and-family records, events and photos that import added. Undoing a supervisors and floors import puts everyone's previous manager and floor back. Roster imports can't be undone; import a corrected file instead.</small></div>`;
     el.querySelectorAll('[data-undo]').forEach(b => b.addEventListener('click', async () => {
       if (!await ask('Undo this import? Everything it added will be removed.', { yes: 'Undo import' })) return;
-      try { const r2 = await api('POST', `/admin/import/batches/${b.dataset.undo}/undo`); toast(`Removed ${r2.removed.hours} hour records, ${r2.removed.events} events, ${r2.removed.photos} photos.`); impLog(el); } catch (err) { toast(err.message); }
+      try { const r2 = await api('POST', `/admin/import/batches/${b.dataset.undo}/undo`); toast(r2.removed.restored != null ? `Put back the previous manager and floor for ${r2.removed.restored} people.` : `Removed ${r2.removed.hours} hour records, ${r2.removed.events} events, ${r2.removed.photos} photos.`); impLog(el); } catch (err) { toast(err.message); }
     }));
   }
 
