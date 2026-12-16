@@ -118,3 +118,9 @@ read those photos again: when someone opens Find Me, the app compares their own 
 with the stored faces and fills in Photos of You. New scans are matched right away against everyone who has a face on file
 (consent active, not opted out). Photos in scanned albums count as checked; the phone only reads photos nobody has scanned.
 "Not me" answers still stick.
+
+## Faces are read automatically after an upload (Dec 16 2026)
+Event photos (one event or a folder of events): when the upload finishes, the same page reads the faces in the new
+albums (needs Face Groups access: Marketing or Administrators) and shows "Find Me is up to date". Keep the page open
+until it says so. If it's interrupted, Face Groups pre-ticks every album that hasn't been checked yet, and can check more
+than 50 albums in one go.
