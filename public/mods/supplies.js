@@ -9,7 +9,7 @@
   const SLBL = { Pending: 'Waiting for approval', Approved: 'Approved', Sent: 'On the way', Delivered: 'Delivered', Denied: 'Not approved', Cancelled: 'Cancelled' };
   const SCLS = { Pending: 'warn', Approved: '', Sent: '', Delivered: 'ok', Denied: 'bad', Cancelled: '' };
   const pill = s => `<span class="pill ${SCLS[s] || ''}">${SLBL[s] || s}</span>`;
-  const LVL = { ok: ['OK', 'ok'], reorder: ['Reorder', 'warn'], on_order: ['On order', ''], out: ['Out', 'bad'] };
+  const LVL = { ok: ['OK', 'ok'], reorder: ['Reorder', 'warn'], on_order: ['On order', ''], out: ['Out', 'bad'], untracked: ['Not counted yet', ''] };
   const PH = '<span class="pill warn" title="Placeholder to show the idea. Only managers see it; it can\'t be ordered.">Placeholder</span>';
   const tabs = (list, cur, attr) => `<div class="notif">${list.map(([k, l]) => `<button class="chip" type="button" data-${attr}="${k}" aria-pressed="${cur === k}">${l}</button>`).join('')}</div>`;
 
@@ -28,7 +28,10 @@
     if (tab === 'order') {
       const div = E.divisions.find(d => d.id === st.div);
       const items = E.items.filter(i => i.division_id === st.div);
-      const cats = [...new Set(items.map(i => i.category))];
+      // Same order as the bank's old order form: Paper, Teller, Edible, then anything else.
+      const FORM = ['Paper Supplies', 'Teller Supplies', 'Edible Consumables', 'Flags'];
+      const rank = c => { const i = FORM.indexOf(c); return i < 0 ? 99 : i; };
+      const cats = [...new Set(items.map(i => i.category))].sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
       const inCart = Object.entries(st.cart).filter(([id, n]) => n > 0 && items.some(i => i.id === Number(id)));
       const appr = div && (div.approval === 'manager' ? (E.me.hasManager ? 'Your manager approves it.' : 'The supplies team approves it (no manager on file for you).') : div.approval === 'division' ? `${esc(div.name)} approves it.` : 'No approval needed.');
       body = !can.length ? '<div class="empty">Nothing to order right now.</div>' : `
@@ -40,8 +43,8 @@
             : `<div class="field"><label for="su-d">Department</label><select class="input" id="su-d"><option value="">Pick a department</option>${E.departments.map(b => `<option value="${b.id}" ${st.dept === b.id ? 'selected' : ''}>${esc(b.name)}${b.id === E.me.department_id ? ' (yours)' : ''}</option>`).join('')}</select></div>`}
         </div><div class="note ok">Order today and it arrives <b>${day(E.deliveryIfToday)}</b>. Orders placed Monday through Thursday arrive that Friday; orders placed Friday arrive the following Friday.${E.holiday ? ' <b>That Friday is a bank holiday</b>, so the courier may deliver a day early or late.' : ''}</div></div>
         ${items.length ? cats.map(cat => `<section class="xsec"><div class="xsh"><h2>${esc(cat)}</h2></div><div class="list">${items.filter(i => i.category === cat).map(it => {
-          const n = st.cart[it.id] || 0; const max = Math.min(it.available, it.max || Infinity);
-          return `<div class="row" style="gap:10px;flex-wrap:wrap"><div class="grow" style="min-width:180px"><b>${esc(it.name)}</b>${it.placeholder ? ' ' + PH : ''}<br><small class="muted">${esc(it.unit)} · ${it.available ? it.available + ' available' : 'Out of stock'}${it.max ? ' · up to ' + it.max + ' per order' : ''}</small></div>
+          const n = st.cart[it.id] || 0; const max = Math.min(it.available == null ? Infinity : it.available, it.max || Infinity);
+          return `<div class="row" style="gap:10px;flex-wrap:wrap"><div class="grow" style="min-width:180px"><b>${esc(it.name)}</b>${it.placeholder ? ' ' + PH : ''}<br><small class="muted">${esc(it.unit)}${it.available == null ? '' : ' · ' + (it.available ? it.available + ' available' : 'Out of stock')}${it.max ? ' · up to ' + it.max + ' per order' : ''}</small></div>
             ${it.placeholder ? '<span class="muted">Placeholder</span>' : max > 0 ? `<div style="display:flex;align-items:center;gap:6px"><button class="btn sm ghost" type="button" data-sq="${it.id}|-1" aria-label="One less ${esc(it.name)}" ${n ? '' : 'disabled'}>−</button><input class="input" type="number" min="0" max="${max === Infinity ? '' : max}" data-sqn="${it.id}" value="${n}" style="width:64px;padding:6px;text-align:center" aria-label="How many ${esc(it.name)}"><button class="btn sm ghost" type="button" data-sq="${it.id}|1" aria-label="One more ${esc(it.name)}" ${n >= max ? 'disabled' : ''}>+</button></div>` : '<span class="pill bad">Out of stock</span>'}</div>`;
         }).join('')}</div></section>`).join('') : '<div class="empty">This list is being stocked. Check back soon.</div>'}
         <div class="panel" style="gap:10px"><h2>Your Order</h2>${inCart.length ? `<div class="summary">${inCart.map(([id, n]) => { const it = items.find(i => i.id === Number(id)); return `<div><span>${esc(it.name)} <small class="muted">(${esc(it.unit)})</small></span><b>${n}</b></div>`; }).join('')}</div>` : '<p class="muted" style="margin:0">Nothing added yet.</p>'}
@@ -102,7 +105,7 @@
       if (t.id === 'su-k') { st.forKind = t.value; return re(); }
       if (t.id === 'su-b') st.branch = Number(t.value) || null;
       if (t.id === 'su-d') st.dept = Number(t.value) || null;
-      if (t.dataset.sqn) { const it = E.items.find(i => i.id === Number(t.dataset.sqn)); st.cart[it.id] = Math.max(0, Math.min(Number(t.value) || 0, it.available, it.max || Infinity)); return re(); }
+      if (t.dataset.sqn) { const it = E.items.find(i => i.id === Number(t.dataset.sqn)); st.cart[it.id] = Math.max(0, Math.min(Number(t.value) || 0, it.available == null ? Infinity : it.available, it.max || Infinity)); return re(); }
     });
     P.addEventListener('input', e => { if (e.target.id === 'su-n') st.note = e.target.value; });
   }
@@ -142,15 +145,15 @@
       body = `<div class="kpis"><div class="kpi"><b>${real.length}</b><span>Items</span></div><div class="kpi"><b>${money(val)}</b><span>Value on hand, at cost</span></div><div class="kpi"><b>${low.length}</b><span>Need reordering</span></div><div class="kpi"><b>${real.filter(i => i.status === 'on_order').length}</b><span>On order from vendors</span></div></div>
         <div style="display:flex;gap:8px;flex-wrap:wrap"><a class="btn red" href="#/admin/supplies/item/new">${I.plus.replace('<svg', '<svg width="18" height="18"')}Add an item</a>${D.placeholders ? `<button class="btn ghost" type="button" id="saPh">Remove placeholders (${D.placeholders})</button>` : ''}</div>
         ${D.placeholders ? '<small class="muted">Items tagged Placeholder show the idea. Only managers see them and they can\'t be ordered. Add the real list on the Import tab.</small>' : ''}
-        ${c ? `<div class="panel" style="gap:10px"><h2>Count the Shelf: ${esc(c.name)}</h2><div class="formgrid"><div class="field"><label for="sa-cq">Actual count</label><input class="input" type="number" min="0" id="sa-cq" value="${c.stock}"></div><div class="field"><label for="sa-cn">Note</label><input class="input" id="sa-cn" maxlength="200" placeholder="e.g. Quarterly count"></div></div>${c.clover_item_id ? '<div class="note">This item\'s count comes from Clover. Change it in Clover, or it will be overwritten at the next sync.</div>' : ''}<div style="display:flex;gap:8px"><button class="btn red" type="button" id="saCSave">Save</button><button class="btn ghost" type="button" id="saCCancel">Cancel</button></div></div>` : ''}
+        ${c ? `<div class="panel" style="gap:10px"><h2>Count the Shelf: ${esc(c.name)}</h2><div class="formgrid"><div class="field"><label for="sa-cq">Actual count</label><input class="input" type="number" min="0" id="sa-cq" value="${c.stock == null ? '' : c.stock}"></div><div class="field"><label for="sa-cn">Note</label><input class="input" id="sa-cn" maxlength="200" placeholder="e.g. Quarterly count"></div></div>${c.clover_item_id ? '<div class="note">This item\'s count comes from Clover. Change it in Clover, or it will be overwritten at the next sync.</div>' : ''}<div style="display:flex;gap:8px"><button class="btn red" type="button" id="saCSave">Save</button><button class="btn ghost" type="button" id="saCCancel">Cancel</button></div></div>` : ''}
         <div class="panel" style="padding:0;overflow:auto"><table class="stbl"><thead><tr><th>Item</th><th>Status</th><th>On shelf</th><th>Held</th><th>Used, 90 days</th><th>Runs out</th><th>Vendor and lead time</th><th>Cost each</th><th>Last restock</th><th></th></tr></thead><tbody>
         ${items.map(i => { const [l, k] = LVL[i.status]; return `<tr><td><b>${esc(i.name)}</b>${i.placeholder ? ' ' + PH : ''}${i.active ? '' : ' <span class="pill">Hidden</span>'}${i.clover_item_id ? ' <span class="pill">Clover</span>' : ''}<br><small class="muted">${esc(i.category)} · ${esc(i.unit)}${st.dv === 'all' && D.divisions.length > 1 ? ' · ' + esc(divName(i.division_id)) : ''}</small></td>
-          <td><span class="pill ${k}">${l}</span>${i.why ? `<br><small class="muted">${esc(i.why)}</small>` : ''}${i.status === 'reorder' || i.status === 'out' ? `<br><small><b>${i.orderBy && i.orderBy > t && !/reorder point|None available/.test(i.why) ? 'Order by ' + day(i.orderBy) : 'Order now'}</b></small>` : ''}${i.onOrder ? `<br><small class="muted">${i.onOrder.n} due ${day(i.onOrder.next)}</small>` : ''}</td>
-          <td><b>${i.stock}</b><br><small class="muted">reorder at ${i.reorder_point}</small></td><td>${i.held}</td><td>${i.usedRecent}</td><td>${i.runsOut ? day(i.runsOut, true) : '<span class="muted">No recent use</span>'}</td>
+          <td><span class="pill ${k}">${l}</span>${i.why && i.status !== 'untracked' ? `<br><small class="muted">${esc(i.why)}</small>` : ''}${i.status === 'reorder' || i.status === 'out' ? `<br><small><b>${i.orderBy && i.orderBy > t && !/reorder point|None available/.test(i.why) ? 'Order by ' + day(i.orderBy) : 'Order now'}</b></small>` : ''}${i.onOrder ? `<br><small class="muted">${i.onOrder.n} due ${day(i.onOrder.next)}</small>` : ''}</td>
+          <td>${i.stock == null ? '<span class="muted">Count it</span>' : `<b>${i.stock}</b><br><small class="muted">reorder at ${i.reorder_point}</small>`}</td><td>${i.held}</td><td>${i.usedRecent}</td><td>${i.runsOut ? day(i.runsOut, true) : '<span class="muted">No recent use</span>'}</td>
           <td>${esc(i.vendor || '')}${i.vendor_sku ? `<br><small class="muted">#${esc(i.vendor_sku)}</small>` : ''}<br><small class="muted">${esc(i.leadLabel)} to restock</small></td><td>${money(i.unit_cost)}</td>
           <td>${i.lastRestock ? `${day(i.lastRestock.date, true)}<br><small class="muted">${i.lastRestock.qty} ordered</small>` : '<span class="muted">None yet</span>'}</td>
           <td style="white-space:nowrap"><button class="btn sm" type="button" data-sarst="${i.id}">Restock</button> <button class="btn sm ghost" type="button" data-sacnt="${i.id}">Count</button> <a class="btn sm ghost" href="#/admin/supplies/item/${i.id}">Edit</a></td></tr>`; }).join('') || '<tr><td colspan="10" class="muted">No items yet. Add one, or import a list.</td></tr>'}</tbody></table></div>
-        <small class="muted"><b>Reorder</b> shows when what's available (on the shelf minus what's held for open orders) reaches the reorder point, or when, at the last 90 days' rate of use, it will run out before a restock could arrive from the vendor. Managers of the division get one notice when an item needs reordering.</small>`;
+        <small class="muted"><b>Not counted yet</b> items can be ordered with no limit and no alerts until you count them (Count), receive a restock, or import an On hand number. <b>Reorder</b> shows when what's available (on the shelf minus what's held for open orders) reaches the reorder point, or when, at the last 90 days' rate of use, it will run out before a restock could arrive from the vendor. Managers of the division get one notice when an item needs reordering.</small>`;
     }
     if (tab === 'restock') {
       const it = st.restock && D.items.find(i => i.id === st.restock);
@@ -306,12 +309,13 @@
         ${isNew ? '<div class="field"><label for="si-s">Starting count on the shelf</label><input class="input" type="number" min="0" id="si-s" name="stock" value="0"></div>' : `<div class="field"><label>On shelf</label><input class="input" value="${it.stock}" disabled><small class="muted">Use Count or Restock on the Inventory tab.</small></div>`}
       </div>
       <label class="toggle"><input type="checkbox" name="active" ${it.active ? 'checked' : ''}><span class="sw"></span><small>Employees can order it</small></label>
+      <label class="toggle"><input type="checkbox" name="track_stock" ${it.track_stock !== false ? 'checked' : ''}><span class="sw"></span><small>Track the shelf count (limits orders to what's available and sends reorder alerts). Counting, receiving or importing a count turns this on.</small></label>
       ${it.placeholder ? '<div class="note">This is a <b>placeholder</b>: only managers see it, and it can\'t be ordered.</div>' : ''}
       <p class="err" id="siErr" hidden></p>
       <div class="btnrow"><button class="btn red" type="submit">${isNew ? 'Add item' : 'Save'}</button><a class="btn ghost" href="#/admin/supplies">Cancel</a></div></form>`;
     document.getElementById('siF').addEventListener('submit', async e => {
       e.preventDefault();
-      const fd = new FormData(e.target); const body = Object.fromEntries(fd.entries()); body.active = fd.get('active') === 'on';
+      const fd = new FormData(e.target); const body = Object.fromEntries(fd.entries()); body.active = fd.get('active') === 'on'; body.track_stock = fd.get('track_stock') === 'on';
       try { if (isNew) await api('POST', '/admin/supplies/items', body); else await api('PUT', '/admin/supplies/items/' + id, body); toast('Saved.'); st.tab = 'inv'; go('#/admin/supplies'); }
       catch (err) { showErr(document.getElementById('siErr'), err); }
     });

@@ -21,7 +21,9 @@ Separate from the points Rewards Store. Code: `src/modules/supplies.js`, `src/cl
   it will run out before a restock could arrive (vendor lead time: 2 weeks, 6 weeks, 6 months...). Division managers get one notice; it resets after a restock.
 - **Reports:** spend by branch, department, person, item, vendor and division; CSV of every order line.
 - **Import:** CSV template (Division, Item, Category, Unit, Vendor, Vendor item number, Cost each, On hand, Reorder point, Reorder quantity, Vendor lead time, Most per order). Dry run first.
-- **Placeholders:** 3 items tagged PLACEHOLDER show the idea. Only managers see them; they can't be ordered; "Remove placeholders" deletes them.
+- **CNB's list (loaded once on deploy):** the 34 items from the current order form (Paper Supplies 12, Teller Supplies 18, Edible Consumables 3, US Flag), in Branch and Operations Supplies. Names only: vendor, cost, unit and counts still need filling in (edit, or Import with the same names to update).
+- **Not counted yet:** items can be ordered with no limit and no alerts until someone counts the shelf, receives a restock, imports an On hand number, or links Clover. Then the count, holds and reorder alerts start.
+- **Placeholders:** the 3 PLACEHOLDER items are removed automatically when CNB's list loads.
 
 ## Clover (optional, OFF by default)
 

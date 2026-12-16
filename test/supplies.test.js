@@ -183,3 +183,27 @@ test('Clover: off by default; read pulls counts; print is double-locked', async 
   await C.admin.put('/api/admin/supplies/clover', { mode: 'off' });
   for (const k of ['CLOVER_MERCHANT_ID', 'CLOVER_API_TOKEN', 'CLOVER_ALLOW_WRITE']) delete process.env[k];
 });
+
+test("CNB's real list: 34 items, orderable before anyone counts, counting turns tracking on", async () => {
+  await q(`DELETE FROM settings WHERE key='supplies_cnb_list_loaded'`);
+  assert.equal(await S.loadCnbList(pool), 34);
+  assert.equal(await S.loadCnbList(pool), 0, 'loads once');
+  assert.equal((await one(`SELECT count(*)::int AS n FROM supply_items WHERE placeholder AND active`)).n, 0, 'placeholders go');
+  const s = (await C.emp.get('/api/supplies')).data;
+  const mints = s.items.find(i => i.name === 'CNB Mints');
+  const folders = s.items.find(i => i.name === 'New Account Folders');
+  assert.equal(mints.available, null); assert.equal(mints.category, 'Edible Consumables');
+  assert.equal(folders.unit, 'pack of 100'); assert.equal(folders.max, 4);
+  assert.ok(s.items.some(i => i.name === 'US Flag' && i.category === 'Flags'));
+  const r = await C.emp.post('/api/supplies/orders', { division_id: ops, for_kind: 'branch', lines: [{ item_id: mints.id, qty: 25 }] });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  await C.mgr.post(`/api/supplies/orders/${r.data.id}/decide`, { decision: 'approve' });
+  assert.match((await one('SELECT body FROM supply_emails WHERE order_id=$1', [r.data.id])).body, /left after this order: not counted yet/);
+  assert.equal((await C.admin.post(`/api/admin/supplies/orders/${r.data.id}`, { status: 'Sent' })).status, 200);
+  let it = (await C.admin.get('/api/admin/supplies')).data.items.find(i => i.id === mints.id);
+  assert.equal(it.status, 'untracked'); assert.equal(it.usedRecent, 25);
+  assert.equal((await C.admin.post(`/api/admin/supplies/items/${mints.id}/count`, { qty: 40 })).status, 200);
+  it = (await C.admin.get('/api/admin/supplies')).data.items.find(i => i.id === mints.id);
+  assert.equal(it.stock, 40); assert.equal(it.track_stock, true); assert.notEqual(it.status, 'untracked');
+  assert.equal((await C.emp.post('/api/supplies/orders', { division_id: ops, for_kind: 'branch', lines: [{ item_id: mints.id, qty: 41 }] })).status, 409);
+});

@@ -24,7 +24,8 @@
 //   - Marketing Swag: officers order (the Nov 15 swag rule); Marketing approves. Anyone with the Marketing role manages it.
 //   - Nobody approves their own order. Administrators can approve anything.
 //   - Stock is held when an order is placed and comes off the shelf when it is marked sent.
-//   - Placeholder items (3) show the idea; only managers see them, they can't be ordered, one click removes them.
+//   - CNB's real list (Eddie's order-form screenshots) loads once and replaces the 3 placeholders. Items start "not
+//     counted yet": orderable, no stock limits or alerts until someone counts, receives or imports a count.
 const express = require('express');
 const { q, one, many, tx, audit, setting } = require('../db');
 const { Bad, str, int, oneOf, isoDate, today, toCsv, parseCsv } = require('../util');
@@ -153,6 +154,8 @@ async function migrate(pool) {
     attempts int NOT NULL DEFAULT 0,
     created_at timestamptz NOT NULL DEFAULT now(),
     sent_at timestamptz)`);
+  // Items can be ordered before anyone has counted the shelf. Counting, receiving or importing a count turns tracking on.
+  await pool.query(`ALTER TABLE supply_items ADD COLUMN IF NOT EXISTS track_stock boolean NOT NULL DEFAULT true`);
   await pool.query(`INSERT INTO settings (key, value) VALUES ('supplies_clover_mode', '"off"') ON CONFLICT DO NOTHING`);
   // Two starting divisions, once. Admins rename or add more in Settings.
   const first = await pool.query(`INSERT INTO settings (key, value) VALUES ('supplies_seeded', 'true') ON CONFLICT DO NOTHING RETURNING key`);
@@ -163,6 +166,41 @@ async function migrate(pool) {
       ON CONFLICT (name) DO UPDATE SET name=EXCLUDED.name RETURNING id`)).rows[0].id;
     await addPlaceholders(pool, { ops, mkt });
   }
+  await loadCnbList(pool);
+}
+
+// CNB's real supply list (Eddie's screenshots of the current order form, Dec 16 2026), loaded once.
+// The form showed names only: vendor, cost, unit and counts are filled in by the supplies team (or a CSV import).
+// Items start "not counted yet" so branches can order them right away. The placeholders go away when this loads.
+const CNB_LIST = [
+  ['Paper Supplies', [['New Account Folders', 'pack of 100', 4], ['CNB Letterhead'], ['CNB Letterhead #10 Envelope'], ['CNB #9 Envelope (Return to CNB)'], ['CNB #10 Envelope (Window)'],
+    ['CNB #10 Envelope (No Window)'], ['CNB Notice Paper 8.5" x 11" (Three Part)'], ['Blank Certified Mailer (Box | CFM-LTR)', null, null, 'CFM-LTR'], ['CNB Note Pads (4x6)'],
+    ['CNB Certified Mailer (Flat | CFM-FBX)', null, null, 'CFM-FBX'], ['Debit Card Sleeves', 'case (2,500 sleeves)'], ['CNB Pens']]],
+  ['Teller Supplies', [['Arca Receipt Paper (Non-Thermal)'], ['Arca Ribbon (Ink)'], ['Change Order Slips'], ['Checking Deposit Slips'], ['Checking Withdrawal Slips'], ['Currency Straps'],
+    ['Deposit Correction Credit'], ['Deposit Correction Charge'], ['Digital Source Ink (Scanners)'], ['Fingerprint Pad'], ['Misc Debit'], ['Misc Credit'], ['Savings Withdrawal Slips'],
+    ['Savings Deposit Slips'], ['Teller Bags'], ['Teller Receipt Paper (Thermal)'], ['Teller Cash Envelope'], ['Teller Cleaning/Repair Supplies']]],
+  ['Edible Consumables', [['CNB Lollipops'], ['CNB Mints'], ['CNB Dog Treats']]],
+  ['Flags', [['US Flag']]]
+];
+async function loadCnbList(pool) {
+  const first = await pool.query(`INSERT INTO settings (key, value) VALUES ('supplies_cnb_list_loaded', 'true') ON CONFLICT DO NOTHING RETURNING key`);
+  if (!first.rowCount) return 0;
+  const d = (await pool.query(`SELECT id FROM supply_divisions WHERE staff_role IS NULL ORDER BY sort, id LIMIT 1`)).rows[0];
+  if (!d) return 0;
+  let n = 0;
+  for (const [cat, list] of CNB_LIST) {
+    for (const [nm, unit, max, sku] of list) {
+      const have = (await pool.query(`SELECT 1 FROM supply_items WHERE division_id=$2 AND lower(name)=lower($1) AND NOT placeholder`, [nm, d.id])).rowCount;
+      if (have) continue;
+      await pool.query(`INSERT INTO supply_items (division_id, name, category, unit, vendor_sku, max_per_order, track_stock, lead_days) VALUES ($1,$2,$3,$4,$5,$6,false,14)`,
+        [d.id, nm, cat, unit || 'each', sku || null, max || null]);
+      n++;
+    }
+  }
+  // Real items are in, so the made-up placeholders go (hidden instead if anyone ordered one).
+  await pool.query(`DELETE FROM supply_items i WHERE placeholder AND NOT EXISTS (SELECT 1 FROM supply_order_lines l WHERE l.item_id=i.id)`);
+  await pool.query(`UPDATE supply_items SET active=false WHERE placeholder`);
+  return n;
 }
 
 // [division key, name, category, unit, cost, stock, reorder point, reorder qty, lead days]
@@ -270,6 +308,10 @@ async function stockFacts(itemIds) {
 // Where an item stands. status: ok | reorder | on_order | out
 function forecast(it, f, on = today()) {
   const stock = num(it.stock); const held = f.held.get(it.id) || 0; const avail = r2(stock - held);
+  if (it.track_stock === false) {
+    return { stock: null, held, available: null, usedRecent: r2(f.used.get(it.id) || 0), perMonth: null, daysLeft: null, runsOut: null, orderBy: null,
+      leadLabel: leadLabel(it.lead_days), onOrder: f.onOrder.get(it.id) || null, lastRestock: f.last.get(it.id) || null, status: 'untracked', why: 'Not counted yet' };
+  }
   const used = f.used.get(it.id) || 0; const perDay = used / USE_DAYS;
   const oo = f.onOrder.get(it.id) || null;
   const daysLeft = perDay > 0 ? Math.max(0, Math.floor(avail / perDay)) : null;
@@ -297,7 +339,7 @@ const canOrderIn = (div, me) => div.active && (div.who_orders === 'all' || me.of
 async function courierEmail(c, orderId) {
   const o = (await c.query(`SELECT o.*, e.first_name || ' ' || e.last_name AS who, d.name AS division, d.notify_emails, a.first_name || ' ' || a.last_name AS approver
     FROM supply_orders o JOIN employees e ON e.id=o.employee_id JOIN supply_divisions d ON d.id=o.division_id LEFT JOIN employees a ON a.id=o.approved_by WHERE o.id=$1`, [orderId])).rows[0];
-  const lines = (await c.query(`SELECT l.*, i.stock FROM supply_order_lines l JOIN supply_items i ON i.id=l.item_id WHERE l.order_id=$1 ORDER BY l.id`, [orderId])).rows;
+  const lines = (await c.query(`SELECT l.*, i.stock, i.track_stock FROM supply_order_lines l JOIN supply_items i ON i.id=l.item_id WHERE l.order_id=$1 ORDER BY l.id`, [orderId])).rows;
   const held = await c.query(`SELECT l.item_id, sum(l.qty)::int AS n FROM supply_order_lines l JOIN supply_orders x ON x.id=l.order_id WHERE x.status = ANY($1::text[]) GROUP BY 1`, [OPEN]);
   const hm = new Map(held.rows.map(x => [x.item_id, x.n]));
   const fmt = iso => new Date(iso + 'T12:00:00Z').toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', timeZone: 'UTC' });
@@ -307,7 +349,7 @@ async function courierEmail(c, orderId) {
     `Deliver by: ${fmt(ymd(o.expected_date))}`,
     `Ordered by: ${o.who} on ${centralDate(o.created_at)}`,
     `Approved by: ${o.auto_approved ? 'automatic (no approval needed)' : o.approver || ''}`, '',
-    'Items:', ...lines.map(l => `- ${l.qty} x ${l.item_name} (${l.unit})${l.vendor ? ' | vendor: ' + l.vendor : ''} | left after this order: ${r2(num(l.stock) - (hm.get(l.item_id) || 0))}`),
+    'Items:', ...lines.map(l => `- ${l.qty} x ${l.item_name} (${l.unit})${l.vendor ? ' | vendor: ' + l.vendor : ''} | left after this order: ${l.track_stock ? r2(num(l.stock) - (hm.get(l.item_id) || 0)) : 'not counted yet'}`),
     ...(o.note ? ['', `Note from ${o.who}: ${o.note}`] : []), '',
     'Mark it sent in Community Connection when it leaves (Admin Desk > Supplies).'].join('\n');
   return { o, subject, body, to: o.notify_emails || [] };
@@ -391,7 +433,7 @@ r.get('/supplies', signedIn, async (req, res) => {
     items: items.map(it => {
       const fc = forecast(it, f, t);
       return { id: it.id, division_id: it.division_id, name: it.name, category: it.category, unit: it.unit, max: it.max_per_order, placeholder: it.placeholder,
-        available: Math.max(0, Math.floor(fc.available)) };
+        available: fc.available == null ? null : Math.max(0, Math.floor(fc.available)) };
     }),
     orders: orders.map(o => ({ ...o, total: num(o.total), expected_date: ymd(o.expected_date), delivered_date: ymd(o.delivered_date) })),
     branches, departments, today: t, deliveryIfToday: deliveryFriday(t), holiday: holidayOn(deliveryFriday(t)),
@@ -432,7 +474,7 @@ r.post('/supplies/orders', signedIn, async (req, res) => {
       if (!it || !it.active || it.division_id !== divisionId) throw new Bad('One of those items is no longer available.', 409);
       if (it.placeholder) throw new Bad(`${it.name} is a placeholder to show the idea. It can't be ordered.`, 409);
       if (it.max_per_order && qty > it.max_per_order) throw new Bad(`${it.name}: up to ${it.max_per_order} per order.`);
-      const avail = Math.floor(num(it.stock) - (held.get(id) || 0));
+      const avail = it.track_stock ? Math.floor(num(it.stock) - (held.get(id) || 0)) : Infinity;
       if (qty > avail) throw new Bad(avail > 0 ? `${it.name}: only ${avail} available right now.` : `${it.name} is out of stock.`, 409);
       total += qty * num(it.unit_cost);
     }
@@ -554,7 +596,7 @@ r.get('/admin/supplies', manage, async (req, res) => {
       notify_emails: d.notify_emails, active: d.active, sort: d.sort, staff: d.staff || [] })),
     items: items.map(it => ({ id: it.id, division_id: it.division_id, name: it.name, category: it.category, unit: it.unit, vendor: it.vendor, vendor_sku: it.vendor_sku, vendor_link: it.vendor_link,
       unit_cost: num(it.unit_cost), reorder_point: it.reorder_point, reorder_qty: it.reorder_qty, lead_days: it.lead_days, max: it.max_per_order, active: it.active, placeholder: it.placeholder,
-      clover_item_id: it.clover_item_id, clover_synced_at: it.clover_synced_at, ...forecast(it, f, t) })),
+      clover_item_id: it.clover_item_id, clover_synced_at: it.clover_synced_at, track_stock: it.track_stock, ...forecast(it, f, t) })),
     orders: orders.map(shapeOrder),
     restocks: restocks.map(x => ({ id: x.id, item_id: x.item_id, item: x.item, unit: x.unit, division_id: x.division_id, qty: x.qty, unit_cost: num(x.unit_cost), vendor: x.vendor, ref: x.ref,
       ordered: ymd(x.ordered_on), expected: ymd(x.expected_on), received: ymd(x.received_on), received_qty: x.received_qty, cancelled: x.cancelled, by: x.by_name })),
@@ -577,15 +619,16 @@ function readItem(b) {
     unit: str(b.unit, 'Unit', { max: 40, required: false }) || 'each', vendor: str(b.vendor, 'Vendor', { max: 120, required: false }) || '', vendor_sku: str(b.vendor_sku, 'Vendor item number', { max: 60, required: false }),
     vendor_link: link, unit_cost: r2(cost), reorder_point: int(b.reorder_point == null || b.reorder_point === '' ? 0 : b.reorder_point, 'Reorder point', { min: 0, max: 1000000 }),
     reorder_qty: int(b.reorder_qty == null || b.reorder_qty === '' ? 0 : b.reorder_qty, 'Reorder quantity', { min: 0, max: 1000000 }), lead_days: lead,
-    max_per_order: b.max == null || b.max === '' ? null : int(b.max, 'Most per order', { min: 1, max: 100000 }), active: b.active === undefined ? true : !!b.active
+    max_per_order: b.max == null || b.max === '' ? null : int(b.max, 'Most per order', { min: 1, max: 100000 }), active: b.active === undefined ? true : !!b.active,
+    track_stock: b.track_stock === undefined ? true : !!b.track_stock
   };
 }
 r.post('/admin/supplies/items', manage, async (req, res) => {
   const d = readItem(req.body || {}); inDiv(req, d.division_id);
   const stock = int((req.body || {}).stock == null || req.body.stock === '' ? 0 : req.body.stock, 'Starting count', { min: 0, max: 1000000 });
-  const row = await one(`INSERT INTO supply_items (division_id, name, category, unit, vendor, vendor_sku, vendor_link, unit_cost, reorder_point, reorder_qty, lead_days, max_per_order, active, stock, created_by)
-    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING id`,
-  [d.division_id, d.name, d.category, d.unit, d.vendor, d.vendor_sku, d.vendor_link, d.unit_cost, d.reorder_point, d.reorder_qty, d.lead_days, d.max_per_order, d.active, stock, req.user.id]);
+  const row = await one(`INSERT INTO supply_items (division_id, name, category, unit, vendor, vendor_sku, vendor_link, unit_cost, reorder_point, reorder_qty, lead_days, max_per_order, active, stock, track_stock, created_by)
+    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) RETURNING id`,
+  [d.division_id, d.name, d.category, d.unit, d.vendor, d.vendor_sku, d.vendor_link, d.unit_cost, d.reorder_point, d.reorder_qty, d.lead_days, d.max_per_order, d.active, stock, d.track_stock, req.user.id]);
   if (stock) await q(`INSERT INTO supply_stock_log (item_id, qty, kind, unit_cost, note, by_id) VALUES ($1,$2,'start',$3,'Starting count',$4)`, [row.id, stock, d.unit_cost, req.user.id]);
   await audit(req.user.id, 'supplies.item_create', `supply_item:${row.id}`, { name: d.name });
   res.json({ id: row.id });
@@ -596,8 +639,8 @@ r.put('/admin/supplies/items/:id', manage, async (req, res) => {
   if (!cur) throw new Bad('Not found.', 404);
   inDiv(req, cur.division_id);
   const d = readItem(req.body || {}); inDiv(req, d.division_id);
-  await q(`UPDATE supply_items SET division_id=$2, name=$3, category=$4, unit=$5, vendor=$6, vendor_sku=$7, vendor_link=$8, unit_cost=$9, reorder_point=$10, reorder_qty=$11, lead_days=$12, max_per_order=$13, active=$14, updated_at=now() WHERE id=$1`,
-    [id, d.division_id, d.name, d.category, d.unit, d.vendor, d.vendor_sku, d.vendor_link, d.unit_cost, d.reorder_point, d.reorder_qty, d.lead_days, d.max_per_order, d.active]);
+  await q(`UPDATE supply_items SET division_id=$2, name=$3, category=$4, unit=$5, vendor=$6, vendor_sku=$7, vendor_link=$8, unit_cost=$9, reorder_point=$10, reorder_qty=$11, lead_days=$12, max_per_order=$13, active=$14, track_stock=$15, updated_at=now() WHERE id=$1`,
+    [id, d.division_id, d.name, d.category, d.unit, d.vendor, d.vendor_sku, d.vendor_link, d.unit_cost, d.reorder_point, d.reorder_qty, d.lead_days, d.max_per_order, d.active, d.track_stock]);
   await audit(req.user.id, 'supplies.item_edit', `supply_item:${id}`, { name: d.name });
   res.json({ ok: true });
 });
@@ -611,8 +654,8 @@ r.post('/admin/supplies/items/:id/count', manage, async (req, res) => {
     if (!it) throw new Bad('Not found.', 404);
     inDiv(req, it.division_id);
     const delta = r2(qty - num(it.stock));
-    if (!delta) throw new Bad('That matches the count already on file.');
-    await c.query('UPDATE supply_items SET stock=$2, updated_at=now() WHERE id=$1', [id, qty]);
+    if (!delta && it.track_stock) throw new Bad('That matches the count already on file.');
+    await c.query('UPDATE supply_items SET stock=$2, track_stock=true, updated_at=now() WHERE id=$1', [id, qty]);
     await c.query(`INSERT INTO supply_stock_log (item_id, qty, kind, note, by_id) VALUES ($1,$2,'adjust',$3,$4)`, [id, delta, note, req.user.id]);
     return { delta };
   });
@@ -651,7 +694,7 @@ r.post('/admin/supplies/restocks/:id/receive', manage, async (req, res) => {
     const on = isoDate(b.date || today(), 'Received on');
     await c.query('UPDATE supply_restocks SET received_on=$2, received_qty=$3 WHERE id=$1', [id, on, qty]);
     if (qty) {
-      await c.query('UPDATE supply_items SET stock=stock+$2, unit_cost=$3, alerted_at=NULL, updated_at=now() WHERE id=$1', [x.item_id, qty, x.unit_cost]);
+      await c.query('UPDATE supply_items SET stock=CASE WHEN track_stock THEN stock+$2 ELSE $2 END, track_stock=true, unit_cost=$3, alerted_at=NULL, updated_at=now() WHERE id=$1', [x.item_id, qty, x.unit_cost]);
       await c.query(`INSERT INTO supply_stock_log (item_id, qty, kind, unit_cost, note, by_id) VALUES ($1,$2,'receive',$3,$4,$5)`, [x.item_id, qty, x.unit_cost, `Restock #${id}${x.ref ? ' (' + x.ref + ')' : ''}`, req.user.id]);
     }
   });
@@ -686,7 +729,7 @@ r.post('/admin/supplies/orders/:id', manage, async (req, res) => {
       if (o.status !== 'Approved') throw new Bad(o.status === 'Pending' ? 'That order is still waiting for approval.' : `That order is already ${o.status.toLowerCase()}.`);
       const lines = (await c.query('SELECT item_id, qty FROM supply_order_lines WHERE order_id=$1 ORDER BY item_id', [id])).rows;
       for (const l of lines) {
-        await c.query('UPDATE supply_items SET stock=stock-$2, updated_at=now() WHERE id=$1', [l.item_id, l.qty]);
+        await c.query('UPDATE supply_items SET stock=stock-$2, updated_at=now() WHERE id=$1 AND track_stock', [l.item_id, l.qty]);
         await c.query(`INSERT INTO supply_stock_log (item_id, qty, kind, note, order_id, by_id) VALUES ($1,$2,'issue',$3,$4,$5)`, [l.item_id, -l.qty, `Order #${id}`, id, req.user.id]);
       }
       await c.query(`UPDATE supply_orders SET status='Sent', sent_at=now(), sent_by=$2, updated_at=now() WHERE id=$1`, [id, req.user.id]);
@@ -761,19 +804,19 @@ r.post('/admin/supplies/import', manage, async (req, res) => {
     } catch (e) { out.errors.push(`Row ${line}: ${e.message}`); }
   });
   for (const p of plan) {
-    const cur = await one('SELECT id, stock FROM supply_items WHERE division_id=$1 AND lower(name)=lower($2) AND NOT placeholder', [p.d.division_id, p.d.name]);
+    const cur = await one('SELECT id, stock, track_stock FROM supply_items WHERE division_id=$1 AND lower(name)=lower($2) AND NOT placeholder', [p.d.division_id, p.d.name]);
     if (cur) out.update++; else out.add++;
     if (dry) continue;
     if (cur) {
       await q(`UPDATE supply_items SET category=$2, unit=$3, vendor=$4, vendor_sku=$5, unit_cost=$6, reorder_point=$7, reorder_qty=$8, lead_days=$9, max_per_order=$10, updated_at=now() WHERE id=$1`,
         [cur.id, p.d.category, p.d.unit, p.d.vendor, p.d.vendor_sku, p.d.unit_cost, p.d.reorder_point, p.d.reorder_qty, p.d.lead_days, p.d.max_per_order]);
-      if (p.stock != null && p.stock !== num(cur.stock)) {
-        await q('UPDATE supply_items SET stock=$2 WHERE id=$1', [cur.id, p.stock]);
+      if (p.stock != null && (p.stock !== num(cur.stock) || !cur.track_stock)) {
+        await q('UPDATE supply_items SET stock=$2, track_stock=true WHERE id=$1', [cur.id, p.stock]);
         await q(`INSERT INTO supply_stock_log (item_id, qty, kind, note, by_id) VALUES ($1,$2,'adjust','Count from import',$3)`, [cur.id, p.stock - num(cur.stock), req.user.id]);
       }
     } else {
-      const row = await one(`INSERT INTO supply_items (division_id, name, category, unit, vendor, vendor_sku, unit_cost, reorder_point, reorder_qty, lead_days, max_per_order, stock, created_by)
-        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING id`, [p.d.division_id, p.d.name, p.d.category, p.d.unit, p.d.vendor, p.d.vendor_sku, p.d.unit_cost, p.d.reorder_point, p.d.reorder_qty, p.d.lead_days, p.d.max_per_order, p.stock || 0, req.user.id]);
+      const row = await one(`INSERT INTO supply_items (division_id, name, category, unit, vendor, vendor_sku, unit_cost, reorder_point, reorder_qty, lead_days, max_per_order, stock, track_stock, created_by)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING id`, [p.d.division_id, p.d.name, p.d.category, p.d.unit, p.d.vendor, p.d.vendor_sku, p.d.unit_cost, p.d.reorder_point, p.d.reorder_qty, p.d.lead_days, p.d.max_per_order, p.stock || 0, p.stock != null, req.user.id]);
       if (p.stock) await q(`INSERT INTO supply_stock_log (item_id, qty, kind, unit_cost, note, by_id) VALUES ($1,$2,'start',$3,'Starting count (import)',$4)`, [row.id, p.stock, p.d.unit_cost, req.user.id]);
     }
   }
@@ -885,11 +928,11 @@ r.post('/admin/supplies/clover/unlink/:id', manage, async (req, res) => {
 });
 async function syncOne(itemId, ci, byId) {
   await tx(async c => {
-    const it = (await c.query('SELECT stock, unit_cost FROM supply_items WHERE id=$1 FOR UPDATE', [itemId])).rows[0];
+    const it = (await c.query('SELECT stock, unit_cost, track_stock FROM supply_items WHERE id=$1 FOR UPDATE', [itemId])).rows[0];
     if (!it) return;
-    if (ci.quantity != null && r2(ci.quantity) !== num(it.stock)) {
+    if (ci.quantity != null && (r2(ci.quantity) !== num(it.stock) || !it.track_stock)) {
       await c.query(`INSERT INTO supply_stock_log (item_id, qty, kind, note, by_id) VALUES ($1,$2,'clover','Count from Clover',$3)`, [itemId, r2(ci.quantity - num(it.stock)), byId || null]);
-      await c.query('UPDATE supply_items SET stock=$2 WHERE id=$1', [itemId, r2(ci.quantity)]);
+      await c.query('UPDATE supply_items SET stock=$2, track_stock=true WHERE id=$1', [itemId, r2(ci.quantity)]);
     }
     if (ci.cost != null && ci.cost > 0) await c.query('UPDATE supply_items SET unit_cost=$2 WHERE id=$1', [itemId, r2(ci.cost)]);
     await c.query('UPDATE supply_items SET clover_synced_at=now() WHERE id=$1', [itemId]);
@@ -913,7 +956,7 @@ r.post('/admin/supplies/clover/sync', manage, async (req, res) => {
 // ---------- low-stock alerts ----------
 // Once per item when it needs reordering (counting vendor lead time). Clears when it is restocked or back to normal.
 async function lowStockAlerts() {
-  const items = await many(`SELECT * FROM supply_items WHERE active AND NOT placeholder`);
+  const items = await many(`SELECT * FROM supply_items WHERE active AND NOT placeholder AND track_stock`);
   if (!items.length) return 0;
   const f = await stockFacts(items.map(i => i.id));
   const t = today(); let sent = 0;
@@ -936,4 +979,4 @@ async function tick() {
   try { await syncClover(); } catch (e) { console.error('clover sync:', e.message); }
 }
 
-module.exports = { name, migrate, router: r, perms, tick, deliveryFriday, leadDays, forecast, sendHeld, lowStockAlerts, syncClover, PLACEHOLDERS, addPlaceholders };
+module.exports = { name, migrate, router: r, perms, tick, deliveryFriday, leadDays, forecast, sendHeld, lowStockAlerts, syncClover, PLACEHOLDERS, addPlaceholders, CNB_LIST, loadCnbList };
