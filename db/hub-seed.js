@@ -88,7 +88,8 @@ async function seedHub() {
     }
   }
   // Sample data was cleared from Admin > Data imports: keep the catalog, skip made-up numbers, demo sign-ins and sample content.
-  if (await one(`SELECT 1 FROM settings WHERE key='sample_data_cleared'`)) return;
+  // Surveys are real content (Eddie's own questions, loaded in Test mode with no answers), so they still load.
+  if (await one(`SELECT 1 FROM settings WHERE key='sample_data_cleared'`)) { await require('./survey-seed').seedSurveys(); return; }
   if ((await one('SELECT count(*)::int n FROM hub_metrics')).n === 0) await insertMetrics(sampleMetrics());
 
   // Demo sign-ins, one per role template. Existing demo accounts are reused.

@@ -273,3 +273,20 @@ test("Eddie's own account (emontoya) gets Team Hub Admin + Survey results once, 
   await seedSurveys();
   assert.equal((await one(`SELECT effect FROM hub_overrides WHERE employee_id=$1 AND perm='results.view'`, [e.id])).effect, 'deny');
 });
+
+test('after sample data is cleared (the live site), a restart still loads the 3 surveys and Eddie\'s access', async () => {
+  await q(`INSERT INTO settings (key, value) VALUES ('sample_data_cleared', '{}') ON CONFLICT (key) DO NOTHING`);
+  await q(`TRUNCATE sv_followups, sv_links, sv_responses, sv_shoutouts, sv_surveys RESTART IDENTITY CASCADE`);
+  await q(`DELETE FROM settings WHERE key IN ('survey_templates_loaded','hub_owner_access_v1')`);
+  const e = await one(`SELECT id FROM employees WHERE username='emontoya'`);
+  await q('DELETE FROM hub_members WHERE employee_id=$1', [e.id]);
+  try {
+    await seedHub();
+    const rows = await many(`SELECT template_key, status, anonymous FROM sv_surveys WHERE parent_id IS NULL ORDER BY template_key`);
+    assert.deepEqual(rows.map(r => [r.template_key, r.status, r.anonymous]), [['customer_product', 'test', false], ['frontline', 'test', true], ['year_end', 'test', true]]);
+    assert.ok(await one(`SELECT 1 FROM hub_members WHERE employee_id=$1 AND 'admin' = ANY(roles)`, [e.id]));
+    assert.equal((await one(`SELECT effect FROM hub_overrides WHERE employee_id=$1 AND perm='results.view'`, [e.id])).effect, 'grant');
+  } finally {
+    await q(`DELETE FROM settings WHERE key='sample_data_cleared'`);
+  }
+});
