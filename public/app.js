@@ -1183,7 +1183,8 @@
       + group('Grow', [pv('training', 'Training', 'Product of the Month and lessons', 'book')])
       // Project Boards (public/mods/projects.js): only people added to a board, or allowed to start one.
       // Requests (public/mods/requests.js): everyone can send requests through a form.
-      + group('Workspace', [can('projects.use') ? ['#/projects', 'Project Boards', '', 'grid'] : null, ['#/requests', 'Requests', '', 'list']])
+      // Product Reviews (public/mods/prodreviews.js): owners, approvers and product review managers.
+      + group('Workspace', [can('projects.use') ? ['#/projects', 'Project Boards', '', 'grid'] : null, ['#/requests', 'Requests', '', 'list'], can('prv.use') ? ['#/product-reviews', 'Product Reviews', 'Product Book questionnaires and due dates', 'cal'] : null])
       + group('Operations', [[live('rewards') || '#/points', 'Points and Rewards', '', 'star'], live('supplies') ? [live('supplies'), 'Order Supplies', '', 'list'] : null, ...(S.me.officer ? [pv('swag', 'Marketing Swag', '', 'shirt')] : [])])
       + group('The Lobby', [pv('inbox', 'Notifications', '', 'bell')])
       + (S.dash ? group('Internal Controls', [['#/dashboard', 'Dashboard and TV Mode', '', 'chart']]) : '');
@@ -1714,7 +1715,7 @@
     '#/admin/news': 0, '#/committee': 0,
     '#/admin/training': 1, '#/admin/practice': 1, '#/admin/601': 1, '#/admin/interviews': 1, '#/admin/money': 1, '#/admin/policies': 1,
     '#/admin/content': 2, '#/admin/ff': 2, '#/ff/quick': 2, '#/ff/review': 2, '#/live/host': 2,
-    '#/interactive': 3, '#/admin/projects': 3, '#/forms': 3,
+    '#/interactive': 3, '#/admin/projects': 3, '#/forms': 3, '#/product-reviews': 3,
     '#/admin/store': 4, '#/admin/supplies': 4, '#/admin/shirts': 4, '#/admin/giveaways': 4, '#/admin/swag': 4,
     '#/calendar': 5, '#/admin/points': 5, '#/admin/email': 5, '#/admin/texting': 5, '#/admin/push': 5, '#/admin/assistant': 5, '#/reviews': 5,
     '#/admin/approvals': 6, '#/admin/people': 6, '#/admin/helpdesk': 6, '#/admin/signins': 6, '#/admin/org': 6, '#/admin/import': 6,
