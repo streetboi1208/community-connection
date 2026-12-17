@@ -591,7 +591,8 @@ span.pb-st{display:inline-block;min-width:0;padding:3px 9px !important;font-size
   // white CNB logo (the sun is never rotated or changed), board name, who printed it and when, then the tasks by
   // group and, if picked, the timeline. Only people on the board can open it (the server checks).
   const pcss = document.createElement('style');
-  pcss.textContent = `.pp-bar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;background:#fff;border:1px solid var(--line);border-radius:12px;padding:10px 14px;margin:10px 0 16px}
+  pcss.textContent = `#ppRoot{display:none}
+.pp-bar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;background:#fff;border:1px solid var(--line);border-radius:12px;padding:10px 14px;margin:10px 0 16px}
 .pp-bar label{display:flex;gap:6px;align-items:center;font-size:.92rem}.pp-bar input{width:18px;height:18px;accent-color:var(--red)}
 .pp{background:#fff;color:#1f1f1f;max-width:1050px;margin:0 auto;box-shadow:0 2px 14px #0002;font-family:Montserrat,Arial,sans-serif}
 .pp-hd{background:#26337a;color:#fff;display:flex;align-items:center;gap:18px;padding:16px 22px;border-bottom:5px solid #cc0000}
@@ -601,7 +602,7 @@ span.pb-st{display:inline-block;min-width:0;padding:3px 9px !important;font-size
 .pp-sum{display:flex;gap:10px;flex-wrap:wrap;margin:0 0 12px}.pp-sum span{border:1px solid #d9dbe0;border-radius:8px;padding:6px 10px;font-size:12px}.pp-sum b{font-size:15px;display:block;color:#26337a}
 .pp-sum .red b{color:#cc0000}
 .pp h2{font:600 17px Oswald,'Arial Narrow',sans-serif;color:#26337a;margin:14px 0 6px;border-left:5px solid #26337a;padding-left:8px;display:flex;justify-content:space-between;align-items:baseline}
-.pp h2 small{font:500 11px Montserrat,Arial,sans-serif;color:#5f5f5f}
+.pp h2{break-after:avoid;page-break-after:avoid}.pp h2 small{font:500 11px Montserrat,Arial,sans-serif;color:#5f5f5f}
 .pp table{border-collapse:collapse;width:100%;font-size:11.5px;page-break-inside:auto}.pp tr{page-break-inside:avoid}
 .pp th{background:#eef0f5;color:#26337a;text-align:left;font-size:10px;text-transform:uppercase;letter-spacing:.04em;padding:5px 6px;border-bottom:1px solid #c9ccd6}
 .pp td{padding:5px 6px;border-bottom:1px solid #e6e7ea;vertical-align:top}
@@ -611,13 +612,13 @@ span.pb-st{display:inline-block;min-width:0;padding:3px 9px !important;font-size
 .pp .od{color:#cc0000;font-weight:700}.pp .hi{color:#cc0000;font-weight:700}
 .pp-tl{page-break-before:always;margin-top:8px}.pp-tl .pb-tl{border-color:#c9ccd6}.pp-tl .pb-tli{min-width:0}.pp-tl .pb-tlb{font-size:9px}
 .pp-ft{border-top:1px solid #d9dbe0;margin:14px 22px 0;padding:8px 0 14px;font-size:10px;color:#5f5f5f;display:flex;justify-content:space-between;gap:10px}
-.pp-ft b{color:#cc0000}
+.pp-ft b{color:#cc0000}.pp-io{display:inline-block;background:#cc0000;color:#fff;border-radius:4px;padding:0 6px;font-size:10px;letter-spacing:.04em;text-transform:uppercase}
 @media print{
   @page{size:letter landscape;margin:.4in}
-  body.pb-printing *{visibility:hidden}
-  body.pb-printing .pp,body.pb-printing .pp *{visibility:visible}
-  body.pb-printing .pp{position:absolute;left:0;top:0;width:100%;max-width:none;box-shadow:none}
-  body.pb-printing{background:#fff}
+  body.pb-printing>:not(#ppRoot){display:none !important}
+  body.pb-printing{background:#fff !important;padding:0 !important;margin:0 !important}
+  body.pb-printing #ppRoot{display:block}
+  #ppRoot .pp{max-width:none;box-shadow:none;margin:0}
   .pp,.pp *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
   .pp-tl .pb-tl{overflow:visible}
 }`;
@@ -663,14 +664,14 @@ span.pb-st{display:inline-block;min-width:0;padding:3px 9px !important;font-size
           <td><span class="st ${i.status}">${STL[i.status]}</span></td><td class="${i.priority === 'high' ? 'hi' : ''}">${i.priority ? PRI.find(p => p[0] === i.priority)[1] : ''}</td>
           <td>${fd(i.start_date, true)}</td><td class="${i.status !== 'done' && i.due_date && i.due_date < b.today ? 'od' : ''}">${fd(i.due_date, true)}</td></tr>`).join('')}</tbody></table>`;
     }).join('');
-    box.innerHTML = `<article class="pp"><header class="pp-hd"><img src="/img/logo-white.png" alt="Community National Bank"><div class="t"><h1>${esc(bd.name)}</h1>${bd.description ? `<small>${esc(bd.description)}</small>` : ''}</div>
-        <div class="m">Project Board${bd.archived ? ' (archived)' : ''}<br>Printed ${esc(now)}<br>by ${esc(me.first_name + ' ' + me.last_name)}</div></header>
+    box.innerHTML = `<article class="pp"><div class="pp-hd"><img src="/img/logo-white.png" alt="Community National Bank"><div class="t"><h1>${esc(bd.name)}</h1>${bd.description ? `<small>${esc(bd.description)}</small>` : ''}</div>
+        <div class="m"><b class="pp-io">Internal use only</b><br>Project Board${bd.archived ? ' (archived)' : ''}<br>Printed ${esc(now)}<br>by ${esc(me.first_name + ' ' + me.last_name)}</div></div>
       <div class="pp-bd">
         <div class="pp-sum"><span><b>${done} of ${all.length}</b>tasks done</span><span class="${late ? 'red' : ''}"><b>${late}</b>overdue</span><span class="${stuck ? 'red' : ''}"><b>${stuck}</b>stuck</span><span><b>${b.members.length}</b>${b.members.length === 1 ? 'person' : 'people'} on the board</span></div>
         ${PP.tasks ? (groups || '<p>No tasks to show.</p>') : ''}
         ${PP.timeline ? `<div class="pp-tl"${PP.tasks ? '' : ' style="page-break-before:auto"'}><h2>Timeline<small>Bars run from start to due date; the red line is the print date</small></h2><div id="ppTl"></div></div>` : ''}
       </div>
-      <footer class="pp-ft"><span><b>Internal use only.</b> No customer information on project boards.</span><span>Community National Bank · Community Connection</span></footer></article>`;
+      ${PP.timeline ? '' : '<div class="pp-ft"><span><b>Internal use only.</b> No customer information on project boards.</span><span>Community National Bank · Community Connection</span></div>'}</article>`;
     if (PP.timeline) {
       // Reuse the board's timeline, showing every task that passes the "done" choice.
       const keep = { q: st.q, mine: st.mine, items: st.b.items };
@@ -679,6 +680,10 @@ span.pb-st{display:inline-block;min-width:0;padding:3px 9px !important;font-size
       document.querySelectorAll('#ppTl [data-open]').forEach(x => x.removeAttribute('data-open'));
       const und = document.querySelector('#ppTl > p'); if (und) und.style.fontSize = '11px';
     }
+    // The printed copy sits straight under <body>, so the app's header, menus and layout never print.
+    let root = document.getElementById('ppRoot');
+    if (!root) { root = document.createElement('div'); root.id = 'ppRoot'; document.body.appendChild(root); }
+    root.innerHTML = box.innerHTML;
   }
 
   // Home: a small card when something of mine is due this week or late.
@@ -696,7 +701,7 @@ span.pb-st{display:inline-block;min-width:0;padding:3px 9px !important;font-size
 
   window.CC_MODS.push({
     name: 'projects',
-    after: hash => { if (!/^#\/projects\/\d+/.test(hash)) { stopPoll(); closeDrawer(); } if (!/^#\/projects\/\d+\/print$/.test(hash)) document.body.classList.remove('pb-printing'); },
+    after: hash => { if (!/^#\/projects\/\d+/.test(hash)) { stopPoll(); closeDrawer(); } if (!/^#\/projects\/\d+\/print$/.test(hash)) { document.body.classList.remove('pb-printing'); const pr = document.getElementById('ppRoot'); if (pr) pr.remove(); } },
     routes: [[/^#\/projects$/, vList], [/^#\/projects\/(\d+)(?:\?(.*))?$/, vBoard], [/^#\/projects\/(\d+)\/people$/, vPeople], [/^#\/projects\/(\d+)\/print$/, vPrint], [/^#\/admin\/projects$/, vAdmin]],
     tools: () => (C().can('projects.admin') ? [['projects.admin', '#/admin/projects', 'grid', 'Project Boards Access', 0, 'Who can start boards, and the people on every board']] : []),
     home
