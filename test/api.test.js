@@ -245,7 +245,8 @@ test('IT help desk can only find people and reset non-admin sign-ins', async () 
   const lbk = await it.get(`/api/admin/people/${ids.lbkEmp}`);
   assert.equal(lbk.data.limited, true, 'all markets, limited view');
   assert.deepEqual(lbk.data.hours, []);
-  const r = await it.post(`/api/admin/people/${ids.lbkEmp}/account`);
+  assert.equal((await it.post(`/api/admin/people/${ids.lbkEmp}/account`)).status, 400, 'must say how identity was checked');
+  const r = await it.post(`/api/admin/people/${ids.lbkEmp}/account`, { verified_how: 'callback' });
   assert.equal(r.status, 200);
   assert.equal((await it.post(`/api/admin/people/${ids.admin}/account`)).status, 403, 'cannot reset an Administrator');
   assert.equal((await it.post(`/api/admin/people/${ids.mkta}/account`)).status, 403, 'cannot reset any role holder');

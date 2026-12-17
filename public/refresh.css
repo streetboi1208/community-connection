@@ -45,6 +45,7 @@
 .xchip.n{background:var(--navy);color:#fff}
 .xchip.ro{background:#fff;color:var(--red);border:1.5px solid var(--red)}
 .xgrp{font-weight:700;color:var(--xmut);font-size:.92rem;margin:6px 0 -2px}
+.xgrp .xgsub{font-weight:400;font-size:.85rem}
 .xtag{font-size:.72rem;font-weight:700;color:var(--xmut);border:1.5px solid var(--gray);border-radius:99px;padding:2px 8px;flex:none}
 .xnote{font-size:.82rem;color:var(--xmut);margin:0}
 
