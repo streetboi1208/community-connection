@@ -1171,16 +1171,23 @@
     ].join('');
     const inst = canInstall() ? `<div class="xlist"><button data-install>${ic('download')}<span class="xtx"><b>Install the app</b><small>Add Community Connection to your home screen</small></span>${chev()}</button></div>` : '';
     // Find Opportunities, Games, My Activity and the assistant are already in the tab bar, so they aren't repeated here.
-    const body = (S.dash ? group('Reports', [['#/dashboard', 'Dashboard and TV Mode', '', 'chart']]) : '')
+    // Grouped by the app's modules (Eddie, Dec 16 2026), so the More page and Admin Desk read the same way.
+    // Find Opportunities, Games, My Activity and the assistant are already in the tab bar, so they aren't repeated here.
+    // The Culture Committee Hub preview is only for the committee and Administrators, not every role holder.
+    const ccPeek = isCommittee() || roles().includes('admin');
+    const body = group('Community', [['#/log', 'Log Outside Volunteering', '', 'plus'], ['#/boards', 'Board Service', '', 'org'], ['#/guests', 'My Guests', '', 'people'], ['#/resume', 'Volunteer Résumé', '', 'doc'],
+        ...(can('team.view') ? [['#/team', 'My Team\'s Volunteering', '', 'people']] : []),
+        pv('events', 'Events and Tickets', '', 'ticket'), ['#/culture', 'Culture Days Calendar', '', 'cal'], ['#/gallery', 'Photo Gallery', '', 'camera'], ['#/videos', 'Videos', 'Beyond the Bank and CNB Videos', 'play'],
+        ['#/news', 'The Rising Sun', 'Our employee newsletter', 'book'], pv('leaders', 'Leaderboard and Badges', '', 'trophy'),
+        ...(isCommittee() ? [['#/committee', 'Culture Committee Meetings', '', 'cal'], ['#/cc/report', 'My Committee Report Card', '', 'doc']] : []), ccPeek ? pv('cc', 'Culture Committee Hub', '', 'people') : null])
+      + group('Grow', [pv('training', 'Training', 'Product of the Month and lessons', 'book')])
       // Project Boards (public/mods/projects.js): only people added to a board, or allowed to start one.
       // Requests (public/mods/requests.js): everyone can send requests through a form.
       // Product Reviews (public/mods/prodreviews.js): owners, approvers and product review managers.
-      + group('Work', [can('projects.use') ? ['#/projects', 'Project Boards', '', 'grid'] : null, ['#/requests', 'Requests', '', 'list'], can('prv.use') ? ['#/product-reviews', 'Product Reviews', 'Product Book questionnaires and due dates', 'cal'] : null])
-      + group('Volunteer', [['#/log', 'Log Outside Volunteering', '', 'plus'], ['#/resume', 'Volunteer Résumé', '', 'doc'], ['#/guests', 'My Guests', '', 'people'], ['#/boards', 'Board Service', '', 'org'], ...(can('team.view') ? [['#/team', 'My team\'s volunteering', '', 'people']] : [])])
-      + group('At Work', [live('supplies') ? [live('supplies'), 'Order Supplies', '', 'list'] : null])
-      + group('Play and Learn', [[live('rewards') || '#/points', 'Points and Rewards', '', 'star'], pv('training', 'Training', '', 'book'), pv('leaders', 'Leaderboard and Badges', '', 'trophy')])
-      + group('Community', [pv('events', 'Events and Tickets', '', 'ticket'), ['#/culture', 'Culture Days Calendar', '', 'cal'], ['#/gallery', 'Photo Gallery', '', 'camera'], ['#/videos', 'Videos', 'Beyond the Bank and CNB Videos', 'play'], ['#/news', 'The Rising Sun', 'Our employee newsletter', 'book'],
-        pv('inbox', 'Notifications', '', 'bell'), ...(isCommittee() ? [['#/committee', 'Culture Committee Meetings', '', 'cal'], ['#/cc/report', 'My Committee Report Card', '', 'doc']] : []), pv('cc', 'Culture Committee Hub', '', 'people'), ...(S.me.officer ? [pv('swag', 'Marketing Swag', '', 'shirt')] : [])]);
+      + group('Workspace', [can('projects.use') ? ['#/projects', 'Project Boards', '', 'grid'] : null, ['#/requests', 'Requests', '', 'list'], can('prv.use') ? ['#/product-reviews', 'Product Reviews', 'Product Book questionnaires and due dates', 'cal'] : null])
+      + group('Operations', [[live('rewards') || '#/points', 'Points and Rewards', '', 'star'], live('supplies') ? [live('supplies'), 'Order Supplies', '', 'list'] : null, ...(S.me.officer ? [pv('swag', 'Marketing Swag', '', 'shirt')] : [])])
+      + group('The Lobby', [pv('inbox', 'Notifications', '', 'bell')])
+      + (S.dash ? group('Internal Controls', [['#/dashboard', 'Dashboard and TV Mode', '', 'chart']]) : '');
     main.innerHTML = band(`<div class="xprof"><span class="avatar">${av}</span><div><b>${esc(S.me.first_name + ' ' + S.me.last_name)}</b><small>${esc(S.me.market)}${S.me.branch ? ', ' + esc(S.me.branch) : ''}</small></div></div>
         <a class="btn sm xghost" href="#/profile">Edit profile</a>`)
       + (tiles ? `<div class="xduo">${tiles}</div>` : '') + '<div id="mSurveys"></div>' + inst + body
@@ -1688,13 +1695,37 @@
   // Admin Desk, in the groups admins think in. Each entry: [permission, link, icon, label, group, note].
   // Two entries with the same link are one tile: the first one this person's role allows wins
   // (so the help desk still sees "Reset a password" where an Administrator sees "People").
-  const TOOL_GROUPS = ['Events and Volunteering', 'People', 'Rewards and Recognition', 'Photos and Games', 'Messages', 'Culture Committee', 'Reports', 'Other Tools', 'Settings and Security'];
-  const TOOL_GROUP_OF = {
-    '#/admin/tickets': 0, '#/admin/boards': 0, '#/admin/nonprofits': 0, '#/admin/attendance': 0, '#/admin/giveaways': 0,
-    '#/admin/training': 2, '#/admin/store': 2, '#/admin/raffle': 2, '#/leaders': 2,
-    '#/calendar': 0, '#/admin/guests': 1, '#/admin/signins': 1, '#/admin/resumes': 6, '#/admin/engagement': 6
+  // Admin Desk groups follow the app's modules (Eddie, Dec 16 2026: Community, Grow, Play, Workspace, Operations,
+  // The Lobby and Internal Controls; see the module map PDF). Each tool sits in its module by link, so a module tool
+  // never needs to know about groups. Settings and Security stays folded away at the end (Administrators only).
+  const TOOL_GROUPS = [
+    ['Community', 'Volunteering, events, Culture Committee, photos and recognition'],
+    ['Grow', 'Training and learning'],
+    ['Play', 'Games'],
+    ['Workspace', 'Team work'],
+    ['Operations', 'Store, supplies, shirts and giveaways'],
+    ['The Lobby', 'Calendar, points, messages and Ledger'],
+    ['Internal Controls', 'People, sign-ins, approvals and reports'],
+    ['Settings and Security', 'Internal Controls']
+  ];
+  const SETTINGS_GROUP = 7;
+  const MODULE_OF = {
+    '#/admin/opp/new': 0, '#/admin/opps': 0, '#/admin/attendance': 0, '#/admin/boards': 0, '#/admin/nonprofits': 0, '#/admin/tickets': 0,
+    '#/admin/guests': 0, '#/admin/raffle': 0, '#/leaders': 0, '#/admin/photos': 0, '#/admin/faces': 0, '#/findme/search': 0, '#/admin/videos': 0,
+    '#/admin/news': 0, '#/committee': 0,
+    '#/admin/training': 1, '#/admin/practice': 1, '#/admin/601': 1, '#/admin/interviews': 1, '#/admin/money': 1, '#/admin/policies': 1,
+    '#/admin/content': 2, '#/admin/ff': 2, '#/ff/quick': 2, '#/ff/review': 2, '#/live/host': 2,
+    '#/interactive': 3, '#/admin/projects': 3, '#/forms': 3, '#/product-reviews': 3,
+    '#/admin/store': 4, '#/admin/supplies': 4, '#/admin/shirts': 4, '#/admin/giveaways': 4, '#/admin/swag': 4,
+    '#/calendar': 5, '#/admin/points': 5, '#/admin/email': 5, '#/admin/texting': 5, '#/admin/push': 5, '#/admin/assistant': 5, '#/reviews': 5,
+    '#/admin/approvals': 6, '#/admin/people': 6, '#/admin/helpdesk': 6, '#/admin/signins': 6, '#/admin/org': 6, '#/admin/import': 6,
+    '#/dashboard': 6, '#/admin/reports': 6, '#/admin/engagement': 6, '#/admin/resumes': 6, '#/admin/usage': 6, '#/admin/access': 6,
+    '#/admin/settings': 7, '#/admin/terms': 7, '#/admin/security': 7, '#/admin/findme': 7, '#/admin/network': 7
   };
-  const toolGroup = t => (t[4] != null ? t[4] : TOOL_GROUP_OF[t[1]] != null ? TOOL_GROUP_OF[t[1]] : String(t[1]).startsWith('#/cc') ? 5 : 7);
+  // A tool not listed above: Culture Committee pages go to Community; otherwise its old group decides
+  // (0 events, 1 people, 2 rewards, 3 photos and games, 4 messages, 5 committee, 6 reports, 7 other, 8 settings).
+  const OLD_GROUP = [0, 6, 4, 0, 5, 0, 6, 6, 7];
+  const toolGroup = t => (MODULE_OF[t[1]] != null ? MODULE_OF[t[1]] : String(t[1]).startsWith('#/cc') ? 0 : t[4] != null && OLD_GROUP[t[4]] != null ? OLD_GROUP[t[4]] : 6);
   function myTools() {
     const seen = new Set();
     const ok = t => can(t[0]) && !seen.has(t[1]) && seen.add(t[1]);
@@ -1705,7 +1736,6 @@
       ['hours.approve', '#/admin/approvals', 'check', 'Approvals', 1, 'Volunteer hours, profile changes, terms'],
       ['people.edit', '#/admin/approvals', 'check', 'Approvals', 1, 'Profile changes, terms'],
       ['people.view', '#/admin/people', 'user', 'People', 1, 'Reset a password or View as from a person'],
-      ['accounts.reset', '#/admin/people', 'key', 'Reset a Password', 1],
       ['settings.edit', '#/admin/org', 'org', 'Departments and Managers', 1],
       ['data.import', '#/admin/import', 'up', 'Data Imports', 1],
       ['reports.hours', '#/admin/points', 'star', 'Points', 2],
@@ -1733,12 +1763,26 @@
   const HOME_TOOL_ORDER = ['#/admin/opp/new', '#/admin/approvals', '#/admin/opps', '#/admin/people', '#/admin/photos', '#/dashboard'];
   const homeToolPick = t => t.slice().sort((a, b) => { const i = x => { const k = HOME_TOOL_ORDER.indexOf(x[1]); return k < 0 ? 99 : k; }; return i(a) - i(b); }).slice(0, 4);
   function toolGroupsHtml(t) {
-    const row = x => `<a href="${x[1]}">${ic(x[2])}<span class="xtx"><b>${esc(x[3])}</b>${x[5] ? `<small>${esc(x[5])}</small>` : ''}</span>${chev()}</a>`;
-    return `<div class="xtgroups">${TOOL_GROUPS.map((g, gi) => {
+    const row = x => `<a href="${x[1]}" data-tool="${esc((x[3] + ' ' + (x[5] || '')).toLowerCase())}">${ic(x[2])}<span class="xtx"><b>${esc(x[3])}</b>${x[5] ? `<small>${esc(x[5])}</small>` : ''}</span>${chev()}</a>`;
+    return `<div class="xtgroups">${TOOL_GROUPS.map(([g, sub], gi) => {
       const rows = t.filter(x => toolGroup(x) === gi); if (!rows.length) return '';
-      if (gi === 8) return `<section class="xsec"><div class="xlist"><details class="xtset"><summary>${ic('gear')}<span class="xtx"><b>${g}</b><small>${rows.map(x => esc(x[3])).join(', ')}</small></span>${chev()}</summary>${rows.map(row).join('')}</details></div></section>`;
-      return `<section class="xsec"><div class="xgrp">${g}</div><div class="xlist">${rows.map(row).join('')}</div></section>`;
+      if (gi === SETTINGS_GROUP) return `<section class="xsec" data-tgroup><div class="xlist"><details class="xtset"><summary>${ic('gear')}<span class="xtx"><b>${g}</b><small>${rows.map(x => esc(x[3])).join(', ')}</small></span>${chev()}</summary>${rows.map(row).join('')}</details></div></section>`;
+      return `<section class="xsec" data-tgroup><div class="xgrp">${g}<span class="xgsub"> · ${esc(sub)}</span></div><div class="xlist">${rows.map(row).join('')}</div></section>`;
     }).join('')}</div>`;
+  }
+  // "Find a tool" box on Admin Desk: filters the rows as you type and opens folded groups that match.
+  function toolSearch(root) {
+    const box = root.querySelector('#toolQ'); if (!box) return;
+    box.addEventListener('input', () => {
+      const v = box.value.trim().toLowerCase();
+      root.querySelectorAll('[data-tgroup]').forEach(sec => {
+        let any = false;
+        sec.querySelectorAll('[data-tool]').forEach(a => { const hit = !v || a.dataset.tool.includes(v); a.hidden = !hit; any = any || hit; });
+        sec.hidden = !any;
+        const d = sec.querySelector('details'); if (d) d.open = !!v && any;
+      });
+      const none = root.querySelector('#toolNone'); if (none) none.hidden = !v || [...root.querySelectorAll('[data-tgroup]')].some(x => !x.hidden);
+    });
   }
   const NEED = [['hours', 'Hours to Approve'], ['profiles', 'Profile Changes'], ['board', 'Board Seats and Hours', '#/admin/boards'], ['terms', 'Declined Terms'], ['photos', 'Photos to Approve', '#/admin/photos'], ['videos', 'Videos to Approve', '#/admin/videos'], ['content', 'Content to Review', '#/admin/content']];
   const waitingTotal = () => (S.sum ? NEED.reduce((a, [k]) => a + (S.sum[k] || 0), 0) : 0);
@@ -1763,7 +1807,9 @@
       // Waiting on you: only what's above zero; otherwise one quiet line.
       + (NEED.some(([k]) => sum[k] != null) ? `<section class="xsec"><div class="xsh"><h2>Waiting on You</h2></div>${needTiles(sum) || '<div class="xcaught"><b>All caught up.</b> Nothing needs you right now.</div>'}</section>` : '')
       + (first ? `<a class="btn red xwide" href="${first[1]}">${I.plus}${esc(first[3])}</a>` : '')
+      + (t.length > 8 ? `<label class="xsrch" style="margin-top:12px">${I.search}<input type="search" id="toolQ" placeholder="Find a tool" aria-label="Find a tool" autocomplete="off"></label><p class="muted" id="toolNone" hidden>No tool matches that. Try another word.</p>` : '')
       + toolGroupsHtml(t);
+    toolSearch(main);
   }
 
   async function vAdminOpps() {
@@ -2106,19 +2152,24 @@
   // IT help desk view: identity check and reset only.
   function vPersonReset(id, p) {
     const roleHolder = p.roles.length > 0;
-    main.innerHTML = `<a class="back" href="#/admin/people">${I.left}Password resets</a><h1>${esc(p.first_name + ' ' + p.last_name)}</h1>
+    main.innerHTML = `<a class="back" href="#/admin/helpdesk">${I.left}IT Help Desk</a><h1>${esc(p.first_name + ' ' + p.last_name)}</h1>
       <div class="panel" style="max-width:620px"><dl class="facts"><dt>${I.user}Employee #</dt><dd>${esc(p.emp_no)}</dd><dt>${I.org}Market</dt><dd>${esc(p.market)}</dd><dt>${I.pin}Branch</dt><dd>${esc(p.branch || '—')}</dd><dt>${I.check}Sign-in</dt><dd>${p.has_account ? esc(p.username) : 'None yet'}${p.locked_until && new Date(p.locked_until) > new Date() ? ' · <span class="pill">Locked</span>' : ''}</dd></dl>
         <div class="note"><b>Before you reset:</b> confirm it's really them. Call them back at a number on file with HR, or check with their manager. Never reset based on an email or text alone.</div>
-        ${!p.active ? '<p class="err">Marked inactive. An admin must reactivate them first.</p>' : roleHolder ? '<p class="err">This person has an admin role. Only an Administrator can reset their sign-in.</p>' : `<label class="toggle"><input type="checkbox" id="vf"><span class="sw"></span><small>I confirmed this person's identity</small></label><button class="btn red" id="acct" disabled>${p.has_account ? 'Reset password' : 'Create sign-in'}</button>`}
+        ${!p.active ? '<p class="err">Marked inactive. An admin must reactivate them first.</p>' : roleHolder ? '<p class="err">This person has an admin role. Only an Administrator can reset their sign-in.</p>' : `<div class="btnrow"><button class="btn red" id="acct">${p.has_account ? 'Reset password' : 'Create sign-in'}</button><a class="btn ghost" href="#/admin/helpdesk/find/${encodeURIComponent(p.first_name + ' ' + p.last_name)}">Unlock or sign out</a></div>`}
         <div id="acctOut"></div></div>`;
-    const vf = $('#vf'), ab = $('#acct');
-    if (!vf) return;
-    vf.addEventListener('change', () => { ab.disabled = !vf.checked; });
+    const ab = $('#acct');
+    if (!ab) return;
     ab.addEventListener('click', () => acctForm(id, p, ab));
   }
 
   // Create sign-in / Reset password: username pre-filled from their work email (emontoya@cnbtx.com -> emontoya),
   // and an optional temporary password the admin types. Blank = the app makes a random one.
+  // How the caller confirmed it's really them (same list as src/modules/helpdesk.js). The help desk and Market admins must pick one.
+  const VERIFY_HOW = [['in_person', 'In person, checked their CNB badge or photo ID'], ['callback', 'Called them back at the number HR has on file'],
+    ['manager', 'Their manager confirmed it is them'], ['video', 'Video call with camera on, matched their photo']];
+  const verifyField = (fid, required) => `<div class="field span"><label for="${fid}">How did you confirm it's really them?</label><select class="input" id="${fid}" name="verified_how" ${required ? 'required' : ''}>
+      <option value="">${required ? 'Choose one' : 'Choose one (optional for Administrators)'}</option>${VERIFY_HOW.map(([v, l]) => `<option value="${v}">${esc(l)}</option>`).join('')}</select>
+      <small class="muted">Never reset from an email or text alone. This is saved in the Help Desk Log.</small></div>`;
   async function acctForm(id, p, btn) {
     const out = $('#acctOut');
     let sug = { username: p.username || '', fromEmail: false };
@@ -2126,6 +2177,7 @@
     out.innerHTML = `<form id="acf" class="formgrid" style="margin-top:8px">
       <div class="field span"><label for="acu">Username</label><input class="input" id="acu" value="${esc(sug.username)}" maxlength="40" autocapitalize="none" autocomplete="off" spellcheck="false" required>
         <small class="muted">${sug.current ? 'Their current username. Change it only if you need to.' : sug.fromEmail ? 'From their work email. You can type a different one.' : 'No CNB work email on file, so this is first.last. You can type a different one.'}</small></div>
+      ${verifyField('acv', !roles().includes('admin'))}
       <div class="field span"><label for="acp">Temporary password (optional)</label><input class="input" id="acp" type="text" maxlength="200" autocomplete="off" spellcheck="false" placeholder="Leave blank and the app makes one">
         <small class="muted">At least 10 characters with two kinds (letters, numbers, symbols). Works until they sign in and choose their own.</small></div>
       <p class="err span" id="ace" hidden></p>
@@ -2137,7 +2189,7 @@
       if (p.has_account && !await ask('Reset this password? They will be signed out everywhere.')) return;
       const username = $('#acu').value.trim();
       try {
-        const r = await api('POST', `/admin/people/${id}/account`, { username: username === (sug.current || '') ? '' : username, password: $('#acp').value });
+        const r = await api('POST', `/admin/people/${id}/account`, { username: username === (sug.current || '') ? '' : username, password: $('#acp').value, verified_how: $('#acv').value });
         out.innerHTML = `<p style="margin:8px 0 4px">Give these to ${esc(p.first_name)} in person or by phone, not by email. They'll choose their own password at first sign-in.</p>
           <div>Username: <span class="pw">${esc(r.username)}</span></div>
           <div style="margin-top:6px">Temporary password: ${r.typed ? '<b>the one you typed</b>' : `<span class="pw">${esc(r.tempPassword)}</span>`}</div>
@@ -3393,7 +3445,7 @@
   }
   // ================= photo gallery (live) =================
   // Kept simple (Eddie, Dec 13 2026): albums grouped by month in a tight photo grid; the date and photo count sit on a
-  // navy bar inside each cover. No event names (they may be wrong).
+  // navy bar inside each cover. Dec 16 2026: Eddie added a one-line event name bar above the date (see fitEventNames).
   const monthName = iso => iso ? d8(iso.slice(0, 7) + '-15').toLocaleDateString('en-US', { month: 'long', year: 'numeric' }) : 'Other';
   async function vGallery() {
     const { albums, market, markets: allMk = [] } = await get('/gallery');
@@ -3408,16 +3460,34 @@
     main.innerHTML = band(`<h1>Photo Gallery</h1><p>${pick === 'all' ? '' : esc(pick) + ': '}${list.length} events, ${list.reduce((x, a) => x + a.count, 0).toLocaleString('en-US')} photos</p>`)
       + `<div class="galtop"><a class="btn red sm" href="#/share-photos">${I.camera}Share photos</a>
         ${markets.length > 1 ? `<label class="galsel"><span class="sr">Market</span><select class="input" id="galm">${[...markets, 'all'].map(m => `<option value="${esc(m)}" ${pick === m ? 'selected' : ''}>${m === 'all' ? 'All of CNB' : esc(m)}</option>`).join('')}</select></label>` : ''}</div>
-      ${groups.length ? groups.map(g => `<section class="galmonth"><h2>${esc(g.m)}</h2><div class="galgrid">${g.items.map(a => `<a class="galbum" href="#/gallery/${esc(a.id)}" aria-label="${a.date ? fmtDate(a.date, { month: 'long', day: 'numeric' }) : 'Photos'}, ${a.count} photos, ${esc(a.market)}"><img src="${esc(a.cover)}" alt="" loading="lazy"><span class="galbar"><b>${a.date ? fmtDate(a.date, { month: 'short', day: 'numeric' }) : 'Photos'}</b><small>${I.camera}${a.count}</small></span></a>`).join('')}</div></section>`).join('')
+      ${groups.length ? groups.map(g => `<section class="galmonth"><h2>${esc(g.m)}</h2><div class="galgrid">${g.items.map(a => `<a class="galbum" href="#/gallery/${esc(a.id)}" aria-label="${a.title ? esc(a.title) + ', ' : ''}${a.date ? fmtDate(a.date, { month: 'long', day: 'numeric' }) : 'Photos'}, ${a.count} photos, ${esc(a.market)}"><img src="${esc(a.cover)}" alt="" loading="lazy"><span class="galbar">${a.title ? `<em class="galev" title="${esc(a.title)}">${esc(a.title)}</em>` : ''}<span class="galrow"><b>${a.date ? fmtDate(a.date, { month: 'short', day: 'numeric' }) : 'Photos'}</b><small>${I.camera}${a.count}</small></span></span></a>`).join('')}</div></section>`).join('')
         : `<div class="panel empty">No albums${pick === 'all' ? '' : ' from ' + esc(pick)} yet. <a href="#/share-photos">Share your photos</a></div>`}`;
     if ($('#galm')) $('#galm').addEventListener('change', e => { sessionStorage.setItem('cc_galm', e.target.value); vGallery(); });
+    fitEventNames();
+  }
+  // Event names on album covers (Eddie, Dec 16 2026): one line, one font size for every card. The size is set so the
+  // longest name in the whole gallery fits the card width (never smaller than 9px); anything still too long ends in "…".
+  function fitEventNames() {
+    const grids = [...document.querySelectorAll('.galgrid')];
+    const names = [...document.querySelectorAll('.galgrid .galev')];
+    if (!names.length) return;
+    const first = names[0], cs = getComputedStyle(first);
+    const avail = first.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+    if (!(avail > 0)) return;
+    const ctx = (fitEventNames.c = fitEventNames.c || document.createElement('canvas')).getContext('2d');
+    const BASE = 13, MIN = 9;
+    ctx.font = `${cs.fontWeight} ${BASE}px ${cs.fontFamily}`;
+    const widest = Math.max(...names.map(n => ctx.measureText(n.textContent).width));
+    const size = Math.max(MIN, Math.min(BASE, Math.floor(BASE * avail / widest * 10) / 10));
+    grids.forEach(g => g.style.setProperty('--galev', size + 'px'));
+    if (!fitEventNames.on) { fitEventNames.on = true; let t; window.addEventListener('resize', () => { clearTimeout(t); t = setTimeout(fitEventNames, 150); }); }
   }
   async function vGalleryAlbum(id) {
     const { album: a, canEdit } = await get('/gallery/' + encodeURIComponent(id));
     const paras = t => esc(t).split(/\n{2,}/).map(x => `<p>${x.replace(/\n/g, '<br>')}</p>`).join('');
     main.innerHTML = `<a class="back" href="#/gallery">${I.left}Photo gallery</a>
       <header class="galhead"><h1>${a.date ? fmtDate(a.date, { month: 'long', day: 'numeric', year: 'numeric' }) : 'Photos'}<small>${a.count} photos · ${esc(a.market)}</small></h1>
-        ${canEdit ? `<p class="galname">Event name <b>${esc(a.title)}</b> <small class="muted">(not shown in the gallery; used when people share photos)</small> <button class="btn ghost sm" type="button" id="gnEdit">Rename</button></p>` : ''}</header>
+        ${canEdit ? `<p class="galname">Event name <b>${esc(a.title)}</b> <small class="muted">(shown on the album cover in the gallery, on one line)</small> <button class="btn ghost sm" type="button" id="gnEdit">Rename</button></p>` : ''}</header>
       <div class="galdesc" id="gdesc">${a.description ? `<h2>What We Did</h2>${paras(a.description)}` : ''}
         ${canEdit ? `<button class="btn ghost sm" type="button" id="gdEdit">${a.description ? 'Edit description' : `${I.plus}Add what we did`}</button>` : ''}</div>
       <div class="btnrow galshare"><a class="btn ghost sm" href="#/share-photos/${esc(a.id)}">${I.camera}Add your photos</a></div>

@@ -442,6 +442,9 @@ r.post('/people/:id/account', A.requirePerm('people.edit', 'accounts.reset'), as
   if (e.id === req.user.id) throw new Bad('Use Change password on your own profile.', 400);
   const cur = await one('SELECT active, work_email, first_name, last_name, id FROM employees WHERE id=$1', [e.id]);
   if (!cur.active) throw new Bad("That person is marked inactive. An admin must reactivate them first.", 409);
+  // How the caller confirmed it's really them (src/modules/helpdesk.js). Required for the help desk and Market admins.
+  const HD = require('../modules/helpdesk');
+  const verified = HD.verifiedHow(req.body, { required: HD.mustVerify(req.user) });
   // Username: the one the admin typed, else the one they already have, else from their work email (emontoya@cnbtx.com -> emontoya).
   const typedName = String(req.body?.username || '').trim().toLowerCase();
   let username = e.username;
@@ -460,7 +463,8 @@ r.post('/people/:id/account', A.requirePerm('people.edit', 'accounts.reset'), as
   await q(`UPDATE employees SET username=$2, pass_hash=$3, must_change=true, starter_until=NULL, failed_logins=0, locked_until=NULL, updated_at=now() WHERE id=$1`,
     [e.id, username, A.hashPassword(temp)]);
   await q('DELETE FROM sessions WHERE employee_id=$1', [e.id]);
-  await audit(req.user.id, e.username ? 'account.reset' : 'account.created', `employee:${e.id}`, { typed_password: !!typedPw, typed_username: !!typedName });
+  await audit(req.user.id, e.username ? 'account.reset' : 'account.created', `employee:${e.id}`, { typed_password: !!typedPw, typed_username: !!typedName, verified_how: verified });
+  await HD.watchVolume(req.user);
   // A password the admin typed is never sent back; they already know it.
   res.json({ ok: true, username, tempPassword: typedPw ? null : temp, typed: !!typedPw });
 });
