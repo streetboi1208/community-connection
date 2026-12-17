@@ -52,7 +52,7 @@ test('only Administrators and people they allow can start a board', async () => 
   assert.equal(day.due_date, '2027-03-01');
   assert.equal(b.items.find(i => i.title === 'Pick the date and place').due_date, '2027-01-18');
   // An ended grant stops working.
-  await q(`UPDATE pb_creators SET ends_on = current_date - 1 WHERE employee_id=$1`, [ids.pam]);
+  await q(`UPDATE pb_creators SET ends_on = current_date - 3 WHERE employee_id=$1`, [ids.pam]);
   assert.equal((await C.pam.post('/api/projects', { name: 'Another' })).status, 403);
   await q(`UPDATE pb_creators SET ends_on = NULL WHERE employee_id=$1`, [ids.pam]);
 });

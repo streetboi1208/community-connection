@@ -1,4 +1,4 @@
-/* Project Boards (Eddie, Dec 16 2026): a simple Monday.com-style project manager.
+/* Project Boards (Eddie, Dec 16 2026): a simple project manager.
    #/projects               my boards, my open tasks, start a board (Administrators and people they allow)
    #/projects/:id           one board: Table, Kanban, Timeline and Activity views; a task opens in a side panel
                             with its details, files and comments (@mention people on the board)
@@ -191,6 +191,7 @@ span.pb-st{display:inline-block;min-width:0;padding:3px 9px !important;font-size
     main.innerHTML = `<a class="back" href="#/projects">${I.left}Project Boards</a>
       <div class="pb-top"><div><h1>${esc(bd.name)}</h1><p class="pb-sub">${bd.description ? esc(bd.description) + ' · ' : ''}<span class="pb-role ${b.role}">${ROLE[b.role]}</span> · ${b.members.length} ${b.members.length === 1 ? 'person' : 'people'}${bd.archived ? ' · <b>Archived (read-only)</b>' : ''}</p></div>
       <div style="display:flex;gap:6px;flex-wrap:wrap">${b.role === 'owner' ? `<a class="btn sm ghost" href="#/projects/${bd.id}/people">People and access</a><button class="btn sm ghost" id="pbSet">Board settings</button>` : ''}
+      <a class="btn sm ghost" href="#/projects/${bd.id}/print">Print or PDF</a>
       ${can('editor') ? `<a class="btn sm ghost" href="/api/projects/${bd.id}/export.csv">Export CSV</a>` : ''}</div></div>
       <p class="pb-note">${esc(NOTE)}</p>
       <div class="pb-tabs" role="group" aria-label="View">${[['table', 'Table'], ['kanban', 'Kanban'], ['timeline', 'Timeline'], ['activity', 'Activity']].map(([k, l]) => `<button type="button" data-v="${k}" aria-pressed="${st.view === k}">${l}</button>`).join('')}</div>
@@ -341,6 +342,7 @@ span.pb-st{display:inline-block;min-width:0;padding:3px 9px !important;font-size
       case 'board.create': return `started the board${d.template && d.template !== 'blank' ? ' from the ' + (d.template === 'event' ? 'Event planning' : 'Product launch') + ' template' : ''}`;
       case 'board.edit': return `renamed the board to "${esc(d.name)}"`;
       case 'board.archive': return 'archived the board';
+      case 'board.print': return 'printed the board or saved it as a PDF';
       case 'board.unarchive': return 'brought the board back from the archive';
       case 'member.add': return `added ${esc(d.name)} as ${ROLE[d.role] || d.role}${d.ends_on ? ' until ' + fd(d.ends_on, true) : ''}${d.as_admin ? ' (as an Administrator)' : ''}`;
       case 'member.change': return `changed ${esc(d.name)} to ${ROLE[d.role] || d.role}${d.ends_on ? ' until ' + fd(d.ends_on, true) : ''}${d.as_admin ? ' (as an Administrator)' : ''}`;
@@ -401,7 +403,7 @@ span.pb-st{display:inline-block;min-width:0;padding:3px 9px !important;font-size
         ${ed ? '<label class="btn sm ghost" style="cursor:pointer">Attach a file<input type="file" id="pbFile" hidden accept=".pdf,.png,.jpg,.jpeg,.gif,.webp,.txt,.csv,.doc,.docx,.xls,.xlsx,.ppt,.pptx"></label> <small class="muted">Up to 5 MB. No customer documents.</small>' : ''}</div>
       <div class="pb-sec"><h4>Comments</h4><div class="pb-cm">${d.comments.map(c => `<div class="pb-cmt"><small><b>${esc(c.who || 'Former employee')}</b> · ${when(c.created_at)}</small>${c.mine || st.b.role === 'owner' ? `<button type="button" data-delc="${c.id}">Delete</button>` : ''}<p>${mark(c.body)}</p></div>`).join('') || '<p class="muted" style="margin:0">No comments yet.</p>'}</div>
         ${cm ? `<div class="pb-compose" style="margin-top:10px"><textarea class="input" id="pbCT" maxlength="2000" placeholder="Write a comment. Type @ to mention someone on the board." aria-label="Comment"></textarea><div id="pbSug"></div>
-          <div style="display:flex;justify-content:space-between;gap:8px;margin-top:6px;align-items:center"><small class="muted">People you mention get a note in their bell inbox.</small><button class="btn sm red" type="button" id="pbCS">Comment</button></div></div>` : '<p class="muted">Viewers can read comments but not add them.</p>'}</div>
+          <div style="display:flex;justify-content:space-between;gap:8px;margin-top:6px;align-items:center"><small class="muted">People you mention get a note in their bell inbox and work email.</small><button class="btn sm red" type="button" id="pbCS">Comment</button></div></div>` : '<p class="muted">Viewers can read comments but not add them.</p>'}</div>
       <div class="pb-sec"><h4>History</h4><ul class="pb-act">${d.activity.map(a => `<li><span><b>${esc(a.who || 'Someone')}</b> ${say({ ...a, item: it.title })}</span><small>${when(a.at)}</small></li>`).join('')}</ul></div>
       ${ed ? '<div><button class="btn sm ghost" type="button" id="pbDel" style="color:var(--red)">Delete task</button></div>' : ''}</div>`;
     document.body.appendChild(wrap);
@@ -584,6 +586,101 @@ span.pb-st{display:inline-block;min-width:0;padding:3px 9px !important;font-size
     main.querySelectorAll('[data-rmc]').forEach(b => b.addEventListener('click', async () => { try { await C().api('DELETE', `/projects/admin/creators/${b.dataset.rmc}`); vAdmin(); } catch (err) { C().toast(err.message); } }));
   }
 
+  // ---------- print / Save as PDF ----------
+  // A CNB-branded page for printing or saving as a PDF from the browser's print dialog: navy header with the
+  // white CNB logo (the sun is never rotated or changed), board name, who printed it and when, then the tasks by
+  // group and, if picked, the timeline. Only people on the board can open it (the server checks).
+  const pcss = document.createElement('style');
+  pcss.textContent = `.pp-bar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;background:#fff;border:1px solid var(--line);border-radius:12px;padding:10px 14px;margin:10px 0 16px}
+.pp-bar label{display:flex;gap:6px;align-items:center;font-size:.92rem}.pp-bar input{width:18px;height:18px;accent-color:var(--red)}
+.pp{background:#fff;color:#1f1f1f;max-width:1050px;margin:0 auto;box-shadow:0 2px 14px #0002;font-family:Montserrat,Arial,sans-serif}
+.pp-hd{background:#26337a;color:#fff;display:flex;align-items:center;gap:18px;padding:16px 22px;border-bottom:5px solid #cc0000}
+.pp-hd img{height:42px;width:auto}.pp-hd .t{flex:1;min-width:0}.pp-hd h1{margin:0;font:600 26px Oswald,'Arial Narrow',sans-serif;color:#fff;letter-spacing:.01em}
+.pp-hd small{display:block;opacity:.9;font-size:12px;margin-top:2px}.pp-hd .m{text-align:right;font-size:11px;line-height:1.5;white-space:nowrap}
+.pp-bd{padding:16px 22px 10px}
+.pp-sum{display:flex;gap:10px;flex-wrap:wrap;margin:0 0 12px}.pp-sum span{border:1px solid #d9dbe0;border-radius:8px;padding:6px 10px;font-size:12px}.pp-sum b{font-size:15px;display:block;color:#26337a}
+.pp-sum .red b{color:#cc0000}
+.pp h2{font:600 17px Oswald,'Arial Narrow',sans-serif;color:#26337a;margin:14px 0 6px;border-left:5px solid #26337a;padding-left:8px;display:flex;justify-content:space-between;align-items:baseline}
+.pp h2 small{font:500 11px Montserrat,Arial,sans-serif;color:#5f5f5f}
+.pp table{border-collapse:collapse;width:100%;font-size:11.5px;page-break-inside:auto}.pp tr{page-break-inside:avoid}
+.pp th{background:#eef0f5;color:#26337a;text-align:left;font-size:10px;text-transform:uppercase;letter-spacing:.04em;padding:5px 6px;border-bottom:1px solid #c9ccd6}
+.pp td{padding:5px 6px;border-bottom:1px solid #e6e7ea;vertical-align:top}
+.pp td.n{width:38%}.pp td .nt{display:block;color:#5f5f5f;font-size:10.5px;margin-top:2px;white-space:pre-wrap}
+.pp .st{display:inline-block;border-radius:99px;padding:1px 8px;font-size:10px;font-weight:700;color:#fff;white-space:nowrap}
+.pp .st.not_started{background:#6b6f76}.pp .st.working{background:#26337a}.pp .st.stuck{background:#cc0000}.pp .st.done{background:#1d7a4f}
+.pp .od{color:#cc0000;font-weight:700}.pp .hi{color:#cc0000;font-weight:700}
+.pp-tl{page-break-before:always;margin-top:8px}.pp-tl .pb-tl{border-color:#c9ccd6}.pp-tl .pb-tli{min-width:0}.pp-tl .pb-tlb{font-size:9px}
+.pp-ft{border-top:1px solid #d9dbe0;margin:14px 22px 0;padding:8px 0 14px;font-size:10px;color:#5f5f5f;display:flex;justify-content:space-between;gap:10px}
+.pp-ft b{color:#cc0000}
+@media print{
+  @page{size:letter landscape;margin:.4in}
+  body.pb-printing *{visibility:hidden}
+  body.pb-printing .pp,body.pb-printing .pp *{visibility:visible}
+  body.pb-printing .pp{position:absolute;left:0;top:0;width:100%;max-width:none;box-shadow:none}
+  body.pb-printing{background:#fff}
+  .pp,.pp *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  .pp-tl .pb-tl{overflow:visible}
+}`;
+  document.head.appendChild(pcss);
+  const PP = { tasks: true, timeline: true, notes: false, done: true };
+
+  async function vPrint(id) {
+    const { main, I } = C();
+    stopPoll(); closeDrawer();
+    try { st.b = await C().get(`/projects/${id}`); } catch (err) { main.innerHTML = `<a class="back" href="#/projects">${I.left}Project Boards</a><p class="muted">${esc(err.message)}</p>`; return; }
+    document.body.classList.add('pb-printing');
+    main.innerHTML = `<a class="back" href="#/projects/${id}">${I.left}${esc(st.b.board.name)}</a>
+      <div class="pp-bar" role="group" aria-label="What to print">
+        <label><input type="checkbox" data-pp="tasks" ${PP.tasks ? 'checked' : ''}> Task list</label>
+        <label><input type="checkbox" data-pp="timeline" ${PP.timeline ? 'checked' : ''}> Timeline</label>
+        <label><input type="checkbox" data-pp="notes" ${PP.notes ? 'checked' : ''}> Task notes</label>
+        <label><input type="checkbox" data-pp="done" ${PP.done ? 'checked' : ''}> Include done tasks</label>
+        <span style="flex:1"></span><button class="btn red" type="button" id="ppGo">Print or save as PDF</button></div>
+      <p class="muted" style="margin:-6px 0 12px;font-size:.88rem">In the print window, pick your printer, or choose "Save as PDF". Landscape is set for you.</p>
+      <div id="ppDoc"></div>`;
+    main.querySelectorAll('[data-pp]').forEach(x => x.addEventListener('change', () => { PP[x.dataset.pp] = x.checked; paintPrint(); }));
+    document.getElementById('ppGo').addEventListener('click', async () => {
+      C().api('POST', `/projects/${id}/printed`, { parts: Object.keys(PP).filter(k => PP[k]) }).catch(() => {});
+      window.print();
+    });
+    paintPrint();
+  }
+
+  function paintPrint() {
+    const box = document.getElementById('ppDoc'); if (!box) return;
+    const b = st.b, bd = b.board, me = C().S.me;
+    const items = b.items.filter(i => PP.done || i.status !== 'done');
+    const all = b.items, done = all.filter(i => i.status === 'done').length;
+    const late = all.filter(i => i.status !== 'done' && i.due_date && i.due_date < b.today).length;
+    const stuck = all.filter(i => i.status === 'stuck').length;
+    const now = new Date().toLocaleString('en-US', { month: 'long', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+    const groups = b.groups.map(g => {
+      const rows = items.filter(i => i.group_id === g.id).sort((x, z) => x.pos - z.pos);
+      if (!rows.length) return '';
+      const gd = all.filter(i => i.group_id === g.id && i.status === 'done').length, gt = all.filter(i => i.group_id === g.id).length;
+      return `<h2>${esc(g.name)}<small>${gd} of ${gt} done</small></h2><table><thead><tr><th>Task</th><th>Owner</th><th>Status</th><th>Priority</th><th>Start</th><th>Due</th></tr></thead><tbody>
+        ${rows.map(i => `<tr><td class="n"><b>${esc(i.title)}</b>${PP.notes && i.notes ? `<span class="nt">${esc(i.notes)}</span>` : ''}</td><td>${esc(i.owner || '')}</td>
+          <td><span class="st ${i.status}">${STL[i.status]}</span></td><td class="${i.priority === 'high' ? 'hi' : ''}">${i.priority ? PRI.find(p => p[0] === i.priority)[1] : ''}</td>
+          <td>${fd(i.start_date, true)}</td><td class="${i.status !== 'done' && i.due_date && i.due_date < b.today ? 'od' : ''}">${fd(i.due_date, true)}</td></tr>`).join('')}</tbody></table>`;
+    }).join('');
+    box.innerHTML = `<article class="pp"><header class="pp-hd"><img src="/img/logo-white.png" alt="Community National Bank"><div class="t"><h1>${esc(bd.name)}</h1>${bd.description ? `<small>${esc(bd.description)}</small>` : ''}</div>
+        <div class="m">Project Board${bd.archived ? ' (archived)' : ''}<br>Printed ${esc(now)}<br>by ${esc(me.first_name + ' ' + me.last_name)}</div></header>
+      <div class="pp-bd">
+        <div class="pp-sum"><span><b>${done} of ${all.length}</b>tasks done</span><span class="${late ? 'red' : ''}"><b>${late}</b>overdue</span><span class="${stuck ? 'red' : ''}"><b>${stuck}</b>stuck</span><span><b>${b.members.length}</b>${b.members.length === 1 ? 'person' : 'people'} on the board</span></div>
+        ${PP.tasks ? (groups || '<p>No tasks to show.</p>') : ''}
+        ${PP.timeline ? `<div class="pp-tl"${PP.tasks ? '' : ' style="page-break-before:auto"'}><h2>Timeline<small>Bars run from start to due date; the red line is the print date</small></h2><div id="ppTl"></div></div>` : ''}
+      </div>
+      <footer class="pp-ft"><span><b>Internal use only.</b> No customer information on project boards.</span><span>Community National Bank · Community Connection</span></footer></article>`;
+    if (PP.timeline) {
+      // Reuse the board's timeline, showing every task that passes the "done" choice.
+      const keep = { q: st.q, mine: st.mine, items: st.b.items };
+      st.q = ''; st.mine = false; st.b.items = items;
+      try { timeline(document.getElementById('ppTl')); } finally { st.q = keep.q; st.mine = keep.mine; st.b.items = keep.items; }
+      document.querySelectorAll('#ppTl [data-open]').forEach(x => x.removeAttribute('data-open'));
+      const und = document.querySelector('#ppTl > p'); if (und) und.style.fontSize = '11px';
+    }
+  }
+
   // Home: a small card when something of mine is due this week or late.
   async function home() {
     if (!C().can('projects.use')) return '';
@@ -599,8 +696,8 @@ span.pb-st{display:inline-block;min-width:0;padding:3px 9px !important;font-size
 
   window.CC_MODS.push({
     name: 'projects',
-    after: hash => { if (!/^#\/projects\/\d+/.test(hash)) { stopPoll(); closeDrawer(); } },
-    routes: [[/^#\/projects$/, vList], [/^#\/projects\/(\d+)(?:\?(.*))?$/, vBoard], [/^#\/projects\/(\d+)\/people$/, vPeople], [/^#\/admin\/projects$/, vAdmin]],
+    after: hash => { if (!/^#\/projects\/\d+/.test(hash)) { stopPoll(); closeDrawer(); } if (!/^#\/projects\/\d+\/print$/.test(hash)) document.body.classList.remove('pb-printing'); },
+    routes: [[/^#\/projects$/, vList], [/^#\/projects\/(\d+)(?:\?(.*))?$/, vBoard], [/^#\/projects\/(\d+)\/people$/, vPeople], [/^#\/projects\/(\d+)\/print$/, vPrint], [/^#\/admin\/projects$/, vAdmin]],
     tools: () => (C().can('projects.admin') ? [['projects.admin', '#/admin/projects', 'grid', 'Project Boards Access', 0, 'Who can start boards, and the people on every board']] : []),
     home
   });
