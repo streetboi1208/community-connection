@@ -437,6 +437,11 @@ th,.stbl th{text-transform:none;letter-spacing:0;font-family:var(--body,inherit)
 .galbum span.galbar b{color:#fff;font-size:.85rem;font-weight:500;line-height:1.2}
 .galbum span.galbar small{color:#fff;opacity:.9;font-size:.78rem;display:flex;align-items:center;gap:3px}
 .galbum span.galbar svg{width:12px;height:12px}
+/* Event name bar above the date (Eddie 12/16): one line, same size on every card (set by fitEventNames), "…" if still too long */
+.galbum span.galbar{flex-direction:column;align-items:stretch;padding:0;gap:0}
+.galbum span.galbar .galrow{display:flex;flex-direction:row;align-items:center;justify-content:space-between;gap:6px;padding:4px 8px}
+.galbum .galev{display:block;font-style:normal;font-size:var(--galev,11px);line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  padding:3px 8px;background:rgba(20,28,74,.95);border-bottom:1px solid rgba(255,255,255,.18);color:#fff;font-weight:500}
 .galthumbs{grid-template-columns:repeat(auto-fill,minmax(84px,1fr));gap:4px}
 .galthumbs button{border-radius:6px}
 .galhead h1{display:flex;flex-direction:column;gap:2px;margin-bottom:4px}

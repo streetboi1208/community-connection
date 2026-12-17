@@ -3392,7 +3392,7 @@
   }
   // ================= photo gallery (live) =================
   // Kept simple (Eddie, Dec 13 2026): albums grouped by month in a tight photo grid; the date and photo count sit on a
-  // navy bar inside each cover. No event names (they may be wrong).
+  // navy bar inside each cover. Dec 16 2026: Eddie added a one-line event name bar above the date (see fitEventNames).
   const monthName = iso => iso ? d8(iso.slice(0, 7) + '-15').toLocaleDateString('en-US', { month: 'long', year: 'numeric' }) : 'Other';
   async function vGallery() {
     const { albums, market, markets: allMk = [] } = await get('/gallery');
@@ -3407,16 +3407,34 @@
     main.innerHTML = band(`<h1>Photo Gallery</h1><p>${pick === 'all' ? '' : esc(pick) + ': '}${list.length} events, ${list.reduce((x, a) => x + a.count, 0).toLocaleString('en-US')} photos</p>`)
       + `<div class="galtop"><a class="btn red sm" href="#/share-photos">${I.camera}Share photos</a>
         ${markets.length > 1 ? `<label class="galsel"><span class="sr">Market</span><select class="input" id="galm">${[...markets, 'all'].map(m => `<option value="${esc(m)}" ${pick === m ? 'selected' : ''}>${m === 'all' ? 'All of CNB' : esc(m)}</option>`).join('')}</select></label>` : ''}</div>
-      ${groups.length ? groups.map(g => `<section class="galmonth"><h2>${esc(g.m)}</h2><div class="galgrid">${g.items.map(a => `<a class="galbum" href="#/gallery/${esc(a.id)}" aria-label="${a.date ? fmtDate(a.date, { month: 'long', day: 'numeric' }) : 'Photos'}, ${a.count} photos, ${esc(a.market)}"><img src="${esc(a.cover)}" alt="" loading="lazy"><span class="galbar"><b>${a.date ? fmtDate(a.date, { month: 'short', day: 'numeric' }) : 'Photos'}</b><small>${I.camera}${a.count}</small></span></a>`).join('')}</div></section>`).join('')
+      ${groups.length ? groups.map(g => `<section class="galmonth"><h2>${esc(g.m)}</h2><div class="galgrid">${g.items.map(a => `<a class="galbum" href="#/gallery/${esc(a.id)}" aria-label="${a.title ? esc(a.title) + ', ' : ''}${a.date ? fmtDate(a.date, { month: 'long', day: 'numeric' }) : 'Photos'}, ${a.count} photos, ${esc(a.market)}"><img src="${esc(a.cover)}" alt="" loading="lazy"><span class="galbar">${a.title ? `<em class="galev" title="${esc(a.title)}">${esc(a.title)}</em>` : ''}<span class="galrow"><b>${a.date ? fmtDate(a.date, { month: 'short', day: 'numeric' }) : 'Photos'}</b><small>${I.camera}${a.count}</small></span></span></a>`).join('')}</div></section>`).join('')
         : `<div class="panel empty">No albums${pick === 'all' ? '' : ' from ' + esc(pick)} yet. <a href="#/share-photos">Share your photos</a></div>`}`;
     if ($('#galm')) $('#galm').addEventListener('change', e => { sessionStorage.setItem('cc_galm', e.target.value); vGallery(); });
+    fitEventNames();
+  }
+  // Event names on album covers (Eddie, Dec 16 2026): one line, one font size for every card. The size is set so the
+  // longest name in the whole gallery fits the card width (never smaller than 9px); anything still too long ends in "…".
+  function fitEventNames() {
+    const grids = [...document.querySelectorAll('.galgrid')];
+    const names = [...document.querySelectorAll('.galgrid .galev')];
+    if (!names.length) return;
+    const first = names[0], cs = getComputedStyle(first);
+    const avail = first.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+    if (!(avail > 0)) return;
+    const ctx = (fitEventNames.c = fitEventNames.c || document.createElement('canvas')).getContext('2d');
+    const BASE = 13, MIN = 9;
+    ctx.font = `${cs.fontWeight} ${BASE}px ${cs.fontFamily}`;
+    const widest = Math.max(...names.map(n => ctx.measureText(n.textContent).width));
+    const size = Math.max(MIN, Math.min(BASE, Math.floor(BASE * avail / widest * 10) / 10));
+    grids.forEach(g => g.style.setProperty('--galev', size + 'px'));
+    if (!fitEventNames.on) { fitEventNames.on = true; let t; window.addEventListener('resize', () => { clearTimeout(t); t = setTimeout(fitEventNames, 150); }); }
   }
   async function vGalleryAlbum(id) {
     const { album: a, canEdit } = await get('/gallery/' + encodeURIComponent(id));
     const paras = t => esc(t).split(/\n{2,}/).map(x => `<p>${x.replace(/\n/g, '<br>')}</p>`).join('');
     main.innerHTML = `<a class="back" href="#/gallery">${I.left}Photo gallery</a>
       <header class="galhead"><h1>${a.date ? fmtDate(a.date, { month: 'long', day: 'numeric', year: 'numeric' }) : 'Photos'}<small>${a.count} photos · ${esc(a.market)}</small></h1>
-        ${canEdit ? `<p class="galname">Event name <b>${esc(a.title)}</b> <small class="muted">(not shown in the gallery; used when people share photos)</small> <button class="btn ghost sm" type="button" id="gnEdit">Rename</button></p>` : ''}</header>
+        ${canEdit ? `<p class="galname">Event name <b>${esc(a.title)}</b> <small class="muted">(shown on the album cover in the gallery, on one line)</small> <button class="btn ghost sm" type="button" id="gnEdit">Rename</button></p>` : ''}</header>
       <div class="galdesc" id="gdesc">${a.description ? `<h2>What We Did</h2>${paras(a.description)}` : ''}
         ${canEdit ? `<button class="btn ghost sm" type="button" id="gdEdit">${a.description ? 'Edit description' : `${I.plus}Add what we did`}</button>` : ''}</div>
       <div class="btnrow galshare"><a class="btn ghost sm" href="#/share-photos/${esc(a.id)}">${I.camera}Add your photos</a></div>

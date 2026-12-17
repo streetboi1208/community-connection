@@ -160,7 +160,7 @@ async function perms(user) {
 // For retirements, recognition and recaps. Eddie chose to turn it on now and decide who can use it: Administrators always
 // (while it's on), plus any groups he ticks (everyone, supervisors, Compliance, Marketing, HR, Culture Committee) and
 // people he adds by name; anyone he removes by name loses it even if a group includes them (not Administrators).
-// Every search needs a reason and is logged with it. People who said "don't recognize me" can't be searched.
+// Dec 16 2026: no reason asked any more; every search is still logged. People who said "don't recognize me" can't be searched.
 const SEARCH_KEY = 'findme_search';
 const SEARCH_GROUPS = { all: 'Every employee', supervisors: 'Supervisors (managers)', compliance: 'Compliance', marketing: 'Marketing', hr: 'HR', committee: 'Culture Committee' };
 const SEARCH_DEFAULT = { enabled: true, groups: [], allow: [], deny: [] };
@@ -698,12 +698,12 @@ r.delete('/admin/findme/faces/:id', grouper, async (req, res) => {
 // ---------- Administrators ----------
 // ---------- photo search routes ----------
 const searcher = [signedIn, async (req, res, next) => (await canSearch(req.user) ? next() : res.status(403).json({ error: "Photo search isn't available to you." }))];
+// No reason needed (Eddie, Dec 16 2026): anyone allowed can search anyone. Every search and download is still logged
+// (who searched for whom, when, how many photos) and Administrators see that log in Find Me > Photo Search.
+// An optional note is kept if the client sends one.
 function readReason(b) {
-  const reason = String((b || {}).reason || '');
-  if (!REASONS[reason]) throw new Bad('Pick a reason for this search.');
   const note = String((b || {}).note || '').trim().slice(0, 200);
-  if (reason === 'other' && !note) throw new Bad('Say why in a few words.');
-  return { reason, note };
+  return note ? { note } : {};
 }
 async function searchTarget(id) {
   const e = await one('SELECT id, first_name, last_name, active FROM employees WHERE id=$1', [Number(id) || 0]);

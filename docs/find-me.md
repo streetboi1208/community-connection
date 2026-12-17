@@ -104,8 +104,8 @@ Eddie chose to build it and turn it on now, with access he controls. It lets som
   - Add people by name.
   - Remove people by name. A removal wins over any group, but it doesn't apply to Administrators.
 - **Safeguards:**
-  - Every search requires a reason (Retirement, Recognition or anniversary, Event recap or story, The employee asked, or Other with a note).
-  - Every search and every ZIP download is audit-logged (`findme.search`, `findme.search_download`) and listed on the admin page with the reason.
+  - No reason is asked (Eddie, Dec 16 2026). Older log rows may still show the reason picked back then.
+  - Every search and every ZIP download is audit-logged (`findme.search`, `findme.search_download`) and listed on the admin page: who searched, for whom, when, how many photos.
   - People who said "don't recognize me" can't be searched.
   - Turning off the Photo Search switch, or Find Me itself, stops it for everyone.
 - **Retirements:** run the search before HR deactivates the person. Find Me deletes a person's face data shortly after they're deactivated, so their photos can no longer be found by face after that.
