@@ -1,7 +1,7 @@
 // Community Connection service worker.
 // Caches only the app shell (code, styles, images) so the app opens fast and shows an offline page.
 // API responses hold personal data and are never cached.
-const CACHE = 'cc-shell-v31';
+const CACHE = 'cc-shell-v32';
 const SHELL = ['/', '/index.html', '/app.css', '/pilot.css', '/modern.css', '/refresh.css', '/app.js', '/activity-compare.js', '/games.js', '/games2.js', '/games3.js', '/puzzles.css', '/icons.js', '/manifest.webmanifest',
   '/offline.html', '/offline.css', '/img/logo-white.png', '/img/logo-navy.png', '/img/mark-white.png', '/img/sun-white.png', '/img/icon-32.png?v=heart1', '/img/icon-192.png?v=heart1',
   '/img/swoosh-soft2.png', '/img/swoosh-faint2.png'];

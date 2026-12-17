@@ -127,7 +127,7 @@
     <li>You take one selfie. Your phone turns your face into a list of 128 numbers (a "face template"). <b>The selfie itself never leaves your phone</b> and is never saved.</li>
     <li>The 128 numbers are a biometric identifier under Texas law. They're stored encrypted in the app, used only to find you in CNB's photo gallery, and <b>never sold, shared or sent to any outside company</b>.</li>
     <li>Your phone checks gallery photos and tells the app which ones look like you. Other people's faces are compared on your phone and thrown away, never saved.</li>
-    <li>Your Photos of You list is yours. Nobody ever sees your face template. When Photo Search is on, people CNB allows (Administrators, and any groups or people they add) can look up the gallery photos you're in for a stated reason, such as a retirement or recognition. Every search is logged with who searched and why.</li>
+    <li>Your Photos of You list is yours. Nobody ever sees your face template. When Photo Search is on, people CNB allows (Administrators, and any groups or people they add) can look up the gallery photos you're in, for things like a retirement or a recognition. Every search is logged with who searched and when.</li>
     <li>It can be wrong. If a photo isn't you, tap "That's not me" and an administrator will check it. Photos stay in your list until they do.</li>
     <li><b>Deleting:</b> your face template and matches are deleted when you leave CNB, after 12 months without using Find Me, or if CNB stops using Find Me. HR can also have them deleted.</li>
     <li>Questions: ask HR or Eddie Montoya. Terms version ${d.termsVersion}.</li></ul></div>`;
@@ -465,10 +465,8 @@
     const d = await get('/findme/search');
     main.innerHTML = `<a class="back" href="#/gallery">${I.left}Gallery</a>` + band('<h1>Photo Search</h1><p>Find every gallery photo someone is in, for a retirement, a recognition or a recap.</p>')
       + `<div class="fm-wrap" style="max-width:1100px"><form class="fm-step" id="fsF">
-        <p class="muted" style="margin-top:0">Each search is logged with your name and the reason. Use it only for the reason you pick.</p>
-        <div class="formgrid"><div class="field"><label for="fsWho">Employee</label><input class="input" id="fsWho" list="fsPeople" autocomplete="off" placeholder="Start typing a name"></div>
-          <div class="field"><label for="fsWhy">Reason</label><select class="input" id="fsWhy"><option value="">Pick one</option>${Object.entries(d.reasons).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join('')}</select></div>
-          <div class="field"><label for="fsNote">Note <small class="muted">(required for Other)</small></label><input class="input" id="fsNote" maxlength="200"></div></div>
+        <p class="muted" style="margin-top:0">Pick anyone. Searches are logged with your name.</p>
+        <div class="formgrid"><div class="field"><label for="fsWho">Employee</label><input class="input" id="fsWho" list="fsPeople" autocomplete="off" placeholder="Start typing a name"></div></div>
         <div class="btnrow"><button class="btn red" type="submit">Search</button></div></form>
         <datalist id="fsPeople">${d.people.map(p => `<option value="${esc(p.name)}${p.place ? ' (' + esc(p.place) + ')' : ''}${p.active ? '' : ' (former)'}"></option>`).join('')}</datalist>
         <div id="fsOut"></div></div>`;
@@ -479,13 +477,13 @@
       const v = document.getElementById('fsWho').value.trim();
       const p = d.people.find(x => label(x) === v) || (d.people.filter(x => x.name.toLowerCase() === v.toLowerCase()).length === 1 ? d.people.find(x => x.name.toLowerCase() === v.toLowerCase()) : null);
       if (!p) return toast('Pick a name from the list.');
-      const why = { reason: document.getElementById('fsWhy').value, note: document.getElementById('fsNote').value };
+      const why = {};
       try {
         const r = await api('POST', `/findme/search/${p.id}`, why);
         const out = document.getElementById('fsOut');
         out.innerHTML = `<div class="fm-step"><h2>${esc(r.name)} <small class="muted" style="font-size:1rem">(${r.photos.length} photo${r.photos.length === 1 ? '' : 's'})</small></h2>
-          ${r.photos.length ? '<p class="muted" style="margin-top:0">Includes photos they confirmed, faces named in Face Groups, and close matches to their headshot or selfie. Check before you use them.</p><div class="btnrow"><button class="btn red sm" id="fsZip" type="button">Download all (ZIP)</button></div>' : '<p class="muted">No photos found yet. Faces are found when Marketing runs Face Groups on an album, or when the person uses Find Me.</p>'}
-          <div class="fm-grid">${r.photos.map(x => `<div class="fm-ph"><a class="open" href="${esc(x.key)}" target="_blank" rel="noopener"><img src="${esc(x.th)}" alt="" loading="lazy"></a><small>${esc(photoDate(x.date))}${x.title ? ' · ' + esc(x.title) : ''}${x.confirmed ? ' · ✓ confirmed' : x.sure ? '' : ' · maybe'}</small></div>`).join('')}</div></div>`;
+          ${r.photos.length ? '<p class="muted" style="margin-top:0">Every match counts as them unless they reported "That\'s not me." Give them a quick look before you use them.</p><div class="btnrow"><button class="btn red sm" id="fsZip" type="button">Download all (ZIP)</button></div>' : '<p class="muted">No photos found yet. Faces are found when Marketing runs Face Groups on an album, or when the person uses Find Me.</p>'}
+          <div class="fm-grid">${r.photos.map(x => `<div class="fm-ph"><a class="open" href="${esc(x.key)}" target="_blank" rel="noopener"><img src="${esc(x.th)}" alt="" loading="lazy"></a><small>${esc(photoDate(x.date))}${x.title ? ' · ' + esc(x.title) : ''}</small></div>`).join('')}</div></div>`;
         const z = document.getElementById('fsZip');
         if (z) z.addEventListener('click', async () => {
           z.disabled = true; z.textContent = 'Preparing…';
@@ -528,7 +526,7 @@
     const chips = (list, k) => list.map(p => `<span class="pill">${esc(p.name)} <button type="button" class="linkbtn" data-rm${k}="${p.id}" aria-label="Remove ${esc(p.name)}">×</button></span>`).join(' ') || '<small class="muted">Nobody.</small>';
     const paint = () => {
       el.innerHTML = `<div class="panel"><h2>Photo Search</h2>
-        <p class="muted" style="margin-top:0">Lets someone pick any employee and see (and download) every gallery photo they're in. It uses face data for a new purpose: finding a specific person for someone else. Each search requires a reason and is logged below. Confirm with Legal and HR that the personnel policy covers this.</p>
+        <p class="muted" style="margin-top:0">Lets someone pick any employee and see (and download) every gallery photo they're in. It uses face data for a new purpose: finding a specific person for someone else. No reason is asked; every search and download is logged below (who searched for whom, when). Confirm with Legal and HR that the personnel policy covers this.</p>
         <label class="fm-sw"><input type="checkbox" id="psOn" ${s.enabled ? 'checked' : ''}><span><b>Photo Search is on</b><br><small class="muted">Administrators can always use it while it's on.</small></span></label>
         <p style="margin:10px 0 4px"><b>Also open to</b></p>
         ${Object.entries(d.groups).map(([k, v]) => `<label class="fm-sw"><input type="checkbox" data-grp="${k}" ${s.groups.includes(k) ? 'checked' : ''}><span>${esc(v)}${k === 'all' ? '<br><small class="muted">Any employee can see every photo any coworker is in. Remove people below if needed.</small>' : ''}</span></label>`).join('')}
@@ -540,7 +538,7 @@
         <div class="btnrow" style="margin-top:12px"><button class="btn red" id="psSave" type="button">Save</button>${s.enabled ? ' <a class="btn ghost" href="#/findme/search">Open Photo Search</a>' : ''}</div>
         ${s.updated_at ? `<small class="muted">Last changed ${esc(fmtDate(s.updated_at))} by ${esc(s.updated_by || '')}</small>` : ''}
         <h2 style="margin-top:16px">Search Log</h2>
-        <table class="fm-log"><tbody>${d.log.map(x => { const dd = x.detail || {}; return `<tr><td>${esc(new Date(x.created_at).toLocaleString('en-US', { dateStyle: 'short', timeStyle: 'short' }))}</td><td>${esc(x.who || '')}</td><td>${esc(RA[x.action] || x.action)}${x.whom && x.action !== 'findme.search_settings' ? ': ' + esc(x.whom) : ''}</td><td>${esc(d.reasons[dd.reason] || '')}${dd.note ? ' · ' + esc(dd.note) : ''}${dd.photos != null ? ` · ${dd.photos} photos` : ''}</td></tr>`; }).join('') || '<tr><td class="muted">No searches yet.</td></tr>'}</tbody></table></div>`;
+        <table class="fm-log"><tbody>${d.log.map(x => { const dd = x.detail || {}; return `<tr><td>${esc(new Date(x.created_at).toLocaleString('en-US', { dateStyle: 'short', timeStyle: 'short' }))}</td><td>${esc(x.who || '')}</td><td>${esc(RA[x.action] || x.action)}${x.whom && x.action !== 'findme.search_settings' ? ': ' + esc(x.whom) : ''}</td><td>${dd.reason ? esc(d.reasons[dd.reason] || '') : ''}${dd.note ? (dd.reason ? ' · ' : '') + esc(dd.note) : ''}${dd.photos != null ? `${dd.reason || dd.note ? ' · ' : ''}${dd.photos} photos` : ''}</td></tr>`; }).join('') || '<tr><td class="muted">No searches yet.</td></tr>'}</tbody></table></div>`;
       const pickP = v => people.find(p => p.name.toLowerCase() === String(v).trim().toLowerCase());
       el.querySelector('#psAdd').addEventListener('change', e => { const p = pickP(e.target.value); if (!p) return toast('Pick a name from the list.'); if (!allow.some(x => x.id === p.id)) allow.push({ id: p.id, name: p.name }); deny = deny.filter(x => x.id !== p.id); paint(); });
       el.querySelector('#psDeny').addEventListener('change', e => { const p = pickP(e.target.value); if (!p) return toast('Pick a name from the list.'); if (!deny.some(x => x.id === p.id)) deny.push({ id: p.id, name: p.name }); allow = allow.filter(x => x.id !== p.id); paint(); });
