@@ -1,5 +1,5 @@
 'use strict';
-// Project Boards (Eddie, Dec 16 2026): a simple Monday.com-style project manager inside Community Connection.
+// Project Boards (Eddie, Dec 16 2026): a simple project manager inside Community Connection.
 // "Anyone at the bank, but I need to be able to give them specific access to it."
 //
 // Who sees what
@@ -16,11 +16,11 @@
 // Every change is written to the board's activity list (pb_activity) and to the app's audit log.
 // Customer information doesn't belong here: each board shows that rule, and the server refuses text that looks
 // like a Social Security number or a card/account number (12+ digits in a row).
-// Notifications (assigned to you, @mentioned) go to the bell inbox in the app only, never a phone push or text:
-// the app's sending rules say messages are about events and program news, never work (src/sendwindow.js), and
-// employees use personal phones.
+// Notifications (added to a board, assigned, @mentioned, a comment on your task, your due date changed, task
+// reminders) go to the bell inbox and, once the bank's email is live, to CNB work email (see notify below).
+// Never a phone push or text: those are for events and program news, and employees use personal phones.
 const express = require('express');
-const { one, many, tx, audit } = require('../db');
+const { q, one, many, tx, audit } = require('../db');
 const { Bad, str, int, isoDate, today, toCsv } = require('../util');
 
 const name = 'projects';
@@ -107,6 +107,24 @@ async function migrate(pool) {
     detail jsonb,
     at timestamptz NOT NULL DEFAULT now())`);
   await pool.query(`CREATE INDEX IF NOT EXISTS pb_activity_board_idx ON pb_activity(board_id, at DESC)`);
+  // Email updates waiting to go out (one email per person per run, 8-5 weekdays), and the due-date reminders already made.
+  await pool.query(`CREATE TABLE IF NOT EXISTS pb_mail (
+    id bigserial PRIMARY KEY,
+    employee_id int NOT NULL REFERENCES employees(id) ON DELETE CASCADE,
+    board_id int REFERENCES pb_boards(id) ON DELETE CASCADE,
+    line text NOT NULL,
+    url text NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    sent_at timestamptz,
+    status text NOT NULL DEFAULT 'pending',
+    error text)`);
+  await pool.query(`CREATE INDEX IF NOT EXISTS pb_mail_pending_idx ON pb_mail(employee_id) WHERE status='pending'`);
+  await pool.query(`CREATE TABLE IF NOT EXISTS pb_reminders (
+    item_id int NOT NULL REFERENCES pb_items(id) ON DELETE CASCADE,
+    kind text NOT NULL,
+    due_date date NOT NULL,
+    at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (item_id, kind, due_date))`);
 }
 
 // ---------- templates ----------
@@ -174,9 +192,24 @@ async function log(c, boardId, itemId, actorId, action, detail) {
   await audit(actorId, 'project.' + action, itemId ? `pb_item:${itemId}` : `pb_board:${boardId}`, { board: boardId, ...(detail || {}) }, c);
 }
 
-// Bell inbox only (see the note at the top).
-async function notify(ids, msg) {
+// Every notice goes to the bell inbox. With { email: true } it also goes to the person's CNB work email
+// (Eddie, Dec 16 2026: "Yes, please" to automatic email updates and task reminders), through the bank's email
+// setup (src/mail.js): work email only, nothing leaves until MAIL_LIVE is on, and only 8 AM to 5 PM on business
+// days. Updates are gathered into one email per person per run, so a busy board doesn't send a flood.
+// Never a phone push or text: those stay for events and program news.
+async function notify(ids, msg, opts = {}) {
   try { await require('./inbox').record(ids, msg); } catch (e) { console.error('projects inbox:', e.message); }
+  if (opts.email) await queueMail(ids, msg, opts.board);
+}
+async function queueMail(ids, msg, boardId) {
+  try {
+    if (!require('../mail').config().configured) return; // no sending service yet: bell only
+    const list = [...new Set((ids || []).map(Number).filter(Boolean))];
+    if (!list.length) return;
+    const line = (msg.title + (msg.body ? ': ' + msg.body : '')).replace(/\s+/g, ' ').slice(0, 300);
+    await q(`INSERT INTO pb_mail (employee_id, board_id, line, url) SELECT e.id, $2, $3, $4 FROM employees e WHERE e.id = ANY($1::int[]) AND e.active`,
+      [list, boardId || null, line, msg.url || '/#/projects']);
+  } catch (e) { console.error('projects email:', e.message); }
 }
 
 const r = express.Router();
@@ -331,6 +364,14 @@ r.delete('/projects/:id', (req, res, next) => { req.allowArchived = true; next()
   res.json({ ok: true });
 });
 
+// Printing (Eddie, Dec 16 2026): anyone on the board can print it or save it as a PDF. Logged like an export,
+// because a printed copy leaves the app.
+r.post('/projects/:id/printed', onBoard('viewer'), async (req, res) => {
+  const parts = Array.isArray(req.body?.parts) ? req.body.parts.filter(x => ['tasks', 'timeline', 'notes', 'done'].includes(x)) : [];
+  await tx(async c => { await log(c, req.board.id, null, req.user.id, 'board.print', { parts }); });
+  res.json({ ok: true });
+});
+
 r.get('/projects/:id/activity', onBoard('viewer'), async (req, res) => {
   const rows = await many(`SELECT a.id, a.item_id, a.action, a.detail, a.at, ${PERSON} AS who, i.title AS item
     FROM pb_activity a LEFT JOIN employees e ON e.id=a.actor_id LEFT JOIN pb_items i ON i.id=a.item_id
@@ -374,7 +415,7 @@ r.post('/projects/:id/members', ownerOrAdmin, async (req, res) => {
     if (had && had.role === 'owner' && role !== 'owner' && (await ownerCount(c, req.board.id)) < 1) throw new Bad('A board needs at least one owner. Make someone else an owner first.', 409);
     await log(c, req.board.id, null, req.user.id, had ? 'member.change' : 'member.add', { person: eid, name: `${p.first_name} ${p.last_name}`, role, from: had ? had.role : undefined, ends_on: ends, as_admin: req.role !== 'owner' || undefined });
   });
-  if (eid !== req.user.id) await notify([eid], { title: `You were added to ${req.board.name}`, body: `As ${role === 'owner' ? 'an owner' : 'a' + (role === 'editor' ? 'n editor' : ' ' + role)} on this project board.`, url: `/#/projects/${req.board.id}`, tag: `pb-add-${req.board.id}` });
+  if (eid !== req.user.id) await notify([eid], { title: `You were added to ${req.board.name}`, body: `As ${role === 'owner' ? 'an owner' : 'a' + (role === 'editor' ? 'n editor' : ' ' + role)} on this project board.`, url: `/#/projects/${req.board.id}`, tag: `pb-add-${req.board.id}` }, { email: true, board: req.board.id });
   res.json({ ok: true });
 });
 
@@ -503,7 +544,7 @@ async function placeAt(groupId, itemId, before) {
   return k === 0 ? Number(list[0].pos) - 1 : (Number(list[k - 1].pos) + Number(list[k].pos)) / 2;
 }
 const assigned = (req, ownerId, title) => (ownerId && ownerId !== req.user.id
-  ? notify([ownerId], { title: `New task for you: ${title}`.slice(0, 120), body: `On ${req.board.name}. Assigned by ${req.user.first_name} ${req.user.last_name}.`, url: `/#/projects/${req.board.id}?task=${req.item ? req.item.id : ''}`, tag: null })
+  ? notify([ownerId], { title: `New task for you: ${title}`.slice(0, 120), body: `On ${req.board.name}. Assigned by ${req.user.first_name} ${req.user.last_name}.`, url: `/#/projects/${req.board.id}?task=${req.item ? req.item.id : ''}`, tag: null }, { email: true, board: req.board.id })
   : null);
 
 r.post('/projects/:id/items', onBoard('editor'), async (req, res) => {
@@ -561,6 +602,10 @@ r.put('/projects/items/:iid', onItem('editor'), async (req, res) => {
     }
   });
   if (changes.owner_id) await assigned(req, f.owner_id, v.title);
+  else if (changes.due_date && v.owner_id && v.owner_id !== req.user.id && v.status !== 'done') {
+    const when = v.due_date ? 'now due ' + new Date(v.due_date + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }) : 'no longer has a due date';
+    await notify([v.owner_id], { title: `Due date changed: ${v.title}`.slice(0, 120), body: `On ${req.board.name}, ${when}. Changed by ${req.user.first_name} ${req.user.last_name}.`, url: `/#/projects/${req.board.id}?task=${cur.id}`, tag: `pb-due-${cur.id}` }, { email: true, board: req.board.id });
+  }
   res.json({ item: itemShape(await one(ITEMS_SQL + ' WHERE i.id=$1', [cur.id])) });
 });
 
@@ -586,10 +631,10 @@ r.post('/projects/items/:iid/comments', onItem('commenter'), async (req, res) =>
     return x;
   });
   const others = ok.filter(id => id !== req.user.id);
-  if (others.length) await notify(others, { title: `${req.user.first_name} ${req.user.last_name} mentioned you`, body: `On "${req.item.title}" (${req.board.name}): ${body}`.slice(0, 300), url: `/#/projects/${req.board.id}?task=${req.item.id}` });
+  if (others.length) await notify(others, { title: `${req.user.first_name} ${req.user.last_name} mentioned you`, body: `On "${req.item.title}" (${req.board.name}): ${body}`.slice(0, 300), url: `/#/projects/${req.board.id}?task=${req.item.id}` }, { email: true, board: req.board.id });
   // The task's owner hears about new comments too, unless they wrote it or were already mentioned.
   if (req.item.owner_id && req.item.owner_id !== req.user.id && !ok.includes(req.item.owner_id) && (await roleOn({ id: req.item.owner_id }, req.board.id))) {
-    await notify([req.item.owner_id], { title: `New comment on your task: ${req.item.title}`.slice(0, 120), body: `${req.user.first_name} ${req.user.last_name}: ${body}`.slice(0, 300), url: `/#/projects/${req.board.id}?task=${req.item.id}`, tag: `pb-c-${req.item.id}` });
+    await notify([req.item.owner_id], { title: `New comment on your task: ${req.item.title}`.slice(0, 120), body: `${req.user.first_name} ${req.user.last_name}: ${body}`.slice(0, 300), url: `/#/projects/${req.board.id}?task=${req.item.id}`, tag: `pb-c-${req.item.id}` }, { email: true, board: req.board.id });
   }
   res.json({ id: row.id, mentioned: ok });
 });
@@ -684,6 +729,77 @@ r.delete('/projects/admin/creators/:eid', adminOnly, async (req, res) => {
   res.json({ ok: true });
 });
 
+// ---------- reminders and the email run (every 5 minutes, src/modules/index.js) ----------
+// Task reminders (to the task's owner, if they can still open the board; never for archived boards or done tasks):
+//   - "due" on the business day before the due date, or on the due date when that is the next business day
+//   - "late" once, the first business day after the due date passes
+// Each one is made once per task and due date (pb_reminders), so changing the date starts fresh.
+const fmtDay = d => new Date(d + 'T12:00:00Z').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' });
+async function reminders(now = new Date()) {
+  const SW = require('../sendwindow');
+  await SW.loadExtra();
+  const t = SW.central(now).date;
+  if (!SW.isBusinessDay(t)) return 0;
+  let next = SW.addDays(t, 1); while (!SW.isBusinessDay(next)) next = SW.addDays(next, 1);
+  const rows = await many(`SELECT i.id, i.title, i.due_date, i.owner_id, b.id AS board_id, b.name AS board,
+      CASE WHEN i.due_date < $1::date THEN 'late' ELSE 'due' END AS kind
+    FROM pb_items i JOIN pb_boards b ON b.id=i.board_id AND b.archived_at IS NULL
+    JOIN pb_members m ON m.board_id=i.board_id AND m.employee_id=i.owner_id AND ${LIVE.replace(/ends_on/g, 'm.ends_on')}
+    JOIN employees e ON e.id=i.owner_id AND e.active
+    WHERE i.status <> 'done' AND i.due_date IS NOT NULL AND i.due_date >= $1::date - 14 AND i.due_date < $2::date
+      AND NOT EXISTS (SELECT 1 FROM pb_reminders r WHERE r.item_id=i.id AND r.due_date=i.due_date
+        AND r.kind = CASE WHEN i.due_date < $1::date THEN 'late' ELSE 'due' END)`, [t, SW.addDays(next, 1)]);
+  for (const x of rows) {
+    const ins = await one(`INSERT INTO pb_reminders (item_id, kind, due_date) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING RETURNING item_id`, [x.id, x.kind, x.due_date]);
+    if (!ins) continue;
+    const when = x.kind === 'late' ? `was due ${fmtDay(x.due_date)}` : x.due_date === t ? 'is due today' : `is due ${fmtDay(x.due_date)}`;
+    await notify([x.owner_id], { title: `${x.kind === 'late' ? 'Overdue' : 'Reminder'}: ${x.title}`.slice(0, 120), body: `Your task on ${x.board} ${when}.`, url: `/#/projects/${x.board_id}?task=${x.id}`, tag: `pb-rem-${x.id}` }, { email: true, board: x.board_id });
+  }
+  return rows.length;
+}
+
+// One email per person with everything waiting for them. Lines for a board they can no longer open are dropped.
+let mailing = false;
+async function sendMail(now = new Date()) {
+  const M = require('../mail'); const SW = require('../sendwindow');
+  const c = M.config();
+  // Waiting more than 3 days (sending not live yet, or switched off): drop rather than send stale news later.
+  await q(`UPDATE pb_mail SET status='expired' WHERE status='pending' AND created_at < now() - interval '3 days'`);
+  if (!c.live || mailing) return 0;
+  await SW.loadExtra();
+  if (!SW.isOpen(now)) return 0;
+  mailing = true; let sent = 0;
+  try {
+    const people = await many(`SELECT DISTINCT employee_id FROM pb_mail WHERE status='pending' LIMIT 200`);
+    for (const { employee_id: eid } of people) {
+      await q(`UPDATE pb_mail p SET status='dropped' WHERE p.status='pending' AND p.employee_id=$1 AND p.board_id IS NOT NULL
+        AND NOT EXISTS (SELECT 1 FROM pb_members m WHERE m.board_id=p.board_id AND m.employee_id=$1 AND ${LIVE.replace(/ends_on/g, 'm.ends_on')})`, [eid]);
+      const lines = await many(`SELECT id, line, url FROM pb_mail WHERE status='pending' AND employee_id=$1 ORDER BY id LIMIT 30`, [eid]);
+      if (!lines.length) continue;
+      const e = await one('SELECT first_name, work_email FROM employees WHERE id=$1 AND active', [eid]);
+      let addr = null; try { addr = e && e.work_email ? require('../pii').decrypt(e.work_email) : null; } catch { addr = null; }
+      const ids = lines.map(l => l.id);
+      if (!addr || !M.allowed(addr, c.domains)) { await q(`UPDATE pb_mail SET status='skipped', error='No CNB work email' WHERE id = ANY($1::bigint[])`, [ids]); continue; }
+      const base = (process.env.PUBLIC_BASE_URL || '').replace(/\/+$/, '');
+      const subject = lines.length === 1 ? lines[0].line.split(': ')[0].slice(0, 140) : `${lines.length} updates on your project boards`;
+      const body = `Hi {first_name},\n\n${lines.length === 1 ? 'Here is an update' : 'Here are your updates'} from Project Boards in Community Connection:\n\n`
+        + lines.map(l => `- ${l.line}`).join('\n') + `\n\nOpen the app to see the details. Please keep customer information off project boards.`;
+      const one1 = lines.length === 1 && base ? base + lines[0].url : null;
+      try {
+        const msg = M.render({ subject, body, button: { label: lines.length === 1 ? 'Open the task' : 'Open Project Boards', url: one1 || (base ? base + '/#/projects' : null) } }, { firstName: e.first_name });
+        await M.deliver(addr, msg);
+        await q(`UPDATE pb_mail SET status='sent', sent_at=now() WHERE id = ANY($1::bigint[])`, [ids]); sent++;
+      } catch (err) {
+        await q(`UPDATE pb_mail SET status='failed', error=$2 WHERE id = ANY($1::bigint[])`, [ids, String(err.message || err).slice(0, 300)]);
+      }
+      addr = null;
+      await new Promise(r => setTimeout(r, Math.ceil(60000 / c.perMin)));
+    }
+  } finally { mailing = false; }
+  return sent;
+}
+async function tick() { await reminders(); await sendMail(); }
+
 // ---------- yearly user access review ----------
 // Picked up by the access review module (any src/modules file can export accessSources).
 const accessSources = [
@@ -719,4 +835,4 @@ const accessSources = [
   }
 ];
 
-module.exports = { name, migrate, perms, router: r, TEMPLATES, STATUSES, noPII, accessSources };
+module.exports = { name, migrate, perms, router: r, tick, reminders, sendMail, TEMPLATES, STATUSES, noPII, accessSources };
