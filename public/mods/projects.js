@@ -1,6 +1,6 @@
-/* Project Boards (Eddie, Dec 16 2026): a simple Monday.com-style project manager.
+/* Project Boards (Eddie, Dec 16 2026): a simple project manager.
    #/projects               my boards, my open tasks, start a board (Administrators and people they allow)
-   #/projects/:id           one board: Table, Kanban, Timeline and Activity views; a task opens in a side panel
+   #/projects/:id           one board: Table, Kanban, Timeline, Calendar, Workload, Automations and Activity views; a task opens in a side panel
                             with its details, files and comments (@mention people on the board)
    #/projects/:id/people    who is on the board and their role (board owners and Administrators)
    #/admin/projects         Administrators: who can start boards, and the people on every board
@@ -15,6 +15,8 @@
   const NOTE = 'No customer information on project boards: no customer names, account or card numbers, Social Security numbers or loan details. Keep those in the bank\'s systems.';
   const RANK = { viewer: 1, commenter: 2, editor: 3, owner: 4 };
   const st = { b: null, view: 'table', q: '', mine: false, drag: false, task: null, poll: null };
+  // Other files add views, task-panel sections and badges here (public/mods/projects_more.js).
+  const EXT = () => window.CC_PB_EXT || { views: [] };
 
   const css = document.createElement('style');
   css.textContent = `.pb-top{display:flex;gap:10px;align-items:flex-start;justify-content:space-between;flex-wrap:wrap}
@@ -131,7 +133,7 @@ span.pb-st{display:inline-block;min-width:0;padding:3px 9px !important;font-size
     const live = d.boards.filter(b => !b.archived), old = d.boards.filter(b => b.archived);
     main.innerHTML = `<a class="back" href="#/more">${I.left}Everything Else</a>
       <div class="pb-top"><div><h1>Project Boards</h1><p class="pb-sub">Plan the work, give each task an owner and a due date, and see it on a table, a kanban board or a timeline.</p></div>
-      ${d.canCreate ? '<button class="btn red" id="pbNew">New board</button>' : ''}</div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">${d.boards.length || d.admin ? '<a class="btn ghost" href="#/projects/dashboard">Dashboard</a>' : ''}${d.canCreate ? '<button class="btn red" id="pbNew">New board</button>' : ''}</div></div>
       <div id="pbNewBox"></div>
       ${mine.items.length ? `<section class="panel" style="margin:12px 0;gap:6px"><h2 style="margin:0">My open tasks</h2>
         ${mine.items.slice(0, 12).map(i => `<a href="#/projects/${i.board_id}?task=${i.id}" style="display:flex;gap:10px;justify-content:space-between;align-items:center;color:inherit;text-decoration:none;padding:6px 0;border-bottom:1px solid #eee">
@@ -189,11 +191,13 @@ span.pb-st{display:inline-block;min-width:0;padding:3px 9px !important;font-size
     const { main, I } = C();
     const b = st.b, bd = b.board;
     main.innerHTML = `<a class="back" href="#/projects">${I.left}Project Boards</a>
-      <div class="pb-top"><div><h1>${esc(bd.name)}</h1><p class="pb-sub">${bd.description ? esc(bd.description) + ' · ' : ''}<span class="pb-role ${b.role}">${ROLE[b.role]}</span> · ${b.members.length} ${b.members.length === 1 ? 'person' : 'people'}${bd.archived ? ' · <b>Archived (read-only)</b>' : ''}</p></div>
+      <div class="pb-top"><div><h1>${esc(bd.name)}</h1><p class="pb-sub">${bd.description ? esc(bd.description) + ' · ' : ''}<span class="pb-role ${b.role}">${b.adminView ? 'Administrator' : ROLE[b.role]}</span> · ${b.members.length} ${b.members.length === 1 ? 'person' : 'people'}${bd.archived ? ' · <b>Archived (read-only)</b>' : ''}</p></div>
       <div style="display:flex;gap:6px;flex-wrap:wrap">${b.role === 'owner' ? `<a class="btn sm ghost" href="#/projects/${bd.id}/people">People and access</a><button class="btn sm ghost" id="pbSet">Board settings</button>` : ''}
+      <a class="btn sm ghost" href="#/projects/${bd.id}/print">Print or PDF</a>
       ${can('editor') ? `<a class="btn sm ghost" href="/api/projects/${bd.id}/export.csv">Export CSV</a>` : ''}</div></div>
       <p class="pb-note">${esc(NOTE)}</p>
-      <div class="pb-tabs" role="group" aria-label="View">${[['table', 'Table'], ['kanban', 'Kanban'], ['timeline', 'Timeline'], ['activity', 'Activity']].map(([k, l]) => `<button type="button" data-v="${k}" aria-pressed="${st.view === k}">${l}</button>`).join('')}</div>
+      ${b.adminView ? '<p class="pb-note" style="border-left-color:var(--navy)"><b>Administrator access.</b>&nbsp;You aren\'t on this board. You can see and change everything so work is never stranded; opening it and every change you make are logged.</p>' : ''}
+      <div class="pb-tabs" role="group" aria-label="View">${[['table', 'Table'], ['kanban', 'Kanban'], ['timeline', 'Timeline'], ...EXT().views.map(v => [v.key, v.label]), ['activity', 'Activity']].map(([k, l]) => `<button type="button" data-v="${k}" aria-pressed="${st.view === k}">${l}</button>`).join('')}</div>
       <div class="pb-tools" id="pbTools"><input class="input" type="search" id="pbQ" placeholder="Search tasks" aria-label="Search tasks" value="${esc(st.q)}">
         <label><input type="checkbox" id="pbMine" ${st.mine ? 'checked' : ''} style="width:18px;height:18px;accent-color:var(--red)"> My tasks only</label>
         ${can('editor') ? '<button class="btn sm" id="pbAddG" type="button">Add group</button>' : ''}</div>
@@ -209,16 +213,22 @@ span.pb-st{display:inline-block;min-width:0;padding:3px 9px !important;font-size
 
   const shown = () => {
     const q = st.q.trim().toLowerCase();
-    return st.b.items.filter(i => (!st.mine || i.owner_id === st.b.me) && (!q || i.title.toLowerCase().includes(q) || (i.owner || '').toLowerCase().includes(q)));
+    return st.b.items.filter(i => !i.parent_id && (!st.mine || i.owner_id === st.b.me) && (!q || i.title.toLowerCase().includes(q) || (i.owner || '').toLowerCase().includes(q)));
   };
   async function reload() { st.b = await C().get(`/projects/${st.b.board.id}`); paintView(); }
   async function save(id, body) {
-    try { const r = await C().api('PUT', `/projects/items/${id}`, body); const k = st.b.items.findIndex(x => x.id === id); if (k >= 0) st.b.items[k] = r.item; return r.item; } catch (err) { C().toast(err.message); await reload(); return null; }
+    try {
+      const r = await C().api('PUT', `/projects/items/${id}`, body); const k = st.b.items.findIndex(x => x.id === id); if (k >= 0) st.b.items[k] = r.item;
+      if (r.auto) { st.b = await C().get(`/projects/${st.b.board.id}`); setTimeout(paintView, 0); } // an automation, a repeat or a subtask changed something else
+      return r.item;
+    } catch (err) { C().toast(err.message); await reload(); return null; }
   }
 
   function paintView() {
     const box = document.getElementById('pbView'); if (!box) return;
-    document.getElementById('pbTools').style.display = st.view === 'activity' ? 'none' : '';
+    const xv = EXT().views.find(v => v.key === st.view);
+    document.getElementById('pbTools').style.display = st.view === 'activity' || (xv && xv.noTools) ? 'none' : '';
+    if (xv) return xv.render(box);
     if (st.view === 'kanban') return kanban(box);
     if (st.view === 'timeline') return timeline(box);
     if (st.view === 'activity') return activity(box);
@@ -240,7 +250,7 @@ span.pb-st{display:inline-block;min-width:0;padding:3px 9px !important;font-size
       return `<div class="pb-grp"><h3>${esc(g.name)}</h3><small>${done} of ${rows.length} done</small>
         ${ed ? `<button type="button" data-g="${g.id}" data-a="rename">Rename</button>${gi ? `<button type="button" data-g="${g.id}" data-a="up" aria-label="Move group up">↑</button>` : ''}${gi < st.b.groups.length - 1 ? `<button type="button" data-g="${g.id}" data-a="down" aria-label="Move group down">↓</button>` : ''}${rows.length || st.b.groups.length < 2 ? '' : `<button type="button" data-g="${g.id}" data-a="del">Delete group</button>`}` : ''}</div>
         <div class="pb-tw"><table data-nosmart class="pb-t"><thead><tr><th>Task</th><th>Owner</th><th>Status</th><th>Priority</th><th>Start</th><th>Due</th><th><span class="sr-only">Comments and files</span></th></tr></thead><tbody>
-        ${rows.map(i => `<tr data-row="${i.id}"><td class="pb-nm"><button type="button" data-open="${i.id}">${esc(i.title)}</button></td>
+        ${rows.map(i => `<tr data-row="${i.id}"><td class="pb-nm"><button type="button" data-open="${i.id}">${esc(i.title)}</button>${EXT().badges ? EXT().badges(i) : ''}</td>
           <td>${ed ? ownerSel(i) : esc(i.owner || '')}</td>
           <td>${ed ? statusSel(i) : `<span class="pb-st ${i.status}">${STL[i.status]}</span>`}</td>
           <td>${ed ? `<select data-f="priority" data-id="${i.id}" aria-label="Priority" class="${i.priority === 'high' ? 'pb-hi' : ''}">${PRI.map(([k, l]) => `<option value="${k}" ${k === i.priority ? 'selected' : ''}>${l}</option>`).join('')}</select>` : `<span class="${i.priority === 'high' ? 'pb-hi' : ''}">${i.priority ? PRI.find(p => p[0] === i.priority)[1] : ''}</span>`}</td>
@@ -278,7 +288,7 @@ span.pb-st{display:inline-block;min-width:0;padding:3px 9px !important;font-size
     const ed = can('editor'); const list = shown();
     const gname = id => (st.b.groups.find(g => g.id === id) || {}).name || '';
     box.innerHTML = `<div class="pb-kb">${ST.map(([k, l]) => { const cs = list.filter(i => i.status === k); return `<div class="pb-col" data-col="${k}"><h3><span class="pb-st ${k}">${l}</span><small class="muted">${cs.length}</small></h3>
-      ${cs.map(i => `<div class="pb-kc ${i.status}" data-id="${i.id}" ${ed ? 'draggable="true"' : ''}><b data-open="${i.id}" tabindex="0" role="button">${esc(i.title)}</b><small>${esc(gname(i.group_id))}</small>
+      ${cs.map(i => `<div class="pb-kc ${i.status}" data-id="${i.id}" ${ed ? 'draggable="true"' : ''}><b data-open="${i.id}" tabindex="0" role="button">${esc(i.title)}</b>${EXT().badges ? `<span>${EXT().badges(i)}</span>` : ''}<small>${esc(gname(i.group_id))}</small>
         <div class="pb-rw">${i.owner ? `<span style="display:flex;gap:6px;align-items:center"><span class="pb-av" title="${esc(i.owner)}">${esc(ini(i.owner))}</span><small>${esc(i.owner)}</small></span>` : '<small>No owner</small>'}
         <small class="${late(i) ? 'pb-od' : ''}">${i.due_date ? 'Due ' + fd(i.due_date) : ''}</small></div>
         ${ed ? `<select data-f="status" data-id="${i.id}" aria-label="Move ${esc(i.title)} to">${ST.map(([s, sl]) => `<option value="${s}" ${s === i.status ? 'selected' : ''}>${sl}</option>`).join('')}</select>` : ''}</div>`).join('')}</div>`; }).join('')}</div>`;
@@ -341,6 +351,8 @@ span.pb-st{display:inline-block;min-width:0;padding:3px 9px !important;font-size
       case 'board.create': return `started the board${d.template && d.template !== 'blank' ? ' from the ' + (d.template === 'event' ? 'Event planning' : 'Product launch') + ' template' : ''}`;
       case 'board.edit': return `renamed the board to "${esc(d.name)}"`;
       case 'board.archive': return 'archived the board';
+      case 'board.print': return 'printed the board or saved it as a PDF';
+      case 'board.admin_view': return 'opened the board as an Administrator';
       case 'board.unarchive': return 'brought the board back from the archive';
       case 'member.add': return `added ${esc(d.name)} as ${ROLE[d.role] || d.role}${d.ends_on ? ' until ' + fd(d.ends_on, true) : ''}${d.as_admin ? ' (as an Administrator)' : ''}`;
       case 'member.change': return `changed ${esc(d.name)} to ${ROLE[d.role] || d.role}${d.ends_on ? ' until ' + fd(d.ends_on, true) : ''}${d.as_admin ? ' (as an Administrator)' : ''}`;
@@ -366,7 +378,7 @@ span.pb-st{display:inline-block;min-width:0;padding:3px 9px !important;font-size
       case 'comment.delete': return `deleted a comment on <b>${esc(t)}</b>`;
       case 'file.add': return `attached ${esc(d.file)} to <b>${esc(t)}</b>`;
       case 'file.delete': return `removed ${esc(d.file)} from <b>${esc(t)}</b>`;
-      default: return esc(a.action);
+      default: return EXT().say ? EXT().say(a, { esc, fd, STL, ROLE, memberName, t }) || esc(a.action) : esc(a.action);
     }
   }
   const memberName = id => (st.b.members.find(m => m.id === Number(id)) || {}).name || 'a former member';
@@ -375,7 +387,7 @@ span.pb-st{display:inline-block;min-width:0;padding:3px 9px !important;font-size
     box.innerHTML = '<p class="muted">Loading…</p>';
     const d = await C().get(`/projects/${st.b.board.id}/activity`);
     box.innerHTML = `<div class="panel"><p class="muted" style="margin:0">Every change on this board, newest first. Changes are also kept in the app's audit log.</p>
-      <ul class="pb-act">${d.items.map(a => `<li><span><b>${esc(a.who || 'Someone')}</b> ${say(a)}</span><small>${when(a.at)}</small></li>`).join('') || '<li class="muted">Nothing yet.</li>'}</ul></div>`;
+      <ul class="pb-act">${d.items.map(a => `<li><span><b>${esc(a.who || (a.action && a.action.startsWith('automation') ? 'Automation' : 'Someone'))}</b> ${say(a)}</span><small>${when(a.at)}</small></li>`).join('') || '<li class="muted">Nothing yet.</li>'}</ul></div>`;
   }
 
   // ---------- task panel ----------
@@ -396,15 +408,17 @@ span.pb-st{display:inline-block;min-width:0;padding:3px 9px !important;font-size
         <span>Due</span>${ed ? `<input type="date" data-f="due_date" value="${it.due_date || ''}">` : `<span>${fd(it.due_date, true) || '—'}</span>`}
         <span>Group</span>${ed ? `<select data-f="group_id">${st.b.groups.map(g => `<option value="${g.id}" ${g.id === it.group_id ? 'selected' : ''}>${esc(g.name)}</option>`).join('')}</select>` : `<span>${esc((st.b.groups.find(g => g.id === it.group_id) || {}).name || '')}</span>`}
       </div>
+      <div id="pbMore"></div>
       <div class="pb-sec"><h4>Notes</h4>${ed ? `<textarea class="input" id="pbNotes" maxlength="4000" rows="4" placeholder="Details, links, next steps">${esc(it.notes)}</textarea><div><button class="btn sm" type="button" id="pbNS">Save notes</button></div>` : `<p style="white-space:pre-wrap;margin:0">${esc(it.notes) || '<span class="muted">No notes.</span>'}</p>`}</div>
       <div class="pb-sec pb-files"><h4>Files</h4>${d.files.map(f => `<a href="/api/projects/files/${f.id}" download><span>📎 ${esc(f.filename)}</span><small>${kb(f.size)} · ${esc(f.who || '')}${ed ? ` <button type="button" data-delf="${f.id}">Remove</button>` : ''}</small></a>`).join('') || '<p class="muted" style="margin:0 0 6px">No files.</p>'}
         ${ed ? '<label class="btn sm ghost" style="cursor:pointer">Attach a file<input type="file" id="pbFile" hidden accept=".pdf,.png,.jpg,.jpeg,.gif,.webp,.txt,.csv,.doc,.docx,.xls,.xlsx,.ppt,.pptx"></label> <small class="muted">Up to 5 MB. No customer documents.</small>' : ''}</div>
       <div class="pb-sec"><h4>Comments</h4><div class="pb-cm">${d.comments.map(c => `<div class="pb-cmt"><small><b>${esc(c.who || 'Former employee')}</b> · ${when(c.created_at)}</small>${c.mine || st.b.role === 'owner' ? `<button type="button" data-delc="${c.id}">Delete</button>` : ''}<p>${mark(c.body)}</p></div>`).join('') || '<p class="muted" style="margin:0">No comments yet.</p>'}</div>
         ${cm ? `<div class="pb-compose" style="margin-top:10px"><textarea class="input" id="pbCT" maxlength="2000" placeholder="Write a comment. Type @ to mention someone on the board." aria-label="Comment"></textarea><div id="pbSug"></div>
-          <div style="display:flex;justify-content:space-between;gap:8px;margin-top:6px;align-items:center"><small class="muted">People you mention get a note in their bell inbox.</small><button class="btn sm red" type="button" id="pbCS">Comment</button></div></div>` : '<p class="muted">Viewers can read comments but not add them.</p>'}</div>
-      <div class="pb-sec"><h4>History</h4><ul class="pb-act">${d.activity.map(a => `<li><span><b>${esc(a.who || 'Someone')}</b> ${say({ ...a, item: it.title })}</span><small>${when(a.at)}</small></li>`).join('')}</ul></div>
+          <div style="display:flex;justify-content:space-between;gap:8px;margin-top:6px;align-items:center"><small class="muted">People you mention get a note in their bell inbox and work email.</small><button class="btn sm red" type="button" id="pbCS">Comment</button></div></div>` : '<p class="muted">Viewers can read comments but not add them.</p>'}</div>
+      <div class="pb-sec"><h4>History</h4><ul class="pb-act">${d.activity.map(a => `<li><span><b>${esc(a.who || (a.action && a.action.startsWith('automation') ? 'Automation' : 'Someone'))}</b> ${say({ ...a, item: it.title })}</span><small>${when(a.at)}</small></li>`).join('')}</ul></div>
       ${ed ? '<div><button class="btn sm ghost" type="button" id="pbDel" style="color:var(--red)">Delete task</button></div>' : ''}</div>`;
     document.body.appendChild(wrap);
+    if (EXT().drawer) EXT().drawer(wrap.querySelector('#pbMore'), d);
     st.restore = C().trapFocus(wrap.querySelector('.pb-pane'), closeDrawer);
     wrap.addEventListener('click', e => { if (e.target === wrap) closeDrawer(); });
     wrap.querySelector('.pb-x').addEventListener('click', closeDrawer);
@@ -561,7 +575,8 @@ span.pb-st{display:inline-block;min-width:0;padding:3px 9px !important;font-size
     const d = await C().get('/projects/admin');
     let picked = null;
     main.innerHTML = `<a class="back" href="#/admin">${I.left}Admin Desk</a><h1>Project Boards access</h1>
-      <p class="pb-sub">Anyone at the bank can use a project board once they're added to it. Here you choose who can start new boards, and you can manage the people on any board. You see board names and people, not their tasks.</p>
+      <p class="pb-sub">Anyone at the bank can use a project board once they're added to it. Here you choose who can start new boards, manage the people on any board, and hand someone's work to a coworker when they leave or change jobs. Administrators can open any board, tasks and files included; that is logged.</p>
+      <div id="pbAdmX"></div>
       <section class="panel" style="margin:14px 0"><h2 style="margin:0">Who can start boards</h2><p class="muted" style="margin:0">Administrators always can. The person who starts a board becomes its owner and adds their team.</p>
         <form id="pbCF" style="display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr) auto;gap:8px;align-items:end">
           <label class="pb-find">Person<input class="input" id="pbCQ" placeholder="Type a name" autocomplete="off"><div id="pbCS"></div></label>
@@ -571,7 +586,8 @@ span.pb-st{display:inline-block;min-width:0;padding:3px 9px !important;font-size
       <section class="panel"><h2 style="margin:0">Every board</h2>
         <div class="pb-tw"><table data-nosmart class="pb-t" style="min-width:640px"><thead><tr><th>Board</th><th>Owners</th><th>People</th><th>Tasks</th><th>Last change</th><th></th></tr></thead><tbody>
         ${d.boards.map(b => `<tr><td><b>${esc(b.name)}</b>${b.archived ? ' <span class="pb-role">Archived</span>' : ''}<br><small class="muted">Started by ${esc(b.created_by || 'former employee')}</small></td><td>${esc(b.owners || '—')}</td><td>${b.people}</td><td>${b.tasks}</td><td>${fd(String(b.updated_at).slice(0, 10), true)}</td>
-          <td><a class="btn sm ghost" href="#/projects/${b.id}/people">People</a>${b.on_it ? ` <a class="btn sm ghost" href="#/projects/${b.id}">Open</a>` : ''}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">No boards yet.</td></tr>'}</tbody></table></div></section>`;
+          <td><a class="btn sm ghost" href="#/projects/${b.id}/people">People</a> <a class="btn sm ghost" href="#/projects/${b.id}">Open</a></td></tr>`).join('') || '<tr><td colspan="6" class="muted">No boards yet.</td></tr>'}</tbody></table></div></section>`;
+    if (EXT().admin) EXT().admin(document.getElementById('pbAdmX'), d);
     const q = document.getElementById('pbCQ');
     finder(q, document.getElementById('pbCS'), p => { picked = p; q.value = p.name; });
     q.addEventListener('input', () => { picked = null; });
@@ -582,6 +598,106 @@ span.pb-st{display:inline-block;min-width:0;padding:3px 9px !important;font-size
       try { await C().api('POST', '/projects/admin/creators', { employee_id: picked.id, ends_on: f.ends_on.value || null }); C().toast(`${picked.name} can start boards now.`); vAdmin(); } catch (err) { C().toast(err.message); }
     });
     main.querySelectorAll('[data-rmc]').forEach(b => b.addEventListener('click', async () => { try { await C().api('DELETE', `/projects/admin/creators/${b.dataset.rmc}`); vAdmin(); } catch (err) { C().toast(err.message); } }));
+  }
+
+  // ---------- print / Save as PDF ----------
+  // A CNB-branded page for printing or saving as a PDF from the browser's print dialog: navy header with the
+  // white CNB logo (the sun is never rotated or changed), board name, who printed it and when, then the tasks by
+  // group and, if picked, the timeline. Only people on the board can open it (the server checks).
+  const pcss = document.createElement('style');
+  pcss.textContent = `#ppRoot{display:none}
+.pp-bar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;background:#fff;border:1px solid var(--line);border-radius:12px;padding:10px 14px;margin:10px 0 16px}
+.pp-bar label{display:flex;gap:6px;align-items:center;font-size:.92rem}.pp-bar input{width:18px;height:18px;accent-color:var(--red)}
+.pp{background:#fff;color:#1f1f1f;max-width:1050px;margin:0 auto;box-shadow:0 2px 14px #0002;font-family:Montserrat,Arial,sans-serif}
+.pp-hd{background:#26337a;color:#fff;display:flex;align-items:center;gap:18px;padding:16px 22px;border-bottom:5px solid #cc0000}
+.pp-hd img{height:42px;width:auto}.pp-hd .t{flex:1;min-width:0}.pp-hd h1{margin:0;font:600 26px Oswald,'Arial Narrow',sans-serif;color:#fff;letter-spacing:.01em}
+.pp-hd small{display:block;opacity:.9;font-size:12px;margin-top:2px}.pp-hd .m{text-align:right;font-size:11px;line-height:1.5;white-space:nowrap}
+.pp-bd{padding:16px 22px 10px}
+.pp-sum{display:flex;gap:10px;flex-wrap:wrap;margin:0 0 12px}.pp-sum span{border:1px solid #d9dbe0;border-radius:8px;padding:6px 10px;font-size:12px}.pp-sum b{font-size:15px;display:block;color:#26337a}
+.pp-sum .red b{color:#cc0000}
+.pp h2{font:600 17px Oswald,'Arial Narrow',sans-serif;color:#26337a;margin:14px 0 6px;border-left:5px solid #26337a;padding-left:8px;display:flex;justify-content:space-between;align-items:baseline}
+.pp h2{break-after:avoid;page-break-after:avoid}.pp h2 small{font:500 11px Montserrat,Arial,sans-serif;color:#5f5f5f}
+.pp table{border-collapse:collapse;width:100%;font-size:11.5px;page-break-inside:auto}.pp tr{page-break-inside:avoid}
+.pp th{background:#eef0f5;color:#26337a;text-align:left;font-size:10px;text-transform:uppercase;letter-spacing:.04em;padding:5px 6px;border-bottom:1px solid #c9ccd6}
+.pp td{padding:5px 6px;border-bottom:1px solid #e6e7ea;vertical-align:top}
+.pp td.n{width:38%}.pp td .nt{display:block;color:#5f5f5f;font-size:10.5px;margin-top:2px;white-space:pre-wrap}
+.pp .st{display:inline-block;border-radius:99px;padding:1px 8px;font-size:10px;font-weight:700;color:#fff;white-space:nowrap}
+.pp .st.not_started{background:#6b6f76}.pp .st.working{background:#26337a}.pp .st.stuck{background:#cc0000}.pp .st.done{background:#1d7a4f}
+.pp .od{color:#cc0000;font-weight:700}.pp .hi{color:#cc0000;font-weight:700}
+.pp-tl{page-break-before:always;margin-top:8px}.pp-tl .pb-tl{border-color:#c9ccd6}.pp-tl .pb-tli{min-width:0}.pp-tl .pb-tlb{font-size:9px}
+.pp-ft{border-top:1px solid #d9dbe0;margin:14px 22px 0;padding:8px 0 14px;font-size:10px;color:#5f5f5f;display:flex;justify-content:space-between;gap:10px}
+.pp-ft b{color:#cc0000}.pp-io{display:inline-block;background:#cc0000;color:#fff;border-radius:4px;padding:0 6px;font-size:10px;letter-spacing:.04em;text-transform:uppercase}
+@media print{
+  @page{size:letter landscape;margin:.4in}
+  body.pb-printing>:not(#ppRoot){display:none !important}
+  body.pb-printing{background:#fff !important;padding:0 !important;margin:0 !important}
+  body.pb-printing #ppRoot{display:block}
+  #ppRoot .pp{max-width:none;box-shadow:none;margin:0}
+  .pp,.pp *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  .pp-tl .pb-tl{overflow:visible}
+}`;
+  document.head.appendChild(pcss);
+  const PP = { tasks: true, timeline: true, notes: false, done: true };
+
+  async function vPrint(id) {
+    const { main, I } = C();
+    stopPoll(); closeDrawer();
+    try { st.b = await C().get(`/projects/${id}`); } catch (err) { main.innerHTML = `<a class="back" href="#/projects">${I.left}Project Boards</a><p class="muted">${esc(err.message)}</p>`; return; }
+    document.body.classList.add('pb-printing');
+    main.innerHTML = `<a class="back" href="#/projects/${id}">${I.left}${esc(st.b.board.name)}</a>
+      <div class="pp-bar" role="group" aria-label="What to print">
+        <label><input type="checkbox" data-pp="tasks" ${PP.tasks ? 'checked' : ''}> Task list</label>
+        <label><input type="checkbox" data-pp="timeline" ${PP.timeline ? 'checked' : ''}> Timeline</label>
+        <label><input type="checkbox" data-pp="notes" ${PP.notes ? 'checked' : ''}> Task notes</label>
+        <label><input type="checkbox" data-pp="done" ${PP.done ? 'checked' : ''}> Include done tasks</label>
+        <span style="flex:1"></span><button class="btn red" type="button" id="ppGo">Print or save as PDF</button></div>
+      <p class="muted" style="margin:-6px 0 12px;font-size:.88rem">In the print window, pick your printer, or choose "Save as PDF". Landscape is set for you.</p>
+      <div id="ppDoc"></div>`;
+    main.querySelectorAll('[data-pp]').forEach(x => x.addEventListener('change', () => { PP[x.dataset.pp] = x.checked; paintPrint(); }));
+    document.getElementById('ppGo').addEventListener('click', async () => {
+      C().api('POST', `/projects/${id}/printed`, { parts: Object.keys(PP).filter(k => PP[k]) }).catch(() => {});
+      window.print();
+    });
+    paintPrint();
+  }
+
+  function paintPrint() {
+    const box = document.getElementById('ppDoc'); if (!box) return;
+    const b = st.b, bd = b.board, me = C().S.me;
+    const items = b.items.filter(i => PP.done || i.status !== 'done');
+    const all = b.items, done = all.filter(i => i.status === 'done').length;
+    const late = all.filter(i => i.status !== 'done' && i.due_date && i.due_date < b.today).length;
+    const stuck = all.filter(i => i.status === 'stuck').length;
+    const now = new Date().toLocaleString('en-US', { month: 'long', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+    const groups = b.groups.map(g => {
+      const rows = items.filter(i => i.group_id === g.id).sort((x, z) => x.pos - z.pos);
+      if (!rows.length) return '';
+      const gd = all.filter(i => i.group_id === g.id && i.status === 'done').length, gt = all.filter(i => i.group_id === g.id).length;
+      return `<h2>${esc(g.name)}<small>${gd} of ${gt} done</small></h2><table><thead><tr><th>Task</th><th>Owner</th><th>Status</th><th>Priority</th><th>Start</th><th>Due</th></tr></thead><tbody>
+        ${rows.map(i => `<tr><td class="n"><b>${esc(i.title)}</b>${PP.notes && i.notes ? `<span class="nt">${esc(i.notes)}</span>` : ''}</td><td>${esc(i.owner || '')}</td>
+          <td><span class="st ${i.status}">${STL[i.status]}</span></td><td class="${i.priority === 'high' ? 'hi' : ''}">${i.priority ? PRI.find(p => p[0] === i.priority)[1] : ''}</td>
+          <td>${fd(i.start_date, true)}</td><td class="${i.status !== 'done' && i.due_date && i.due_date < b.today ? 'od' : ''}">${fd(i.due_date, true)}</td></tr>`).join('')}</tbody></table>`;
+    }).join('');
+    box.innerHTML = `<article class="pp"><div class="pp-hd"><img src="/img/logo-white.png" alt="Community National Bank"><div class="t"><h1>${esc(bd.name)}</h1>${bd.description ? `<small>${esc(bd.description)}</small>` : ''}</div>
+        <div class="m"><b class="pp-io">Internal use only</b><br>Project Board${bd.archived ? ' (archived)' : ''}<br>Printed ${esc(now)}<br>by ${esc(me.first_name + ' ' + me.last_name)}</div></div>
+      <div class="pp-bd">
+        <div class="pp-sum"><span><b>${done} of ${all.length}</b>tasks done</span><span class="${late ? 'red' : ''}"><b>${late}</b>overdue</span><span class="${stuck ? 'red' : ''}"><b>${stuck}</b>stuck</span><span><b>${b.members.length}</b>${b.members.length === 1 ? 'person' : 'people'} on the board</span></div>
+        ${PP.tasks ? (groups || '<p>No tasks to show.</p>') : ''}
+        ${PP.timeline ? `<div class="pp-tl"${PP.tasks ? '' : ' style="page-break-before:auto"'}><h2>Timeline<small>Bars run from start to due date; the red line is the print date</small></h2><div id="ppTl"></div></div>` : ''}
+      </div>
+      ${PP.timeline ? '' : '<div class="pp-ft"><span><b>Internal use only.</b> No customer information on project boards.</span><span>Community National Bank · Community Connection</span></div>'}</article>`;
+    if (PP.timeline) {
+      // Reuse the board's timeline, showing every task that passes the "done" choice.
+      const keep = { q: st.q, mine: st.mine, items: st.b.items };
+      st.q = ''; st.mine = false; st.b.items = items;
+      try { timeline(document.getElementById('ppTl')); } finally { st.q = keep.q; st.mine = keep.mine; st.b.items = keep.items; }
+      document.querySelectorAll('#ppTl [data-open]').forEach(x => x.removeAttribute('data-open'));
+      const und = document.querySelector('#ppTl > p'); if (und) und.style.fontSize = '11px';
+    }
+    // The printed copy sits straight under <body>, so the app's header, menus and layout never print.
+    let root = document.getElementById('ppRoot');
+    if (!root) { root = document.createElement('div'); root.id = 'ppRoot'; document.body.appendChild(root); }
+    root.innerHTML = box.innerHTML;
   }
 
   // Home: a small card when something of mine is due this week or late.
@@ -597,10 +713,13 @@ span.pb-st{display:inline-block;min-width:0;padding:3px 9px !important;font-size
       <div><a class="btn sm ghost" href="#/projects">All my boards</a></div></div>`;
   }
 
+  // For public/mods/projects_more.js (loaded after this file).
+  window.CC_PB = { st, C, esc, fd, ini, can, ST, STL, PRI, ROLE, RANK, openTask, closeDrawer, reload, save, paintView, late, ownerSel, statusSel, finder, when, stopPoll };
+
   window.CC_MODS.push({
     name: 'projects',
-    after: hash => { if (!/^#\/projects\/\d+/.test(hash)) { stopPoll(); closeDrawer(); } },
-    routes: [[/^#\/projects$/, vList], [/^#\/projects\/(\d+)(?:\?(.*))?$/, vBoard], [/^#\/projects\/(\d+)\/people$/, vPeople], [/^#\/admin\/projects$/, vAdmin]],
+    after: hash => { if (!/^#\/projects\/\d+/.test(hash)) { stopPoll(); closeDrawer(); } if (!/^#\/projects\/\d+\/print$/.test(hash)) { document.body.classList.remove('pb-printing'); const pr = document.getElementById('ppRoot'); if (pr) pr.remove(); } },
+    routes: [[/^#\/projects$/, vList], [/^#\/projects\/(\d+)(?:\?(.*))?$/, vBoard], [/^#\/projects\/(\d+)\/people$/, vPeople], [/^#\/projects\/(\d+)\/print$/, vPrint], [/^#\/admin\/projects$/, vAdmin]],
     tools: () => (C().can('projects.admin') ? [['projects.admin', '#/admin/projects', 'grid', 'Project Boards Access', 0, 'Who can start boards, and the people on every board']] : []),
     home
   });
