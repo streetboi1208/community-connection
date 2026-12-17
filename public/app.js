@@ -1174,7 +1174,8 @@
     const body = (S.dash ? group('Reports', [['#/dashboard', 'Dashboard and TV Mode', '', 'chart']]) : '')
       // Project Boards (public/mods/projects.js): only people added to a board, or allowed to start one.
       // Requests (public/mods/requests.js): everyone can send requests through a form.
-      + group('Work', [can('projects.use') ? ['#/projects', 'Project Boards', '', 'grid'] : null, ['#/requests', 'Requests', '', 'list']])
+      // Product Reviews (public/mods/prodreviews.js): owners, approvers and product review managers.
+      + group('Work', [can('projects.use') ? ['#/projects', 'Project Boards', '', 'grid'] : null, ['#/requests', 'Requests', '', 'list'], can('prv.use') ? ['#/product-reviews', 'Product Reviews', 'Product Book questionnaires and due dates', 'cal'] : null])
       + group('Volunteer', [['#/log', 'Log Outside Volunteering', '', 'plus'], ['#/resume', 'Volunteer Résumé', '', 'doc'], ['#/guests', 'My Guests', '', 'people'], ['#/boards', 'Board Service', '', 'org'], ...(can('team.view') ? [['#/team', 'My team\'s volunteering', '', 'people']] : [])])
       + group('At Work', [live('supplies') ? [live('supplies'), 'Order Supplies', '', 'list'] : null])
       + group('Play and Learn', [[live('rewards') || '#/points', 'Points and Rewards', '', 'star'], pv('training', 'Training', '', 'book'), pv('leaders', 'Leaderboard and Badges', '', 'trophy')])
