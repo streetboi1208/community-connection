@@ -59,7 +59,8 @@ test('only Administrators and people they allow can start a board', async () => 
 
 test('nobody sees a board they were not added to; roles decide what they can do', async () => {
   assert.equal((await C.out.get(`/api/projects/${board}`)).status, 404);
-  assert.equal((await C.ada.get(`/api/projects/${board}`)).status, 404, 'Administrators do not see tasks unless added');
+  assert.equal((await C.ada.get(`/api/projects/${board}`)).status, 200, 'Administrators see every board (Eddie, Dec 17 2026)');
+  assert.ok(await one(`SELECT 1 FROM pb_activity WHERE board_id=$1 AND action='board.admin_view'`, [board]), 'and that is logged');
   assert.equal((await C.out.get('/api/projects')).data.boards.length, 0);
   // Owner adds people with roles.
   for (const [who, role] of [['ed', 'editor'], ['cy', 'commenter'], ['vi', 'viewer']]) {

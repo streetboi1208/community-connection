@@ -1,6 +1,6 @@
 /* Project Boards (Eddie, Dec 16 2026): a simple project manager.
    #/projects               my boards, my open tasks, start a board (Administrators and people they allow)
-   #/projects/:id           one board: Table, Kanban, Timeline and Activity views; a task opens in a side panel
+   #/projects/:id           one board: Table, Kanban, Timeline, Calendar, Workload, Automations and Activity views; a task opens in a side panel
                             with its details, files and comments (@mention people on the board)
    #/projects/:id/people    who is on the board and their role (board owners and Administrators)
    #/admin/projects         Administrators: who can start boards, and the people on every board
@@ -15,6 +15,8 @@
   const NOTE = 'No customer information on project boards: no customer names, account or card numbers, Social Security numbers or loan details. Keep those in the bank\'s systems.';
   const RANK = { viewer: 1, commenter: 2, editor: 3, owner: 4 };
   const st = { b: null, view: 'table', q: '', mine: false, drag: false, task: null, poll: null };
+  // Other files add views, task-panel sections and badges here (public/mods/projects_more.js).
+  const EXT = () => window.CC_PB_EXT || { views: [] };
 
   const css = document.createElement('style');
   css.textContent = `.pb-top{display:flex;gap:10px;align-items:flex-start;justify-content:space-between;flex-wrap:wrap}
@@ -131,7 +133,7 @@ span.pb-st{display:inline-block;min-width:0;padding:3px 9px !important;font-size
     const live = d.boards.filter(b => !b.archived), old = d.boards.filter(b => b.archived);
     main.innerHTML = `<a class="back" href="#/more">${I.left}Everything Else</a>
       <div class="pb-top"><div><h1>Project Boards</h1><p class="pb-sub">Plan the work, give each task an owner and a due date, and see it on a table, a kanban board or a timeline.</p></div>
-      ${d.canCreate ? '<button class="btn red" id="pbNew">New board</button>' : ''}</div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">${d.boards.length || d.admin ? '<a class="btn ghost" href="#/projects/dashboard">Dashboard</a>' : ''}${d.canCreate ? '<button class="btn red" id="pbNew">New board</button>' : ''}</div></div>
       <div id="pbNewBox"></div>
       ${mine.items.length ? `<section class="panel" style="margin:12px 0;gap:6px"><h2 style="margin:0">My open tasks</h2>
         ${mine.items.slice(0, 12).map(i => `<a href="#/projects/${i.board_id}?task=${i.id}" style="display:flex;gap:10px;justify-content:space-between;align-items:center;color:inherit;text-decoration:none;padding:6px 0;border-bottom:1px solid #eee">
@@ -189,12 +191,13 @@ span.pb-st{display:inline-block;min-width:0;padding:3px 9px !important;font-size
     const { main, I } = C();
     const b = st.b, bd = b.board;
     main.innerHTML = `<a class="back" href="#/projects">${I.left}Project Boards</a>
-      <div class="pb-top"><div><h1>${esc(bd.name)}</h1><p class="pb-sub">${bd.description ? esc(bd.description) + ' · ' : ''}<span class="pb-role ${b.role}">${ROLE[b.role]}</span> · ${b.members.length} ${b.members.length === 1 ? 'person' : 'people'}${bd.archived ? ' · <b>Archived (read-only)</b>' : ''}</p></div>
+      <div class="pb-top"><div><h1>${esc(bd.name)}</h1><p class="pb-sub">${bd.description ? esc(bd.description) + ' · ' : ''}<span class="pb-role ${b.role}">${b.adminView ? 'Administrator' : ROLE[b.role]}</span> · ${b.members.length} ${b.members.length === 1 ? 'person' : 'people'}${bd.archived ? ' · <b>Archived (read-only)</b>' : ''}</p></div>
       <div style="display:flex;gap:6px;flex-wrap:wrap">${b.role === 'owner' ? `<a class="btn sm ghost" href="#/projects/${bd.id}/people">People and access</a><button class="btn sm ghost" id="pbSet">Board settings</button>` : ''}
       <a class="btn sm ghost" href="#/projects/${bd.id}/print">Print or PDF</a>
       ${can('editor') ? `<a class="btn sm ghost" href="/api/projects/${bd.id}/export.csv">Export CSV</a>` : ''}</div></div>
       <p class="pb-note">${esc(NOTE)}</p>
-      <div class="pb-tabs" role="group" aria-label="View">${[['table', 'Table'], ['kanban', 'Kanban'], ['timeline', 'Timeline'], ['activity', 'Activity']].map(([k, l]) => `<button type="button" data-v="${k}" aria-pressed="${st.view === k}">${l}</button>`).join('')}</div>
+      ${b.adminView ? '<p class="pb-note" style="border-left-color:var(--navy)"><b>Administrator access.</b>&nbsp;You aren\'t on this board. You can see and change everything so work is never stranded; opening it and every change you make are logged.</p>' : ''}
+      <div class="pb-tabs" role="group" aria-label="View">${[['table', 'Table'], ['kanban', 'Kanban'], ['timeline', 'Timeline'], ...EXT().views.map(v => [v.key, v.label]), ['activity', 'Activity']].map(([k, l]) => `<button type="button" data-v="${k}" aria-pressed="${st.view === k}">${l}</button>`).join('')}</div>
       <div class="pb-tools" id="pbTools"><input class="input" type="search" id="pbQ" placeholder="Search tasks" aria-label="Search tasks" value="${esc(st.q)}">
         <label><input type="checkbox" id="pbMine" ${st.mine ? 'checked' : ''} style="width:18px;height:18px;accent-color:var(--red)"> My tasks only</label>
         ${can('editor') ? '<button class="btn sm" id="pbAddG" type="button">Add group</button>' : ''}</div>
@@ -210,16 +213,22 @@ span.pb-st{display:inline-block;min-width:0;padding:3px 9px !important;font-size
 
   const shown = () => {
     const q = st.q.trim().toLowerCase();
-    return st.b.items.filter(i => (!st.mine || i.owner_id === st.b.me) && (!q || i.title.toLowerCase().includes(q) || (i.owner || '').toLowerCase().includes(q)));
+    return st.b.items.filter(i => !i.parent_id && (!st.mine || i.owner_id === st.b.me) && (!q || i.title.toLowerCase().includes(q) || (i.owner || '').toLowerCase().includes(q)));
   };
   async function reload() { st.b = await C().get(`/projects/${st.b.board.id}`); paintView(); }
   async function save(id, body) {
-    try { const r = await C().api('PUT', `/projects/items/${id}`, body); const k = st.b.items.findIndex(x => x.id === id); if (k >= 0) st.b.items[k] = r.item; return r.item; } catch (err) { C().toast(err.message); await reload(); return null; }
+    try {
+      const r = await C().api('PUT', `/projects/items/${id}`, body); const k = st.b.items.findIndex(x => x.id === id); if (k >= 0) st.b.items[k] = r.item;
+      if (r.auto) { st.b = await C().get(`/projects/${st.b.board.id}`); setTimeout(paintView, 0); } // an automation, a repeat or a subtask changed something else
+      return r.item;
+    } catch (err) { C().toast(err.message); await reload(); return null; }
   }
 
   function paintView() {
     const box = document.getElementById('pbView'); if (!box) return;
-    document.getElementById('pbTools').style.display = st.view === 'activity' ? 'none' : '';
+    const xv = EXT().views.find(v => v.key === st.view);
+    document.getElementById('pbTools').style.display = st.view === 'activity' || (xv && xv.noTools) ? 'none' : '';
+    if (xv) return xv.render(box);
     if (st.view === 'kanban') return kanban(box);
     if (st.view === 'timeline') return timeline(box);
     if (st.view === 'activity') return activity(box);
@@ -241,7 +250,7 @@ span.pb-st{display:inline-block;min-width:0;padding:3px 9px !important;font-size
       return `<div class="pb-grp"><h3>${esc(g.name)}</h3><small>${done} of ${rows.length} done</small>
         ${ed ? `<button type="button" data-g="${g.id}" data-a="rename">Rename</button>${gi ? `<button type="button" data-g="${g.id}" data-a="up" aria-label="Move group up">↑</button>` : ''}${gi < st.b.groups.length - 1 ? `<button type="button" data-g="${g.id}" data-a="down" aria-label="Move group down">↓</button>` : ''}${rows.length || st.b.groups.length < 2 ? '' : `<button type="button" data-g="${g.id}" data-a="del">Delete group</button>`}` : ''}</div>
         <div class="pb-tw"><table data-nosmart class="pb-t"><thead><tr><th>Task</th><th>Owner</th><th>Status</th><th>Priority</th><th>Start</th><th>Due</th><th><span class="sr-only">Comments and files</span></th></tr></thead><tbody>
-        ${rows.map(i => `<tr data-row="${i.id}"><td class="pb-nm"><button type="button" data-open="${i.id}">${esc(i.title)}</button></td>
+        ${rows.map(i => `<tr data-row="${i.id}"><td class="pb-nm"><button type="button" data-open="${i.id}">${esc(i.title)}</button>${EXT().badges ? EXT().badges(i) : ''}</td>
           <td>${ed ? ownerSel(i) : esc(i.owner || '')}</td>
           <td>${ed ? statusSel(i) : `<span class="pb-st ${i.status}">${STL[i.status]}</span>`}</td>
           <td>${ed ? `<select data-f="priority" data-id="${i.id}" aria-label="Priority" class="${i.priority === 'high' ? 'pb-hi' : ''}">${PRI.map(([k, l]) => `<option value="${k}" ${k === i.priority ? 'selected' : ''}>${l}</option>`).join('')}</select>` : `<span class="${i.priority === 'high' ? 'pb-hi' : ''}">${i.priority ? PRI.find(p => p[0] === i.priority)[1] : ''}</span>`}</td>
@@ -279,7 +288,7 @@ span.pb-st{display:inline-block;min-width:0;padding:3px 9px !important;font-size
     const ed = can('editor'); const list = shown();
     const gname = id => (st.b.groups.find(g => g.id === id) || {}).name || '';
     box.innerHTML = `<div class="pb-kb">${ST.map(([k, l]) => { const cs = list.filter(i => i.status === k); return `<div class="pb-col" data-col="${k}"><h3><span class="pb-st ${k}">${l}</span><small class="muted">${cs.length}</small></h3>
-      ${cs.map(i => `<div class="pb-kc ${i.status}" data-id="${i.id}" ${ed ? 'draggable="true"' : ''}><b data-open="${i.id}" tabindex="0" role="button">${esc(i.title)}</b><small>${esc(gname(i.group_id))}</small>
+      ${cs.map(i => `<div class="pb-kc ${i.status}" data-id="${i.id}" ${ed ? 'draggable="true"' : ''}><b data-open="${i.id}" tabindex="0" role="button">${esc(i.title)}</b>${EXT().badges ? `<span>${EXT().badges(i)}</span>` : ''}<small>${esc(gname(i.group_id))}</small>
         <div class="pb-rw">${i.owner ? `<span style="display:flex;gap:6px;align-items:center"><span class="pb-av" title="${esc(i.owner)}">${esc(ini(i.owner))}</span><small>${esc(i.owner)}</small></span>` : '<small>No owner</small>'}
         <small class="${late(i) ? 'pb-od' : ''}">${i.due_date ? 'Due ' + fd(i.due_date) : ''}</small></div>
         ${ed ? `<select data-f="status" data-id="${i.id}" aria-label="Move ${esc(i.title)} to">${ST.map(([s, sl]) => `<option value="${s}" ${s === i.status ? 'selected' : ''}>${sl}</option>`).join('')}</select>` : ''}</div>`).join('')}</div>`; }).join('')}</div>`;
@@ -343,6 +352,7 @@ span.pb-st{display:inline-block;min-width:0;padding:3px 9px !important;font-size
       case 'board.edit': return `renamed the board to "${esc(d.name)}"`;
       case 'board.archive': return 'archived the board';
       case 'board.print': return 'printed the board or saved it as a PDF';
+      case 'board.admin_view': return 'opened the board as an Administrator';
       case 'board.unarchive': return 'brought the board back from the archive';
       case 'member.add': return `added ${esc(d.name)} as ${ROLE[d.role] || d.role}${d.ends_on ? ' until ' + fd(d.ends_on, true) : ''}${d.as_admin ? ' (as an Administrator)' : ''}`;
       case 'member.change': return `changed ${esc(d.name)} to ${ROLE[d.role] || d.role}${d.ends_on ? ' until ' + fd(d.ends_on, true) : ''}${d.as_admin ? ' (as an Administrator)' : ''}`;
@@ -368,7 +378,7 @@ span.pb-st{display:inline-block;min-width:0;padding:3px 9px !important;font-size
       case 'comment.delete': return `deleted a comment on <b>${esc(t)}</b>`;
       case 'file.add': return `attached ${esc(d.file)} to <b>${esc(t)}</b>`;
       case 'file.delete': return `removed ${esc(d.file)} from <b>${esc(t)}</b>`;
-      default: return esc(a.action);
+      default: return EXT().say ? EXT().say(a, { esc, fd, STL, ROLE, memberName, t }) || esc(a.action) : esc(a.action);
     }
   }
   const memberName = id => (st.b.members.find(m => m.id === Number(id)) || {}).name || 'a former member';
@@ -377,7 +387,7 @@ span.pb-st{display:inline-block;min-width:0;padding:3px 9px !important;font-size
     box.innerHTML = '<p class="muted">Loading…</p>';
     const d = await C().get(`/projects/${st.b.board.id}/activity`);
     box.innerHTML = `<div class="panel"><p class="muted" style="margin:0">Every change on this board, newest first. Changes are also kept in the app's audit log.</p>
-      <ul class="pb-act">${d.items.map(a => `<li><span><b>${esc(a.who || 'Someone')}</b> ${say(a)}</span><small>${when(a.at)}</small></li>`).join('') || '<li class="muted">Nothing yet.</li>'}</ul></div>`;
+      <ul class="pb-act">${d.items.map(a => `<li><span><b>${esc(a.who || (a.action && a.action.startsWith('automation') ? 'Automation' : 'Someone'))}</b> ${say(a)}</span><small>${when(a.at)}</small></li>`).join('') || '<li class="muted">Nothing yet.</li>'}</ul></div>`;
   }
 
   // ---------- task panel ----------
@@ -398,15 +408,17 @@ span.pb-st{display:inline-block;min-width:0;padding:3px 9px !important;font-size
         <span>Due</span>${ed ? `<input type="date" data-f="due_date" value="${it.due_date || ''}">` : `<span>${fd(it.due_date, true) || '—'}</span>`}
         <span>Group</span>${ed ? `<select data-f="group_id">${st.b.groups.map(g => `<option value="${g.id}" ${g.id === it.group_id ? 'selected' : ''}>${esc(g.name)}</option>`).join('')}</select>` : `<span>${esc((st.b.groups.find(g => g.id === it.group_id) || {}).name || '')}</span>`}
       </div>
+      <div id="pbMore"></div>
       <div class="pb-sec"><h4>Notes</h4>${ed ? `<textarea class="input" id="pbNotes" maxlength="4000" rows="4" placeholder="Details, links, next steps">${esc(it.notes)}</textarea><div><button class="btn sm" type="button" id="pbNS">Save notes</button></div>` : `<p style="white-space:pre-wrap;margin:0">${esc(it.notes) || '<span class="muted">No notes.</span>'}</p>`}</div>
       <div class="pb-sec pb-files"><h4>Files</h4>${d.files.map(f => `<a href="/api/projects/files/${f.id}" download><span>📎 ${esc(f.filename)}</span><small>${kb(f.size)} · ${esc(f.who || '')}${ed ? ` <button type="button" data-delf="${f.id}">Remove</button>` : ''}</small></a>`).join('') || '<p class="muted" style="margin:0 0 6px">No files.</p>'}
         ${ed ? '<label class="btn sm ghost" style="cursor:pointer">Attach a file<input type="file" id="pbFile" hidden accept=".pdf,.png,.jpg,.jpeg,.gif,.webp,.txt,.csv,.doc,.docx,.xls,.xlsx,.ppt,.pptx"></label> <small class="muted">Up to 5 MB. No customer documents.</small>' : ''}</div>
       <div class="pb-sec"><h4>Comments</h4><div class="pb-cm">${d.comments.map(c => `<div class="pb-cmt"><small><b>${esc(c.who || 'Former employee')}</b> · ${when(c.created_at)}</small>${c.mine || st.b.role === 'owner' ? `<button type="button" data-delc="${c.id}">Delete</button>` : ''}<p>${mark(c.body)}</p></div>`).join('') || '<p class="muted" style="margin:0">No comments yet.</p>'}</div>
         ${cm ? `<div class="pb-compose" style="margin-top:10px"><textarea class="input" id="pbCT" maxlength="2000" placeholder="Write a comment. Type @ to mention someone on the board." aria-label="Comment"></textarea><div id="pbSug"></div>
           <div style="display:flex;justify-content:space-between;gap:8px;margin-top:6px;align-items:center"><small class="muted">People you mention get a note in their bell inbox and work email.</small><button class="btn sm red" type="button" id="pbCS">Comment</button></div></div>` : '<p class="muted">Viewers can read comments but not add them.</p>'}</div>
-      <div class="pb-sec"><h4>History</h4><ul class="pb-act">${d.activity.map(a => `<li><span><b>${esc(a.who || 'Someone')}</b> ${say({ ...a, item: it.title })}</span><small>${when(a.at)}</small></li>`).join('')}</ul></div>
+      <div class="pb-sec"><h4>History</h4><ul class="pb-act">${d.activity.map(a => `<li><span><b>${esc(a.who || (a.action && a.action.startsWith('automation') ? 'Automation' : 'Someone'))}</b> ${say({ ...a, item: it.title })}</span><small>${when(a.at)}</small></li>`).join('')}</ul></div>
       ${ed ? '<div><button class="btn sm ghost" type="button" id="pbDel" style="color:var(--red)">Delete task</button></div>' : ''}</div>`;
     document.body.appendChild(wrap);
+    if (EXT().drawer) EXT().drawer(wrap.querySelector('#pbMore'), d);
     st.restore = C().trapFocus(wrap.querySelector('.pb-pane'), closeDrawer);
     wrap.addEventListener('click', e => { if (e.target === wrap) closeDrawer(); });
     wrap.querySelector('.pb-x').addEventListener('click', closeDrawer);
@@ -563,7 +575,8 @@ span.pb-st{display:inline-block;min-width:0;padding:3px 9px !important;font-size
     const d = await C().get('/projects/admin');
     let picked = null;
     main.innerHTML = `<a class="back" href="#/admin">${I.left}Admin Desk</a><h1>Project Boards access</h1>
-      <p class="pb-sub">Anyone at the bank can use a project board once they're added to it. Here you choose who can start new boards, and you can manage the people on any board. You see board names and people, not their tasks.</p>
+      <p class="pb-sub">Anyone at the bank can use a project board once they're added to it. Here you choose who can start new boards, manage the people on any board, and hand someone's work to a coworker when they leave or change jobs. Administrators can open any board, tasks and files included; that is logged.</p>
+      <div id="pbAdmX"></div>
       <section class="panel" style="margin:14px 0"><h2 style="margin:0">Who can start boards</h2><p class="muted" style="margin:0">Administrators always can. The person who starts a board becomes its owner and adds their team.</p>
         <form id="pbCF" style="display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr) auto;gap:8px;align-items:end">
           <label class="pb-find">Person<input class="input" id="pbCQ" placeholder="Type a name" autocomplete="off"><div id="pbCS"></div></label>
@@ -573,7 +586,8 @@ span.pb-st{display:inline-block;min-width:0;padding:3px 9px !important;font-size
       <section class="panel"><h2 style="margin:0">Every board</h2>
         <div class="pb-tw"><table data-nosmart class="pb-t" style="min-width:640px"><thead><tr><th>Board</th><th>Owners</th><th>People</th><th>Tasks</th><th>Last change</th><th></th></tr></thead><tbody>
         ${d.boards.map(b => `<tr><td><b>${esc(b.name)}</b>${b.archived ? ' <span class="pb-role">Archived</span>' : ''}<br><small class="muted">Started by ${esc(b.created_by || 'former employee')}</small></td><td>${esc(b.owners || '—')}</td><td>${b.people}</td><td>${b.tasks}</td><td>${fd(String(b.updated_at).slice(0, 10), true)}</td>
-          <td><a class="btn sm ghost" href="#/projects/${b.id}/people">People</a>${b.on_it ? ` <a class="btn sm ghost" href="#/projects/${b.id}">Open</a>` : ''}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">No boards yet.</td></tr>'}</tbody></table></div></section>`;
+          <td><a class="btn sm ghost" href="#/projects/${b.id}/people">People</a> <a class="btn sm ghost" href="#/projects/${b.id}">Open</a></td></tr>`).join('') || '<tr><td colspan="6" class="muted">No boards yet.</td></tr>'}</tbody></table></div></section>`;
+    if (EXT().admin) EXT().admin(document.getElementById('pbAdmX'), d);
     const q = document.getElementById('pbCQ');
     finder(q, document.getElementById('pbCS'), p => { picked = p; q.value = p.name; });
     q.addEventListener('input', () => { picked = null; });
@@ -698,6 +712,9 @@ span.pb-st{display:inline-block;min-width:0;padding:3px 9px !important;font-size
       ${soon.slice(0, 3).map(i => `<a href="#/projects/${i.board_id}?task=${i.id}" style="color:inherit"><b>${esc(i.title)}</b> <small class="muted">${esc(i.board)} · due ${fd(i.due_date)}</small></a>`).join('')}
       <div><a class="btn sm ghost" href="#/projects">All my boards</a></div></div>`;
   }
+
+  // For public/mods/projects_more.js (loaded after this file).
+  window.CC_PB = { st, C, esc, fd, ini, can, ST, STL, PRI, ROLE, RANK, openTask, closeDrawer, reload, save, paintView, late, ownerSel, statusSel, finder, when, stopPoll };
 
   window.CC_MODS.push({
     name: 'projects',

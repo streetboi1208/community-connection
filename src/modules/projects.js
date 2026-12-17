@@ -11,8 +11,10 @@
 //     A membership can have an end date (for an intern or a short project); it stops working after that day.
 //   - Who can START a board: Administrators, plus people an Administrator lets create boards (also with an
 //     optional end date). Anyone else uses boards they're added to.
-//   - Administrators can manage the people on ANY board (#/admin/projects), but they don't see a board's tasks
-//     unless they add themselves, and that is logged like everything else.
+//   - Administrators can open and work on ANY board, tasks, comments and files included, without adding
+//     themselves (Eddie, Dec 17 2026: "have the admin have access to everything so that if somebody does leave, we
+//     can have access to what they were working on"). Opening a board they aren't on, and every change they make
+//     there, is logged "as an Administrator". #/admin/projects also hands a departing person's work to someone else.
 // Every change is written to the board's activity list (pb_activity) and to the app's audit log.
 // Customer information doesn't belong here: each board shows that rule, and the server refuses text that looks
 // like a Social Security number or a card/account number (12+ digits in a row).
@@ -187,6 +189,11 @@ function noPII(s, label) {
 const text = (v, label, opts) => noPII(str(v, label, opts), label);
 
 async function log(c, boardId, itemId, actorId, action, detail) {
+  // An Administrator working on a board they aren't on (Eddie, Dec 17 2026: Administrators reach every board, so
+  // a departing employee's work is never stranded): the record says so.
+  if (actorId && !(detail && detail.as_admin) && !(await c.query(`SELECT 1 FROM pb_members WHERE board_id=$1 AND employee_id=$2 AND ${LIVE}`, [boardId, actorId])).rows.length) {
+    if ((await c.query(`SELECT 1 FROM employees WHERE id=$1 AND 'admin' = ANY(roles)`, [actorId])).rows.length) detail = { ...(detail || {}), as_admin: true };
+  }
   await c.query('INSERT INTO pb_activity (board_id, item_id, actor_id, action, detail) VALUES ($1,$2,$3,$4,$5)',
     [boardId, itemId || null, actorId, action, detail ? JSON.stringify(detail) : null]);
   await audit(actorId, 'project.' + action, itemId ? `pb_item:${itemId}` : `pb_board:${boardId}`, { board: boardId, ...(detail || {}) }, c);
@@ -212,6 +219,16 @@ async function queueMail(ids, msg, boardId) {
   } catch (e) { console.error('projects email:', e.message); }
 }
 
+// Other files plug into task changes here (src/modules/projects_more.js: automations, repeating tasks, waiting-on).
+// Each hook gets { event: 'item.add' | 'item.edit', board, item (after), changes, actor } and runs after the change
+// is saved. A hook that changes the task returns true, so the browser reloads the board.
+const hooks = [];
+async function runHooks(ev) {
+  let changed = false;
+  for (const h of hooks) { try { if (await h(ev)) changed = true; } catch (e) { console.error('projects hook:', e.message); } }
+  return changed;
+}
+
 const r = express.Router();
 const signedIn = (req, res, next) => {
   if (!req.user) return res.status(401).json({ error: 'Please sign in.' });
@@ -223,7 +240,10 @@ const onBoard = need => async (req, res, next) => {
   if (!/^\d+$/.test(req.params.id)) return next('route'); // /projects/people, /projects/admin...
   const id = int(req.params.id, 'Board', { min: 1 });
   const b = await one('SELECT * FROM pb_boards WHERE id=$1', [id]);
-  const role = b ? await roleOn(req.user, id) : null;
+  let role = b ? await roleOn(req.user, id) : null;
+  // Administrators have full access to every board without adding themselves (Eddie, Dec 17 2026), so the work of
+  // someone who leaves can always be reached. Their changes are marked "as an Administrator" in the activity list.
+  if (b && !role && isAdmin(req.user)) { role = 'owner'; req.asAdmin = true; }
   if (!b || !role) return res.status(404).json({ error: "That board wasn't found, or you haven't been added to it." });
   if (RANK[role] < RANK[need]) return res.status(403).json({ error: need === 'owner' ? 'Only a board owner can do that.' : need === 'editor' ? 'You can see this board but not change it. Ask a board owner for edit access.' : 'You can see this board but not comment on it.' });
   if (b.archived_at && need !== 'viewer' && !(need === 'owner' && req.allowArchived)) return res.status(409).json({ error: 'This board is archived. A board owner can bring it back.' });
@@ -250,13 +270,17 @@ const adminOnly = (req, res, next) => (isAdmin(req.user) ? next() : res.status(4
 
 const PERSON = `e.first_name || ' ' || e.last_name`;
 const itemShape = x => ({
-  id: x.id, group_id: x.group_id, title: x.title, status: x.status, priority: x.priority || '', owner_id: x.owner_id, owner: x.owner || null,
+  id: x.id, group_id: x.group_id, parent_id: x.parent_id || null, repeat: x.repeat_every ? { every: x.repeat_every, n: x.repeat_n || 1, until: x.repeat_until || null } : null,
+  subs: x.subs || 0, subs_done: x.subs_done || 0, waiting: x.waiting || 0, title: x.title, status: x.status, priority: x.priority || '', owner_id: x.owner_id, owner: x.owner || null,
   start_date: x.start_date, due_date: x.due_date, notes: x.notes || '', pos: Number(x.pos), comments: x.comments || 0, files: x.files || 0,
   updated_at: x.updated_at
 });
 const ITEMS_SQL = `SELECT i.*, ${PERSON} AS owner,
     (SELECT count(*)::int FROM pb_comments c WHERE c.item_id=i.id AND c.deleted_at IS NULL) AS comments,
-    (SELECT count(*)::int FROM pb_files f WHERE f.item_id=i.id) AS files
+    (SELECT count(*)::int FROM pb_files f WHERE f.item_id=i.id) AS files,
+    (SELECT count(*)::int FROM pb_items s WHERE s.parent_id=i.id) AS subs,
+    (SELECT count(*)::int FROM pb_items s WHERE s.parent_id=i.id AND s.status='done') AS subs_done,
+    (SELECT count(*)::int FROM pb_deps d JOIN pb_items w ON w.id=d.depends_on WHERE d.item_id=i.id AND w.status<>'done') AS waiting
   FROM pb_items i LEFT JOIN employees e ON e.id=i.owner_id`;
 
 r.use('/projects', signedIn);
@@ -319,6 +343,10 @@ r.post('/projects', async (req, res) => {
 // ---------- one board ----------
 r.get('/projects/:id', onBoard('viewer'), async (req, res) => {
   const id = req.board.id;
+  // Administrator looking at a board they aren't on: logged (once an hour per board, since the page refreshes itself).
+  if (req.asAdmin && !(await one(`SELECT 1 FROM pb_activity WHERE board_id=$1 AND actor_id=$2 AND action='board.admin_view' AND at > now() - interval '1 hour'`, [id, req.user.id]))) {
+    await tx(c => log(c, id, null, req.user.id, 'board.admin_view', { as_admin: true }));
+  }
   const [groups, items, members] = await Promise.all([
     many('SELECT id, name, pos FROM pb_groups WHERE board_id=$1 ORDER BY pos, id', [id]),
     many(ITEMS_SQL + ' WHERE i.board_id=$1 ORDER BY i.pos, i.id', [id]),
@@ -328,7 +356,7 @@ r.get('/projects/:id', onBoard('viewer'), async (req, res) => {
   const b = req.board;
   res.json({
     board: { id, name: b.name, description: b.description || '', archived: !!b.archived_at, template: b.template, created_at: b.created_at },
-    role: req.role, me: req.user.id, today: today(),
+    role: req.role, me: req.user.id, today: today(), adminView: !!req.asAdmin,
     groups: groups.map(g => ({ ...g, pos: Number(g.pos) })), items: items.map(itemShape),
     members: members.filter(m => m.active).map(m => ({ id: m.id, name: m.name, role: m.role })),
     statuses: STATUSES.map(k => ({ key: k, label: STATUS_LABEL[k] }))
@@ -563,7 +591,8 @@ r.post('/projects/:id/items', onBoard('editor'), async (req, res) => {
   });
   req.item = { id: row.id };
   await assigned(req, f.owner_id, f.title);
-  res.json({ item: itemShape(await one(ITEMS_SQL + ' WHERE i.id=$1', [row.id])) });
+  const auto = await runHooks({ event: 'item.add', board: req.board, item: await one('SELECT * FROM pb_items WHERE id=$1', [row.id]), changes: {}, actor: req.user });
+  res.json({ item: itemShape(await one(ITEMS_SQL + ' WHERE i.id=$1', [row.id])), auto });
 });
 
 r.get('/projects/items/:iid', onItem('viewer'), async (req, res) => {
@@ -606,7 +635,8 @@ r.put('/projects/items/:iid', onItem('editor'), async (req, res) => {
     const when = v.due_date ? 'now due ' + new Date(v.due_date + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }) : 'no longer has a due date';
     await notify([v.owner_id], { title: `Due date changed: ${v.title}`.slice(0, 120), body: `On ${req.board.name}, ${when}. Changed by ${req.user.first_name} ${req.user.last_name}.`, url: `/#/projects/${req.board.id}?task=${cur.id}`, tag: `pb-due-${cur.id}` }, { email: true, board: req.board.id });
   }
-  res.json({ item: itemShape(await one(ITEMS_SQL + ' WHERE i.id=$1', [cur.id])) });
+  const auto = Object.keys(changes).length ? await runHooks({ event: 'item.edit', board: req.board, item: await one('SELECT * FROM pb_items WHERE id=$1', [cur.id]), changes, actor: req.user }) : false;
+  res.json({ item: itemShape(await one(ITEMS_SQL + ' WHERE i.id=$1', [cur.id])), auto });
 });
 
 r.delete('/projects/items/:iid', onItem('editor'), async (req, res) => {
@@ -674,7 +704,7 @@ r.post('/projects/items/:iid/files', onItem('editor'), express.raw({ type: () =>
 r.get('/projects/files/:fid', async (req, res) => {
   const fid = int(req.params.fid, 'File', { min: 1 });
   const f = await one('SELECT id, board_id, item_id, filename, mime, data FROM pb_files WHERE id=$1', [fid]);
-  if (!f || !(await roleOn(req.user, f.board_id))) return res.status(404).json({ error: 'That file was not found.' });
+  if (!f || !((await roleOn(req.user, f.board_id)) || isAdmin(req.user))) return res.status(404).json({ error: 'That file was not found.' });
   res.set('Content-Type', f.mime);
   res.set('X-Content-Type-Options', 'nosniff');
   res.set('Cache-Control', 'private, no-store');
@@ -835,4 +865,8 @@ const accessSources = [
   }
 ];
 
-module.exports = { name, migrate, perms, router: r, tick, reminders, sendMail, TEMPLATES, STATUSES, noPII, accessSources };
+module.exports = {
+  name, migrate, perms, router: r, tick, reminders, sendMail, TEMPLATES, STATUSES, noPII, accessSources,
+  // for src/modules/projects_more.js
+  hooks, RANK, onBoard, onItem, ownerOrAdmin, adminOnly, isAdmin, roleOn, log, notify, text, itemShape, ITEMS_SQL, PERSON, LIVE, STATUS_LABEL, ownerCount, readFields, placeAt
+};
