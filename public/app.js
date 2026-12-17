@@ -329,7 +329,8 @@
     try {
       if (!S.me && hash !== '#/login') {
         const r = await get('/me');
-        if (!r.user) return go('#/login');
+        // A shared form link (/r/<code>) opens the form after sign-in.
+        if (!r.user) { if (/^#\/r\/[a-z0-9]+$/i.test(hash)) sessionStorage.setItem('cc_next', hash); return go('#/login'); }
         S.me = r.user; S.perms = r.perms; S.dash = !!r.dash; S.checkin = r.checkin || null; S.hub = !!r.hub; S.asst = r.assistant || null; S.terms = r.terms || null; S.viewAs = r.viewAs || null;
         if (!S.me.must_change && !S.terms) { const mm = await get('/mods').catch(() => ({ perms: [] })); S.perms = S.perms.concat(mm.perms || []); }
       }
@@ -343,6 +344,7 @@
       if (S.me && !S.meta && !S.me.must_change && !S.terms) S.meta = await get('/meta');
       S.admin = hash.startsWith('#/admin');
       if (S.admin && !hasAdmin()) return go('#/');
+      if (hash === '#/' && sessionStorage.getItem('cc_next')) { const nx = sessionStorage.getItem('cc_next'); sessionStorage.removeItem('cc_next'); return go(nx); }
       if (hash.startsWith('#/admin/approvals')) S.sum = null; // refresh the waiting count
       paintChrome(hash);
       const m = routes.concat(modRoutes()).find(([re]) => re.test(hash));
@@ -1171,7 +1173,8 @@
     // Find Opportunities, Games, My Activity and the assistant are already in the tab bar, so they aren't repeated here.
     const body = (S.dash ? group('Reports', [['#/dashboard', 'Dashboard and TV Mode', '', 'chart']]) : '')
       // Project Boards (public/mods/projects.js): only people added to a board, or allowed to start one.
-      + (can('projects.use') ? group('Work', [['#/projects', 'Project Boards', '', 'grid']]) : '')
+      // Requests (public/mods/requests.js): everyone can send requests through a form.
+      + group('Work', [can('projects.use') ? ['#/projects', 'Project Boards', '', 'grid'] : null, ['#/requests', 'Requests', '', 'list']])
       + group('Volunteer', [['#/log', 'Log Outside Volunteering', '', 'plus'], ['#/resume', 'Volunteer Résumé', '', 'doc'], ['#/guests', 'My Guests', '', 'people'], ['#/boards', 'Board Service', '', 'org'], ...(can('team.view') ? [['#/team', 'My team\'s volunteering', '', 'people']] : [])])
       + group('At Work', [live('supplies') ? [live('supplies'), 'Order Supplies', '', 'list'] : null])
       + group('Play and Learn', [[live('rewards') || '#/points', 'Points and Rewards', '', 'star'], pv('training', 'Training', '', 'book'), pv('leaders', 'Leaderboard and Badges', '', 'trophy')])
